@@ -6,3 +6,11 @@
 
 - [Deployment shape](decisions/2026-12-12-deployment-shape.md): one Docker
   image, static Next.js export served by a single-instance Rust backend
+- [Backend stack](decisions/2026-12-12-backend-stack.md): axum, frontend
+  served from disk, in-process router tests
+- [Frontend stack](decisions/2026-12-12-frontend-stack.md): npm, Vitest with
+  Testing Library, ESLint
+- [Development environment](decisions/2026-12-12-development-environment.md):
+  tools in a container, Caddy as the single dev entry point, Makefile
+- [Image build](decisions/2026-12-12-image-build.md): multi-stage Dockerfile,
+  distroless runtime, env var config
