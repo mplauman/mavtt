@@ -1,0 +1,79 @@
+import { expect, test } from "vitest";
+
+import { type Camera, MAX_SCALE, MIN_SCALE, type Point, fit, pan, pinch, wheelFactor, zoomAt } from "./camera";
+
+const toScreen = (c: Camera, p: Point): Point => ({ x: p.x * c.scale + c.x, y: p.y * c.scale + c.y });
+
+test("fit shrinks a large image to the view and centres it", () => {
+  expect(fit({ width: 4000, height: 2000 }, { width: 1000, height: 1000 })).toEqual({
+    x: 0,
+    y: 250,
+    scale: 0.25,
+  });
+});
+
+test("fit does not enlarge a small image", () => {
+  expect(fit({ width: 200, height: 100 }, { width: 1000, height: 1000 })).toEqual({
+    x: 400,
+    y: 450,
+    scale: 1,
+  });
+});
+
+test("pan moves by the screen offset", () => {
+  expect(pan({ x: 10, y: 20, scale: 2 }, 5, -5)).toEqual({ x: 15, y: 15, scale: 2 });
+});
+
+test("zoomAt keeps the point under the cursor fixed", () => {
+  const camera = { x: 30, y: -40, scale: 0.5 };
+  const cursor = { x: 300, y: 200 };
+  const mapPoint = { x: (cursor.x - camera.x) / camera.scale, y: (cursor.y - camera.y) / camera.scale };
+
+  const zoomed = zoomAt(camera, cursor, 3);
+
+  expect(zoomed.scale).toBeCloseTo(1.5);
+  const after = toScreen(zoomed, mapPoint);
+  expect(after.x).toBeCloseTo(cursor.x);
+  expect(after.y).toBeCloseTo(cursor.y);
+});
+
+test("zoomAt clamps the scale and still keeps the cursor fixed", () => {
+  const camera = { x: 0, y: 0, scale: 1 };
+  const cursor = { x: 100, y: 100 };
+
+  const tooFar = zoomAt(camera, cursor, 1000);
+  expect(tooFar.scale).toBe(MAX_SCALE);
+  // At scale 1 with no offset, the map point under the cursor is the cursor.
+  expect(toScreen(tooFar, cursor)).toEqual(cursor);
+
+  expect(zoomAt(camera, cursor, 0.0001).scale).toBe(MIN_SCALE);
+});
+
+test("wheelFactor zooms in on scroll up and out on scroll down", () => {
+  expect(wheelFactor(-100)).toBeGreaterThan(1);
+  expect(wheelFactor(100)).toBeLessThan(1);
+  expect(wheelFactor(100) * wheelFactor(-100)).toBeCloseTo(1);
+});
+
+test("pinch follows the fingers' midpoint and spread", () => {
+  const camera = { x: 0, y: 0, scale: 1 };
+  const from: [Point, Point] = [{ x: 100, y: 100 }, { x: 200, y: 100 }];
+  const to: [Point, Point] = [{ x: 100, y: 200 }, { x: 300, y: 200 }];
+
+  const result = pinch(camera, from, to);
+
+  expect(result.scale).toBeCloseTo(2);
+  // The map point that was under the first midpoint is under the new one.
+  const after = toScreen(result, { x: 150, y: 100 });
+  expect(after.x).toBeCloseTo(200);
+  expect(after.y).toBeCloseTo(200);
+});
+
+test("pinch with fingers on the same spot only pans", () => {
+  const p = { x: 50, y: 50 };
+  expect(pinch({ x: 0, y: 0, scale: 1 }, [p, p], [{ x: 60, y: 50 }, { x: 60, y: 50 }])).toEqual({
+    x: 10,
+    y: 0,
+    scale: 1,
+  });
+});

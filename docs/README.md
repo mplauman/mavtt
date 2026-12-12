@@ -17,3 +17,7 @@
   distroless runtime, env var config
 - [Desktop image drops](decisions/2026-12-12-desktop-image-drops.md): the drop
   target decides; token picker makes a token, anywhere else a new scene
+- [Map rendering](decisions/2026-12-12-map-rendering.md): PixiJS, with the
+  camera kept in our own code; maps up to about 4096 px, tiling later
+- [Map upload](decisions/2026-12-12-map-upload.md): raw-body `PUT /api/map`,
+  50 MiB, PNG/JPEG/WebP checked by leading bytes

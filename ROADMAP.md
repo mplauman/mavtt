@@ -76,8 +76,8 @@ decisions it needs before the work starts.
     memory (a new drop replaces it; lost on restart); frontend canvas renders
     the image with drag-to-pan, wheel/pinch zoom toward the cursor, and a key
     to reset the view
-  - Decisions: canvas rendering library (sized for many tokens later); image
-    upload API and limits (size, accepted types)
+  - Decisions: [map rendering](docs/decisions/2026-12-12-map-rendering.md),
+    [map upload](docs/decisions/2026-12-12-map-upload.md)
 - [ ] **Live map sync**
   - Outcome: when anyone drops a new map, every connected browser shows it
     without reloading

@@ -1,9 +1,9 @@
-import { Hello } from "./hello";
+import { ClientMap } from "./map/client-map";
 
 export default function Home() {
   return (
     <main>
-      <Hello />
+      <ClientMap />
     </main>
   );
 }
