@@ -18,6 +18,10 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders.
 
+- See who's here: a list of everyone currently connected, updating as people
+  join and leave
+- Send the chosen name to the server on connect, so it can track who's
+  connected (needed by the presence list, ripple colours, undo authorship)
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
@@ -88,12 +92,13 @@ decisions it needs before the work starts.
     swaps the image on change, and reconnects if the connection is lost
   - Decisions: [WebSocket protocol](docs/decisions/2026-12-12-websocket-protocol.md),
     [map upload (revised)](docs/decisions/2026-12-12-map-upload-revised.md)
-- [ ] **Pick a name and see who's here**
-  - Outcome: on first visit you pick a name; a list shows everyone currently
-    connected, updating as people join and leave
-  - Work: name prompt stored in `localStorage` and sent on connect; backend
-    tracks connected names and broadcasts presence; frontend presence list
-  - Decisions: duplicate names (allow, or reject?); changing your name later
+- [ ] **Pick a name**
+  - Outcome: every visit opens with a prompt for your name, filled in with the
+    one you used last time
+  - Work: shadcn/ui and Tailwind set up as the UI toolkit; name dialog that
+    saves to `localStorage`
+  - Decisions: [UI components](docs/decisions/2026-12-12-ui-components.md),
+    [player names](docs/decisions/2026-12-12-player-names.md)
 - [ ] **"Look here" ripple**
   - Outcome: double-clicking the map shows a ripple at that spot for everyone,
     tinted per person

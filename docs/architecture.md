@@ -40,8 +40,14 @@ closes every connection.
 ## Frontend
 
 The [frontend](../frontend/app/page.tsx) is a single page showing the map,
-rendered in the browser only.
+rendered in the browser only. UI is built from shadcn/ui components in
+[`components/ui/`](../frontend/components/ui), styled with Tailwind
+([decision](decisions/2026-12-12-ui-components.md)).
 
+- [`NamePrompt`](../frontend/app/name/name-prompt.tsx) asks for a name on
+  every visit, filled in from `localStorage`
+  ([decision](decisions/2026-12-12-player-names.md)); the name isn't sent
+  anywhere yet
 - [`room.ts`](../frontend/app/map/room.ts) keeps a WebSocket open to the room,
   reconnecting with backoff, and reports the current map id and connection
   status

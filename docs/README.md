@@ -24,3 +24,7 @@
   maps served at their SHA-256, cacheable forever
 - [WebSocket protocol](decisions/2026-12-12-websocket-protocol.md): protobuf
   in binary frames, hello and snapshot on connect, reconnect with backoff
+- [UI components](decisions/2026-12-12-ui-components.md): shadcn/ui on Radix,
+  styled with Tailwind v4, dark theme
+- [Player names](decisions/2026-12-12-player-names.md): asked every visit,
+  pre-filled from `localStorage`; duplicates allowed; browser-only for now

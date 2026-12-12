@@ -1,4 +1,9 @@
 import type { Metadata } from "next";
+import { Geist } from "next/font/google";
+
+import "./globals.css";
+
+const geist = Geist({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: "Matt's VTT",
@@ -6,8 +11,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
-      <body style={{ margin: 0 }}>{children}</body>
+    <html lang="en" className={`dark font-sans ${geist.variable}`}>
+      <body>{children}</body>
     </html>
   );
 }
