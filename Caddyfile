@@ -1,0 +1,9 @@
+# Development only: one origin for the browser, as in production.
+:8080 {
+	handle /api/* {
+		reverse_proxy backend:8081
+	}
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

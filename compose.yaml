@@ -1,0 +1,54 @@
+# Development environment. Open http://localhost:8080.
+# See docs/decisions/2026-12-12-development-environment.md.
+
+x-dev: &dev
+  build:
+    context: .
+    target: dev
+    args:
+      DEV_UID: ${DEV_UID:-1000}
+      DEV_GID: ${DEV_GID:-1000}
+  image: mavtt-dev
+  volumes:
+    - .:/workspace
+    - cargo-registry:/usr/local/cargo/registry
+    - backend-target:/workspace/backend/target
+    - frontend-node-modules:/workspace/frontend/node_modules
+    - frontend-next:/workspace/frontend/.next
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - backend
+      - frontend
+
+  backend:
+    <<: *dev
+    working_dir: /workspace/backend
+    command: ["cargo", "run"]
+    environment:
+      PORT: "8081"
+
+  frontend:
+    <<: *dev
+    working_dir: /workspace/frontend
+    command:
+      - sh
+      - -c
+      - "{ test package-lock.json -ot node_modules/.package-lock.json || npm ci; } && exec npm run dev -- --hostname 0.0.0.0"
+
+  # One-off commands, used by the Makefile: docker compose run --rm tools ...
+  tools:
+    <<: *dev
+    profiles: ["tools"]
+
+volumes:
+  cargo-registry:
+  backend-target:
+  frontend-node-modules:
+  frontend-next:
