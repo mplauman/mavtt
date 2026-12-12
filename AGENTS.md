@@ -1,0 +1,47 @@
+# Agents
+
+Review the [README](README.md) for project goals and context.
+
+## Repository layout
+
+Each area has its own `AGENTS.md`. **Always** read it when starting work there.
+
+- `frontend/` - [Next.js/TS web application](frontend/AGENTS.md)
+- `backend/` - [Rust server](backend/AGENTS.md)
+- `infra/` - [Terraform infrastructure for deploying the Docker image](infra/AGENTS.md)
+- `docs/` - [Architecture and runbooks](docs/README.md)
+
+## Ground rules
+
+- Respect the [README's](README.md#non-goals) non-goals
+- Ask before adding dependencies
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification),
+  scoped by area: `frontend`, `backend`, `infra`, `docs`
+  - Omit the scope for changes that span multiple areas (docs updates that
+    accompany a change don't count)
+
+## Definition of done
+
+A change is done when:
+
+- It follows the ground rules of every area it touches, and their checks pass
+- Tests cover the change and pass
+- `docs/` is updated where [Documentation](#documentation) requires it
+- What was and wasn't verified is stated in the handoff
+
+## Deployment shape
+
+The project is a single Docker image. The Rust backend serves a static Next.js
+export, an HTTP API, and a WebSocket.
+
+The backend is single-instance [by design](docs/decisions/2026-12-12-deployment-shape.md).
+
+## Commands
+
+Not set up. Ask before adding build tooling or scripts.
+
+## Documentation
+
+When a change affects the data model, the API, real-time behaviour, or a past
+decision, update `docs/` in the same change. See [docs/AGENTS.md](docs/AGENTS.md)
+for how.
