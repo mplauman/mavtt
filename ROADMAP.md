@@ -68,7 +68,7 @@ decisions it needs before the work starts.
     [frontend stack](docs/decisions/2026-12-12-frontend-stack.md),
     [development environment](docs/decisions/2026-12-12-development-environment.md),
     [image build](docs/decisions/2026-12-12-image-build.md)
-- [ ] **Drop a map and look around**
+- [x] **Drop a map and look around**
   - Outcome: dropping an image from the desktop onto the page shows it on a
     canvas that can be panned and zoomed smoothly; reloading, or opening the
     page in another browser, shows the same image
