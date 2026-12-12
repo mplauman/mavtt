@@ -51,6 +51,9 @@ simple placeholders.
 - Maps and scenes: maybe separate under the hood (maps, tokens, scenes = maps +
   tokens), but the UI doesn't expose maps on their own; dropping an image just
   makes a scene. Not sure I've ever re-used a map anyway.
+- Re-dropping the map that's already showing does nothing today. Once scenes
+  carry tokens: should it start a fresh, empty scene instead? That needs scene
+  ids separate from the map's hash. Probably a non-issue; defer
 
 ## Milestones
 
