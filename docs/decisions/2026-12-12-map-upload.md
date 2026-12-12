@@ -1,7 +1,7 @@
 # Map upload
 
 Date: 2026-12-12
-Status: Accepted
+Status: Superseded by [map upload (revised)](2026-12-12-map-upload-revised.md)
 
 ## Context
 
