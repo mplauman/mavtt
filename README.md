@@ -37,10 +37,22 @@ at a real table.
 Maps, tokens, and scenes are all saved on the server so you can build up a
 library over time and reuse it.
 
+## Running
+
+```sh
+docker build -t mavtt .
+docker run -p 8080:8080 mavtt
+```
+
+Then open http://localhost:8080.
+
 ## Implementation
 
 The backend is written in [Rust](https://rust-lang.org/) because I like it. The
 frontend is [Next.js](https://nextjs.org/) because it is modern.
+
+Development requires Docker and Make: `make dev` runs everything with hot
+reload at http://localhost:8080.
 
 ## Non-goals
 

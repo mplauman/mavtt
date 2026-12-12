@@ -38,7 +38,11 @@ The backend is single-instance [by design](docs/decisions/2026-12-12-deployment-
 
 ## Commands
 
-Not set up. Ask before adding build tooling or scripts.
+Run from the repo root. See the [Makefile](Makefile) for the full list.
+
+- `make check` - format, lint, type-check and build
+- `make test` - run all tests
+- `make dev` - run with hot reload at http://localhost:8080
 
 ## Documentation
 

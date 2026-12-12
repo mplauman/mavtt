@@ -2,8 +2,6 @@
 
 Rust backend serving the static frontend, the HTTP API, and the WebSocket.
 
-Nothing has been implemented yet.
-
 ## Ground rules
 
 - `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` **must**
