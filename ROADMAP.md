@@ -81,7 +81,7 @@ decisions it needs before the work starts.
     to reset the view
   - Decisions: [map rendering](docs/decisions/2026-12-12-map-rendering.md),
     [map upload](docs/decisions/2026-12-12-map-upload.md)
-- [ ] **Live map sync**
+- [x] **Live map sync**
   - Outcome: when anyone drops a new map, every connected browser shows it
     without reloading
   - Work: backend WebSocket that broadcasts map changes; frontend connects,
