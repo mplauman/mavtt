@@ -14,3 +14,5 @@
   tools in a container, Caddy as the single dev entry point, Makefile
 - [Image build](decisions/2026-12-12-image-build.md): multi-stage Dockerfile,
   distroless runtime, env var config
+- [Desktop image drops](decisions/2026-12-12-desktop-image-drops.md): the drop
+  target decides; token picker makes a token, anywhere else a new scene

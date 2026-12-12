@@ -60,7 +60,7 @@ This project is focused solely on the gaming mat experience. As such, it won't
 be supporting:
 - Character sheets
 - Dice rollers
-- Persistent accounts
+- Persistent accounts (maybe in the future)
 - Participant roles (everybody is an equal player)
 - Rule automation
 - Chat

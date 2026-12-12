@@ -18,14 +18,41 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders.
 
-- Pick a name when you sign in
+- Maybe in the future: sign in with web credentials (Google, etc.). Probably
+  never; it's just friends for now, and likely a lot of backend work (OAuth,
+  sessions)
+- Persistence: save scenes, maps and tokens on the server so they survive a
+  restart (SQLite plus image files on a volume, per the
+  [deployment shape](docs/decisions/2026-12-12-deployment-shape.md));
+  replaces the in-memory map
 - Able to upload maps and token images.
 - Choose scenes from a list, making one of them 'active'
 - Rulers to be able to measure distances
 - Drag-and-drop tokens around on the map
-- Pan and zoom the current scene around
 - Size tracked with tokens (for measurements)
-- Scale (rows/columns) for maps along with a unit-per-square
+- Some kind of asset manager
+- A way to group assets (i.e. 'beasts', 'dragons' folders for  npcs)
+- Keyboard shortcuts (`/` generic search) so I can work it like a lot of TUIs
+- undo/redo functionality
+  - Likely tied to a scene; model scene edits as operations (move token, add
+    token, set scale...) so undo and WebSocket sync share one mechanism
+  - Undo only your own changes, or anyone's? (Per-user implies ops record an
+    author; ties into picking a name)
+  - What's undoable? Token moves/placement yes; camera pan/zoom probably not
+    (local view state)
+  - History lifetime: session only, or persisted with the scene?
+- Select (rectangle, lasso), move (ruler, no ruler), measure, pointer
+  - If we keep this list small enough we won't need sub-menues
+- Drag and drop from desktop: image -> new scene (creates a map, too)
+  - Dropping an image more or less anywhere creates a new scene with that
+    image as its map (vs. "Drop a map" milestone, where a drop just replaces
+    the one in-memory map)
+  - Dropping an image on the token picker creates a new token asset instead
+    ([drop target decides](docs/decisions/2026-12-12-desktop-image-drops.md))
+- Token picker in the UI: browse token assets and drag them onto the map
+- Maps and scenes: maybe separate under the hood (maps, tokens, scenes = maps +
+  tokens), but the UI doesn't expose maps on their own; dropping an image just
+  makes a scene. Not sure I've ever re-used a map anyway.
 
 ## Milestones
 
@@ -43,3 +70,40 @@ decisions it needs before the work starts.
     [frontend stack](docs/decisions/2026-12-12-frontend-stack.md),
     [development environment](docs/decisions/2026-12-12-development-environment.md),
     [image build](docs/decisions/2026-12-12-image-build.md)
+- [ ] **Drop a map and look around**
+  - Outcome: dropping an image from the desktop onto the page shows it on a
+    canvas that can be panned and zoomed smoothly; reloading, or opening the
+    page in another browser, shows the same image
+  - Work: backend accepts an image upload and serves the current one, held in
+    memory (a new drop replaces it; lost on restart); frontend canvas renders
+    the image with drag-to-pan, wheel/pinch zoom toward the cursor, and a key
+    to reset the view
+  - Decisions: canvas rendering library (sized for many tokens later); image
+    upload API and limits (size, accepted types)
+- [ ] **Live map sync**
+  - Outcome: when anyone drops a new map, every connected browser shows it
+    without reloading
+  - Work: backend WebSocket that broadcasts map changes; frontend connects,
+    swaps the image on change, and reconnects if the connection is lost
+  - Decisions: WebSocket message format and versioning; reconnect behaviour
+- [ ] **Pick a name and see who's here**
+  - Outcome: on first visit you pick a name; a list shows everyone currently
+    connected, updating as people join and leave
+  - Work: name prompt stored in `localStorage` and sent on connect; backend
+    tracks connected names and broadcasts presence; frontend presence list
+  - Decisions: duplicate names (allow, or reject?); changing your name later
+- [ ] **"Look here" ripple**
+  - Outcome: double-clicking the map shows a ripple at that spot for everyone,
+    tinted per person
+  - Work: ripple message over the WebSocket (map coordinates, so it lands in
+    the same place at any pan/zoom); ripple animation on the canvas; a colour
+    per connected person
+  - Decisions: how colours are assigned (picked, or derived from the name?)
+- [ ] **Map grid**
+  - Outcome: the map shows a grid whose size and unit per square (e.g. 5 ft)
+    can be set, and everyone sees the same grid
+  - Work: grid settings held in memory with the map and synced over the
+    WebSocket; grid drawn on the canvas; a small settings control
+  - Decisions: how the grid is defined (rows/columns, or cell size in pixels
+    plus offset to line up with a grid baked into the map image); whether a
+    new map keeps or resets the grid
