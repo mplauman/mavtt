@@ -17,6 +17,7 @@ export const RESET_VIEW_KEY = "0";
  */
 export function MapCanvas({ image }: { image: Blob }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
   const [texture, setTexture] = useState<Texture | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
   const pointers = useRef(new Map<number, Point>());
@@ -31,13 +32,12 @@ export function MapCanvas({ image }: { image: Blob }) {
 
   useEffect(() => {
     let cancelled = false;
-    let loaded: Texture | null = null;
     createImageBitmap(image).then((bitmap) => {
       if (cancelled) {
         bitmap.close();
         return;
       }
-      loaded = new Texture({
+      const loaded = new Texture({
         source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }),
       });
       setTexture(loaded);
@@ -45,9 +45,12 @@ export function MapCanvas({ image }: { image: Blob }) {
     });
     return () => {
       cancelled = true;
-      loaded?.destroy(true);
     };
   }, [image, resetView]);
+
+  // Destroy a texture only once the sprite has moved on to the next one (or
+  // the canvas is gone), so it is never drawn after being destroyed.
+  useEffect(() => () => texture?.destroy(true), [texture]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -74,6 +77,8 @@ export function MapCanvas({ image }: { image: Blob }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [texture, resetView]);
+
+  const onInit = useCallback(() => setReady(true), []);
 
   const localPoint = (event: React.PointerEvent): Point => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -122,8 +127,13 @@ export function MapCanvas({ image }: { image: Blob }) {
         cursor: grabbing ? "grabbing" : "grab",
       }}
     >
-      <Application resizeTo={containerRef} background="#1e1e1e" antialias>
-        {texture && (
+      {/*
+        Render no children until the app is initialised: @pixi/react 9.0's
+        first render awaits init and then commits the children it was given,
+        overwriting any newer ones committed meanwhile.
+      */}
+      <Application resizeTo={containerRef} background="#1e1e1e" antialias onInit={onInit}>
+        {ready && texture && (
           <pixiContainer x={camera.x} y={camera.y} scale={camera.scale}>
             <pixiSprite texture={texture} />
           </pixiContainer>
