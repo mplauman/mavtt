@@ -9,7 +9,7 @@ decisions instead of restating them.
 
 Decisions live in `decisions/`, named `YYYY-MM-DD-short-slug.md` (the date the
 decision was made, with a kebab-case slug). Follow the structure of
-[2026-12-12-deployment-shape.md](decisions/2026-12-12-deployment-shape.md).
+[2026-12-12-deployment-shape-revised.md](decisions/2026-12-12-deployment-shape-revised.md).
 
 Don't rewrite accepted decisions. Instead, write a new decision and set the
 old one's status to `Superseded by <link>`.

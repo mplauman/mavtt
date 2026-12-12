@@ -4,8 +4,9 @@
 
 ## Decisions
 
-- [Deployment shape](decisions/2026-12-12-deployment-shape.md): one Docker
-  image, static Next.js export served by a single-instance Rust backend
+- [Deployment shape](decisions/2026-12-12-deployment-shape-revised.md): one
+  Docker image, static Next.js export served by a single-instance Rust backend
+  with one persistent volume
 - [Backend stack](decisions/2026-12-12-backend-stack.md): axum, frontend
   served from disk, in-process router tests
 - [Frontend stack](decisions/2026-12-12-frontend-stack.md): npm, Vitest with

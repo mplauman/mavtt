@@ -35,7 +35,7 @@ A change is done when:
 The project is a single Docker image. The Rust backend serves a static Next.js
 export, an HTTP API, and a WebSocket.
 
-The backend is single-instance [by design](docs/decisions/2026-12-12-deployment-shape.md).
+The backend is single-instance [by design](docs/decisions/2026-12-12-deployment-shape-revised.md).
 
 ## Commands
 

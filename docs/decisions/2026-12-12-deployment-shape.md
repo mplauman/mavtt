@@ -1,7 +1,7 @@
 # Deployment shape
 
 Date: 2026-12-12
-Status: Accepted
+Status: Superseded by [deployment shape (revised)](2026-12-12-deployment-shape-revised.md)
 
 ## Context
 
