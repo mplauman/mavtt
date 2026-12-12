@@ -2,6 +2,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
+  type Scene,
   type ServerMessage,
   ProtocolVersion,
   ServerMessageSchema,
@@ -43,16 +44,17 @@ const hello = (protocolVersion = ProtocolVersion.CURRENT): ServerMessage["body"]
   case: "hello",
   value: { $typeName: "mavtt.v1.Hello", protocolVersion },
 });
+const scene = (id: Uint8Array): Scene => ({
+  $typeName: "mavtt.v1.Scene",
+  map: { $typeName: "mavtt.v1.MapRef", id },
+});
 const snapshot = (id?: Uint8Array): ServerMessage["body"] => ({
   case: "snapshot",
-  value: {
-    $typeName: "mavtt.v1.Snapshot",
-    map: id && { $typeName: "mavtt.v1.MapRef", id },
-  },
+  value: { $typeName: "mavtt.v1.Snapshot", scene: id && scene(id) },
 });
-const mapChanged = (id: Uint8Array): ServerMessage["body"] => ({
-  case: "mapChanged",
-  value: { $typeName: "mavtt.v1.MapChanged", map: { $typeName: "mavtt.v1.MapRef", id } },
+const sceneChanged = (id: Uint8Array): ServerMessage["body"] => ({
+  case: "sceneChanged",
+  value: { $typeName: "mavtt.v1.SceneChanged", scene: scene(id) },
 });
 
 let events: { [K in keyof RoomEvents]: Mock<RoomEvents[K]> };
@@ -92,11 +94,11 @@ test("reports an empty room as no map", () => {
   expect(events.onMap).toHaveBeenCalledWith(null);
 });
 
-test("follows map changes", () => {
+test("follows scene changes", () => {
   connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
   latest().receive(snapshot());
-  latest().receive(mapChanged(ID));
+  latest().receive(sceneChanged(ID));
   expect(events.onMap).toHaveBeenLastCalledWith(HEX);
 });
 

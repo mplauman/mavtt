@@ -17,7 +17,7 @@ message ServerMessage {
   oneof body {
     Hello hello = 1;
     Snapshot snapshot = 2;
-    MapChanged map_changed = 3;
+    SceneChanged scene_changed = 3;
   }
 }
 
@@ -29,12 +29,17 @@ message Hello {
 // The whole room state. Sent after `Hello`, and again whenever the server
 // can't guarantee the client has seen every change.
 message Snapshot {
-  // Absent until someone uploads a map.
-  MapRef map = 1;
+  // Absent until someone drops in a map.
+  Scene scene = 1;
 }
 
-// Someone uploaded a new map.
-message MapChanged {
+// The active scene was replaced, e.g. by dropping in a new map.
+message SceneChanged {
+  Scene scene = 1;
+}
+
+// A map with everything placed on it.
+message Scene {
   MapRef map = 1;
 }
 

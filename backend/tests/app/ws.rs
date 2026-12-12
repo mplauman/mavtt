@@ -4,7 +4,8 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    Hello, MapChanged, MapRef, ProtocolVersion, ServerMessage, Snapshot, server_message::Body,
+    Hello, MapRef, ProtocolVersion, Scene, SceneChanged, ServerMessage, Snapshot,
+    server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -78,15 +79,21 @@ fn body(body: Body) -> ServerMessage {
     ServerMessage { body: Some(body) }
 }
 
+fn scene(map: &[u8]) -> Scene {
+    Scene {
+        map: Some(MapRef { id: map_id(map) }),
+    }
+}
+
 fn snapshot(map: Option<&[u8]>) -> ServerMessage {
     body(Body::Snapshot(Snapshot {
-        map: map.map(|bytes| MapRef { id: map_id(bytes) }),
+        scene: map.map(scene),
     }))
 }
 
-fn map_changed(bytes: &[u8]) -> ServerMessage {
-    body(Body::MapChanged(MapChanged {
-        map: Some(MapRef { id: map_id(bytes) }),
+fn scene_changed(map: &[u8]) -> ServerMessage {
+    body(Body::SceneChanged(SceneChanged {
+        scene: Some(scene(map)),
     }))
 }
 
@@ -105,7 +112,7 @@ fn snapshot_includes_the_current_map() {
 }
 
 #[test]
-fn upload_is_announced_to_every_connection() {
+fn new_map_starts_a_scene_for_every_connection() {
     let server = Server::start();
     let mut first = server.connect();
     let mut second = server.connect();
@@ -114,12 +121,12 @@ fn upload_is_announced_to_every_connection() {
 
     server.upload(PNG);
 
-    assert_eq!(first.next(), map_changed(PNG));
-    assert_eq!(second.next(), map_changed(PNG));
+    assert_eq!(first.next(), scene_changed(PNG));
+    assert_eq!(second.next(), scene_changed(PNG));
 }
 
 #[test]
-fn uploading_the_current_map_again_announces_nothing() {
+fn uploading_the_current_map_again_starts_no_new_scene() {
     let server = Server::start();
     let mut client = server.connect();
     client.next();
@@ -128,8 +135,8 @@ fn uploading_the_current_map_again_announces_nothing() {
     server.upload(PNG);
     server.upload(JPEG);
 
-    assert_eq!(client.next(), map_changed(PNG));
-    assert_eq!(client.next(), map_changed(JPEG));
+    assert_eq!(client.next(), scene_changed(PNG));
+    assert_eq!(client.next(), scene_changed(JPEG));
 }
 
 #[test]

@@ -5,7 +5,7 @@ use std::sync::RwLock;
 use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
-use crate::proto::{MapChanged, MapRef, ServerMessage, Snapshot, server_message::Body};
+use crate::proto::{MapRef, Scene, SceneChanged, ServerMessage, Snapshot, server_message::Body};
 
 /// How many changes a slow client may fall behind before it is sent a fresh
 /// snapshot instead.
@@ -40,15 +40,15 @@ impl Room {
         map.as_ref().filter(|map| &map.id == id).cloned()
     }
 
-    /// Makes `map` the current map and tells every subscriber, unless it
-    /// already is.
+    /// Starts a new scene on `map` and tells every subscriber, unless `map`
+    /// is already the current map.
     pub fn set_map(&self, map: Map) {
         let mut current = self.map.write().unwrap_or_else(|e| e.into_inner());
         if current.as_ref().is_some_and(|c| c.id == map.id) {
             return;
         }
-        let change = message(Body::MapChanged(MapChanged {
-            map: Some(map_ref(&map)),
+        let change = message(Body::SceneChanged(SceneChanged {
+            scene: Some(scene(&map)),
         }));
         *current = Some(map);
         // Sent under the lock, so it can't overtake a snapshot taken in
@@ -60,7 +60,7 @@ impl Room {
     pub fn subscribe(&self) -> (ServerMessage, broadcast::Receiver<ServerMessage>) {
         let map = self.map.read().unwrap_or_else(|e| e.into_inner());
         let snapshot = message(Body::Snapshot(Snapshot {
-            map: map.as_ref().map(map_ref),
+            scene: map.as_ref().map(scene),
         }));
         (snapshot, self.changes.subscribe())
     }
@@ -78,9 +78,11 @@ impl Room {
     }
 }
 
-fn map_ref(map: &Map) -> MapRef {
-    MapRef {
-        id: map.id.to_vec(),
+fn scene(map: &Map) -> Scene {
+    Scene {
+        map: Some(MapRef {
+            id: map.id.to_vec(),
+        }),
     }
 }
 

@@ -1,12 +1,12 @@
 import { fromBinary } from "@bufbuild/protobuf";
 
-import { type MapRef, ProtocolVersion, ServerMessageSchema } from "../../gen/mavtt/v1/room_pb";
+import { ProtocolVersion, type Scene, ServerMessageSchema } from "../../gen/mavtt/v1/room_pb";
 
 /** See docs/decisions/2026-12-12-websocket-protocol.md. */
 export type RoomStatus = "connecting" | "connected" | "reconnecting";
 
 export type RoomEvents = {
-  /** The current map's id (lowercase hex), or `null` if there is none. */
+  /** The active scene's map id (lowercase hex), or `null` if there is none. */
   onMap(id: string | null): void;
   onStatus(status: RoomStatus): void;
   /** The server speaks another protocol version; this page is out of date. */
@@ -35,7 +35,7 @@ export function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const mapId = (map: MapRef | undefined) => (map ? toHex(map.id) : null);
+const mapId = (scene: Scene | undefined) => (scene?.map ? toHex(scene.map.id) : null);
 
 /**
  * Connects to the room and keeps reconnecting until the returned function is
@@ -69,10 +69,10 @@ export function connectRoom(url: string, events: RoomEvents): () => void {
         case "snapshot":
           attempt = 0;
           events.onStatus("connected");
-          events.onMap(mapId(message.body.value.map));
+          events.onMap(mapId(message.body.value.scene));
           break;
-        case "mapChanged":
-          events.onMap(mapId(message.body.value.map));
+        case "sceneChanged":
+          events.onMap(mapId(message.body.value.scene));
           break;
       }
     };

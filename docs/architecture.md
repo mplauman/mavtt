@@ -30,8 +30,9 @@ The [room WebSocket](../backend/src/ws.rs) sends protobuf messages defined in
 yet.
 
 1. `Hello` with the protocol version
-2. `Snapshot` of the room: the current map's id, if any
-3. `MapChanged` whenever someone uploads a different map
+2. `Snapshot` of the room: the active scene, if any
+3. `SceneChanged` whenever the active scene is replaced; for now, when
+   someone uploads a different map, which starts a new scene
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
