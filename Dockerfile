@@ -6,20 +6,22 @@ FROM rust:${RUST_VERSION}-slim-trixie AS rust
 FROM node:${NODE_VERSION}-trixie-slim AS node
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Static export of the frontend.
+# Static export of the frontend. Both builds generate code from proto/.
 FROM node AS frontend-build
-WORKDIR /src
+WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
+COPY proto/ ../proto/
 COPY frontend/ ./
 RUN npm run build
 
 # Release build of the backend.
 FROM rust AS backend-build
-WORKDIR /src
+WORKDIR /src/backend
+COPY proto/ ../proto/
 COPY backend/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+    --mount=type=cache,target=/src/backend/target \
     cargo build --release --locked && cp target/release/mavtt /mavtt
 
 # Development tools: Rust and Node, run as a non-root user.
@@ -42,7 +44,7 @@ WORKDIR /workspace
 # Production image. Last, so a plain `docker build .` produces it.
 FROM gcr.io/distroless/cc-debian13 AS runtime
 COPY --from=backend-build /mavtt /app/mavtt
-COPY --from=frontend-build /src/out /app/static
+COPY --from=frontend-build /src/frontend/out /app/static
 ENV PORT=8080 STATIC_DIR=/app/static
 EXPOSE 8080
 USER nonroot

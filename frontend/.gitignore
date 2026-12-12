@@ -4,3 +4,5 @@
 next-env.d.ts
 *.tsbuildinfo
 .env*
+# Generated from ../proto by `npm run generate`.
+/gen/

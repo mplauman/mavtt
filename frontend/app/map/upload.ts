@@ -1,4 +1,4 @@
-/** Largest accepted map; matches the backend (docs/decisions/2026-12-12-map-upload.md). */
+/** Largest accepted map; matches the backend (docs/decisions/2026-12-12-map-upload-revised.md). */
 export const MAX_MAP_BYTES = 50 * 1024 * 1024;
 
 export type UploadResult = "ok" | "too-large" | "unsupported" | "error";
@@ -25,12 +25,9 @@ export async function uploadMap(image: Blob): Promise<UploadResult> {
   }
 }
 
-/** Fetches the room's current map, or `null` if there is none yet. */
-export async function fetchMap(signal?: AbortSignal): Promise<Blob | null> {
-  const response = await fetch("/api/map", { signal });
-  if (response.status === 404) {
-    return null;
-  }
+/** Fetches the map image with the given id (lowercase hex). */
+export async function fetchMap(id: string, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(`/api/map/${id}`, { signal });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }

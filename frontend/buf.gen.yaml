@@ -1,0 +1,10 @@
+# Generates TypeScript for the shared protobuf schema into gen/ (not
+# committed). Run by `npm run generate`, before dev, test, typecheck and build.
+version: v2
+inputs:
+  - directory: ../proto
+plugins:
+  - local: protoc-gen-es
+    out: gen
+    opt: target=ts
+clean: true

@@ -1,73 +1,86 @@
-use std::{
-    path::Path,
-    sync::{Arc, RwLock},
-};
+use std::{path::Path, sync::Arc};
 
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Path as UrlPath, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, put},
 };
+use sha2::{Digest, Sha256};
 use tower_http::services::ServeDir;
 
-/// Largest accepted map upload; see docs/decisions/2026-12-12-map-upload.md.
-pub const MAX_MAP_BYTES: usize = 50 * 1024 * 1024;
+mod room;
+mod ws;
 
-/// The current map image, held in memory.
-#[derive(Clone)]
-struct Map {
-    bytes: Bytes,
-    content_type: &'static str,
+use room::{Map, Room};
+
+/// Types generated from `proto/mavtt/v1/room.proto`.
+pub mod proto {
+    include!(concat!(env!("OUT_DIR"), "/mavtt.v1.rs"));
 }
 
-type SharedMap = Arc<RwLock<Option<Map>>>;
+/// Largest accepted map upload; see docs/decisions/2026-12-12-map-upload-revised.md.
+pub const MAX_MAP_BYTES: usize = 50 * 1024 * 1024;
 
-/// Builds the application: the HTTP API under `/api`, and the static frontend
-/// from `static_dir` for everything else.
-pub fn app(static_dir: impl AsRef<Path>) -> Router {
-    let map: SharedMap = Arc::default();
-    Router::new()
+/// Closes the server's WebSockets, which would otherwise keep a graceful
+/// shutdown waiting forever.
+pub struct Shutdown(Arc<Room>);
+
+impl Shutdown {
+    pub fn close_connections(&self) {
+        self.0.close();
+    }
+}
+
+/// Builds the application: the HTTP API and WebSocket under `/api`, and the
+/// static frontend from `static_dir` for everything else.
+pub fn app(static_dir: impl AsRef<Path>) -> (Router, Shutdown) {
+    let room = Arc::new(Room::new());
+    let router = Router::new()
         .route("/api/hello", get(hello))
         .route(
             "/api/map",
-            get(get_map)
-                .put(put_map)
-                .layer(DefaultBodyLimit::max(MAX_MAP_BYTES)),
+            put(put_map).layer(DefaultBodyLimit::max(MAX_MAP_BYTES)),
         )
-        .with_state(map)
-        .fallback_service(ServeDir::new(static_dir))
+        .route("/api/map/{id}", get(get_map))
+        .route("/api/ws", get(ws::upgrade))
+        .with_state(room.clone())
+        .fallback_service(ServeDir::new(static_dir));
+    (router, Shutdown(room))
 }
 
 async fn hello() -> &'static str {
     "Hello from the backend"
 }
 
-async fn get_map(State(map): State<SharedMap>) -> Response {
-    let current = map.read().unwrap_or_else(|e| e.into_inner()).clone();
-    match current {
-        Some(Map {
-            bytes,
-            content_type,
-        }) => (
+async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
+    match parse_hex(&id).and_then(|id| room.map(&id)) {
+        Some(map) => (
             [
-                (header::CONTENT_TYPE, content_type),
-                (header::CACHE_CONTROL, "no-store"),
+                (header::CONTENT_TYPE, map.content_type),
+                // The URL names the content, so it can never change.
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
             ],
-            bytes,
+            map.bytes,
         )
             .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-async fn put_map(State(map): State<SharedMap>, bytes: Bytes) -> StatusCode {
+async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> StatusCode {
     let Some(content_type) = image_type(&bytes) else {
         return StatusCode::UNSUPPORTED_MEDIA_TYPE;
     };
-    *map.write().unwrap_or_else(|e| e.into_inner()) = Some(Map {
+    // Hashing 50 MiB takes long enough to stall other requests on this thread.
+    let hashed = bytes.clone();
+    let Ok(id) = tokio::task::spawn_blocking(move || Sha256::digest(&hashed).into()).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR;
+    };
+    room.set_map(Map {
+        id,
         bytes,
         content_type,
     });
@@ -85,4 +98,22 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Parses a SHA-256 written as 64 lowercase hex digits.
+fn parse_hex(text: &str) -> Option<[u8; 32]> {
+    let digits = text.as_bytes();
+    if digits.len() != 64 {
+        return None;
+    }
+    let nibble = |d: u8| match d {
+        b'0'..=b'9' => Some(d - b'0'),
+        b'a'..=b'f' => Some(d - b'a' + 10),
+        _ => None,
+    };
+    let mut id = [0; 32];
+    for (byte, pair) in id.iter_mut().zip(digits.chunks_exact(2)) {
+        *byte = nibble(pair[0])? << 4 | nibble(pair[1])?;
+    }
+    Some(id)
 }

@@ -18,8 +18,12 @@ async fn main() -> io::Result<()> {
         listener.local_addr()?
     );
 
-    axum::serve(listener, mavtt::app(static_dir))
-        .with_graceful_shutdown(shutdown_signal())
+    let (app, shutdown) = mavtt::app(static_dir);
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            shutdown.close_connections();
+        })
         .await
 }
 

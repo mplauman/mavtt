@@ -19,5 +19,8 @@
   target decides; token picker makes a token, anywhere else a new scene
 - [Map rendering](decisions/2026-12-12-map-rendering.md): PixiJS, with the
   camera kept in our own code; maps up to about 4096 px, tiling later
-- [Map upload](decisions/2026-12-12-map-upload.md): raw-body `PUT /api/map`,
-  50 MiB, PNG/JPEG/WebP checked by leading bytes
+- [Map upload (revised)](decisions/2026-12-12-map-upload-revised.md):
+  raw-body `PUT /api/map`, 50 MiB, PNG/JPEG/WebP checked by leading bytes;
+  maps served at their SHA-256, cacheable forever
+- [WebSocket protocol](decisions/2026-12-12-websocket-protocol.md): protobuf
+  in binary frames, hello and snapshot on connect, reconnect with backoff

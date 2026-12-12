@@ -4,9 +4,16 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
-tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+prost = { version = "0.14.6", default-features = false, features = ["std", "derive"] }
+sha2 = { version = "0.11.3", default-features = false }
+tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
 tower-http = { version = "0.7.1", default-features = false, features = ["fs"] }
 
+[build-dependencies]
+prost-build = { version = "0.14.6", default-features = false }
+protox = { version = "0.10.0", default-features = false }
+
 [dev-dependencies]
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }

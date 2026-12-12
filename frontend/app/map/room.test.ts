@@ -1,0 +1,174 @@
+import { create, toBinary } from "@bufbuild/protobuf";
+import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
+
+import {
+  type ServerMessage,
+  ProtocolVersion,
+  ServerMessageSchema,
+} from "../../gen/mavtt/v1/room_pb";
+
+import { type RoomEvents, connectRoom, reconnectDelay, roomUrl, toHex } from "./room";
+
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  binaryType = "blob";
+  onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  closed = false;
+
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+  }
+
+  close() {
+    this.closed = true;
+  }
+
+  receive(body: ServerMessage["body"]) {
+    const bytes = toBinary(ServerMessageSchema, create(ServerMessageSchema, { body }));
+    this.onmessage?.({ data: bytes.slice().buffer });
+  }
+
+  drop() {
+    this.onclose?.();
+  }
+}
+
+const latest = () => FakeSocket.all[FakeSocket.all.length - 1];
+
+const ID = new Uint8Array(32).fill(0xab);
+const HEX = "ab".repeat(32);
+
+const hello = (protocolVersion = ProtocolVersion.CURRENT): ServerMessage["body"] => ({
+  case: "hello",
+  value: { $typeName: "mavtt.v1.Hello", protocolVersion },
+});
+const snapshot = (id?: Uint8Array): ServerMessage["body"] => ({
+  case: "snapshot",
+  value: {
+    $typeName: "mavtt.v1.Snapshot",
+    map: id && { $typeName: "mavtt.v1.MapRef", id },
+  },
+});
+const mapChanged = (id: Uint8Array): ServerMessage["body"] => ({
+  case: "mapChanged",
+  value: { $typeName: "mavtt.v1.MapChanged", map: { $typeName: "mavtt.v1.MapRef", id } },
+});
+
+let events: { [K in keyof RoomEvents]: Mock<RoomEvents[K]> };
+
+beforeEach(() => {
+  FakeSocket.all = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.useFakeTimers();
+  events = {
+    onMap: vi.fn<RoomEvents["onMap"]>(),
+    onStatus: vi.fn<RoomEvents["onStatus"]>(),
+    onIncompatible: vi.fn<RoomEvents["onIncompatible"]>(),
+  };
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+test("reports the snapshot's map once connected", () => {
+  connectRoom("ws://x/api/ws", events);
+  expect(events.onStatus).toHaveBeenLastCalledWith("connecting");
+  expect(latest().binaryType).toBe("arraybuffer");
+
+  latest().receive(hello());
+  latest().receive(snapshot(ID));
+
+  expect(events.onStatus).toHaveBeenLastCalledWith("connected");
+  expect(events.onMap).toHaveBeenCalledWith(HEX);
+});
+
+test("reports an empty room as no map", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot());
+  expect(events.onMap).toHaveBeenCalledWith(null);
+});
+
+test("follows map changes", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot());
+  latest().receive(mapChanged(ID));
+  expect(events.onMap).toHaveBeenLastCalledWith(HEX);
+});
+
+test("reconnects after a dropped connection and resyncs from the snapshot", () => {
+  connectRoom("ws://x/api/ws", events);
+  const first = latest();
+  first.receive(hello());
+  first.receive(snapshot());
+
+  first.drop();
+  expect(events.onStatus).toHaveBeenLastCalledWith("reconnecting");
+  expect(FakeSocket.all).toHaveLength(1);
+
+  vi.advanceTimersByTime(500);
+  expect(FakeSocket.all).toHaveLength(2);
+  latest().receive(hello());
+  latest().receive(snapshot(ID));
+
+  expect(events.onStatus).toHaveBeenLastCalledWith("connected");
+  expect(events.onMap).toHaveBeenLastCalledWith(HEX);
+});
+
+test("waits longer after each failed attempt", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().drop(); // attempt 0: at most 500 ms
+  vi.advanceTimersByTime(500);
+  latest().drop(); // attempt 1: at most 1000 ms
+  vi.advanceTimersByTime(499);
+  expect(FakeSocket.all).toHaveLength(2);
+  vi.advanceTimersByTime(501);
+  expect(FakeSocket.all).toHaveLength(3);
+});
+
+test("stops for good on a protocol mismatch", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello(ProtocolVersion.CURRENT + 1));
+
+  expect(events.onIncompatible).toHaveBeenCalledWith(ProtocolVersion.CURRENT + 1);
+  expect(latest().closed).toBe(true);
+  latest().drop();
+  vi.runAllTimers();
+  expect(FakeSocket.all).toHaveLength(1);
+});
+
+test("stopping closes the socket and cancels reconnects", () => {
+  const stop = connectRoom("ws://x/api/ws", events);
+  latest().drop();
+  stop();
+  vi.runAllTimers();
+  expect(FakeSocket.all).toHaveLength(1);
+  expect(latest().closed).toBe(true);
+});
+
+test("reconnectDelay doubles up to ten seconds, with jitter", () => {
+  const low = () => 0;
+  const high = () => 1;
+  expect([0, 1, 2, 3, 4, 5, 10].map((n) => reconnectDelay(n, high))).toEqual([
+    500, 1000, 2000, 4000, 8000, 10000, 10000,
+  ]);
+  expect(reconnectDelay(0, low)).toBe(250);
+  expect(reconnectDelay(10, low)).toBe(5000);
+});
+
+test("roomUrl uses wss on https pages", () => {
+  expect(roomUrl({ protocol: "https:", host: "vtt.example" } as Location)).toBe(
+    "wss://vtt.example/api/ws",
+  );
+  expect(roomUrl({ protocol: "http:", host: "localhost:8080" } as Location)).toBe(
+    "ws://localhost:8080/api/ws",
+  );
+});
+
+test("toHex pads every byte", () => {
+  expect(toHex(new Uint8Array([0, 1, 0xff]))).toBe("0001ff");
+});

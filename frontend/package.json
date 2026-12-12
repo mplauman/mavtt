@@ -3,13 +3,19 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "generate": "buf generate",
+    "predev": "npm run generate",
     "dev": "next dev",
+    "prebuild": "npm run generate",
     "build": "next build",
     "lint": "eslint",
+    "pretest": "npm run generate",
     "test": "vitest run",
+    "pretypecheck": "npm run generate",
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
     "@pixi/react": "^9.0.0",
     "next": "16.5.1",
     "pixi.js": "^8.23.0",
@@ -17,6 +23,8 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@bufbuild/buf": "^1.76.0",
+    "@bufbuild/protoc-gen-es": "^2.17.0",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.12",

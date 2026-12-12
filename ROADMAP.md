@@ -83,7 +83,8 @@ decisions it needs before the work starts.
     without reloading
   - Work: backend WebSocket that broadcasts map changes; frontend connects,
     swaps the image on change, and reconnects if the connection is lost
-  - Decisions: WebSocket message format and versioning; reconnect behaviour
+  - Decisions: [WebSocket protocol](docs/decisions/2026-12-12-websocket-protocol.md),
+    [map upload (revised)](docs/decisions/2026-12-12-map-upload-revised.md)
 - [ ] **Pick a name and see who's here**
   - Outcome: on first visit you pick a name; a list shows everyone currently
     connected, updating as people join and leave

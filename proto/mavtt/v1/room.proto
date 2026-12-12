@@ -1,0 +1,45 @@
+// Messages on the room WebSocket (`/api/ws`), one per binary frame.
+// See docs/decisions/2026-12-12-websocket-protocol.md.
+syntax = "proto3";
+
+package mavtt.v1;
+
+// The protocol spoken by this build. Change CURRENT's number whenever a
+// change would break a client built from older code; clients that see a
+// different number in `Hello` reload the page to pick up the new frontend.
+enum ProtocolVersion {
+  PROTOCOL_VERSION_UNSPECIFIED = 0;
+  PROTOCOL_VERSION_CURRENT = 1;
+}
+
+// Everything the server sends.
+message ServerMessage {
+  oneof body {
+    Hello hello = 1;
+    Snapshot snapshot = 2;
+    MapChanged map_changed = 3;
+  }
+}
+
+// First message on every connection.
+message Hello {
+  uint32 protocol_version = 1;
+}
+
+// The whole room state. Sent after `Hello`, and again whenever the server
+// can't guarantee the client has seen every change.
+message Snapshot {
+  // Absent until someone uploads a map.
+  MapRef map = 1;
+}
+
+// Someone uploaded a new map.
+message MapChanged {
+  MapRef map = 1;
+}
+
+// A map image, served at `/api/map/<lowercase hex of id>`.
+message MapRef {
+  // SHA-256 of the image bytes.
+  bytes id = 1;
+}

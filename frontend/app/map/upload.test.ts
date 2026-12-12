@@ -39,17 +39,15 @@ test("uploadMap rejects oversized images without sending them", async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("fetchMap returns null when there is no map yet", async () => {
+test("fetchMap requests the map by id", async () => {
+  const fetch = vi.fn().mockResolvedValue(new Response("png bytes"));
+  vi.stubGlobal("fetch", fetch);
+
+  expect(await (await fetchMap("ab12")).text()).toBe("png bytes");
+  expect(fetch).toHaveBeenCalledWith("/api/map/ab12", { signal: undefined });
+});
+
+test("fetchMap throws when the map is gone", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 404 })));
-  expect(await fetchMap()).toBeNull();
-});
-
-test("fetchMap returns the image", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("png bytes")));
-  expect(await (await fetchMap())?.text()).toBe("png bytes");
-});
-
-test("fetchMap throws on a server error", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 500 })));
-  await expect(fetchMap()).rejects.toThrow("HTTP 500");
+  await expect(fetchMap("ab12")).rejects.toThrow("HTTP 404");
 });
