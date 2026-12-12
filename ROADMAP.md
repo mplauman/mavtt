@@ -22,9 +22,7 @@ simple placeholders.
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
 - Persistence: save scenes, maps and tokens on the server so they survive a
-  restart (SQLite plus image files on a volume, per the
-  [deployment shape](docs/decisions/2026-12-12-deployment-shape.md));
-  replaces the in-memory map
+  restart; replaces the in-memory map. How to store it is undecided
 - Able to upload maps and token images.
 - Choose scenes from a list, making one of them 'active'
 - Rulers to be able to measure distances
