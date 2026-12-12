@@ -28,6 +28,7 @@ A change is done when:
 - Tests cover the change and pass
 - `docs/` is updated where [Documentation](#documentation) requires it
 - What was and wasn't verified is stated in the handoff
+- The [roadmap](ROADMAP.md) has been updated when necessary
 
 ## Deployment shape
 
