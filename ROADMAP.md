@@ -30,20 +30,24 @@ simple placeholders.
 - Persistence: save scenes, maps and tokens on the server so they survive a
   restart; replaces the in-memory map. How to store it is undecided
 - Able to upload maps and token images.
-- Choose scenes from a list, making one of them 'active'
+- Switch scenes by dragging one from the Asset Rail onto the canvas
+  ([asset library](docs/decisions/2026-12-13-asset-library.md))
 - Rulers to be able to measure distances
 - Drag-and-drop tokens around on the map
 - Size tracked with tokens (for measurements)
-- Some kind of asset manager
-- A way to group assets (i.e. 'beasts', 'dragons' folders for  npcs)
-- Keyboard shortcuts (`/` generic search) so I can work it like a lot of TUIs
+- Asset library in the Asset Rail: tokens and scenes, search, type filters,
+  collections (e.g. 'beasts', 'dragons'), variants
+  ([decision](docs/decisions/2026-12-13-asset-library.md))
+- Keyboard shortcuts so I can work it like a lot of TUIs (`/` opens asset
+  search)
 - undo/redo functionality
   - Likely tied to a scene; model scene edits as operations (move token, add
     token, set scale...) so undo and WebSocket sync share one mechanism
   - Undo only your own changes, or anyone's? (Per-user implies ops record an
     author; ties into picking a name)
-  - What's undoable? Token moves/placement yes; camera pan/zoom probably not
-    (local view state)
+  - What's undoable? Token moves/placement yes; switching scenes yes (it's a
+    drag that affects everyone); camera pan/zoom probably not (local view
+    state)
   - History lifetime: session only, or persisted with the scene?
 - Select (rectangle, lasso), move (ruler, no ruler), measure, pointer
   - If we keep this list small enough we won't need sub-menues
@@ -51,12 +55,9 @@ simple placeholders.
   - Dropping an image more or less anywhere creates a new scene with that
     image as its map (vs. "Drop a map" milestone, where a drop just replaces
     the one in-memory map)
-  - Dropping an image on the token picker creates a new token asset instead
+  - Dropping an image on the Asset Rail creates a new token asset instead
     ([drop target decides](docs/decisions/2026-12-12-desktop-image-drops.md))
-- Token picker in the UI: browse token assets and drag them onto the map
-- Maps and scenes: maybe separate under the hood (maps, tokens, scenes = maps +
-  tokens), but the UI doesn't expose maps on their own; dropping an image just
-  makes a scene. Not sure I've ever re-used a map anyway.
+- Drag tokens from the Asset Rail onto the map
 - Re-dropping the map that's already showing does nothing today. Once scenes
   carry tokens: should it start a fresh, empty scene instead? That needs scene
   ids separate from the map's hash. Probably a non-issue; defer
