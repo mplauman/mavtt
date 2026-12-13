@@ -30,3 +30,5 @@
   styled with Tailwind v4, dark theme
 - [Player names](decisions/2026-12-12-player-names.md): asked every visit,
   pre-filled from `localStorage`; duplicates allowed; browser-only for now
+- [UI layout](decisions/2026-12-13-ui-layout.md): Token Rail full height on
+  the right, Command Stack (Party Pill and Tool Dock) top left
