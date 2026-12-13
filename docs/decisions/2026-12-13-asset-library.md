@@ -1,7 +1,7 @@
 # Asset library
 
 Date: 2026-12-13
-Status: Accepted
+Status: Accepted (Refined)
 
 ## Context
 
