@@ -13,6 +13,8 @@
   served from disk, in-process router tests
 - [Frontend stack](decisions/2026-12-12-frontend-stack.md): npm, Vitest with
   Testing Library, ESLint
+- [Browser testing](decisions/2026-12-13-browser-testing.md): none for now;
+  logic kept out of PixiJS and unit tested, UI checked by hand
 - [Development environment](decisions/2026-12-12-development-environment.md):
   tools in a container, Caddy as the single dev entry point, Makefile
 - [Image build](decisions/2026-12-12-image-build.md): multi-stage Dockerfile,

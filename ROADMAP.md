@@ -18,8 +18,6 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders.
 
-- Investigate browser testing (e.g. Playwright) so Claude can drive the real
-  app and validate UI changes itself, not just through jsdom unit tests
 - See who's here: a list of everyone currently connected, updating as people
   join and leave
 - Send the chosen name to the server on connect, so it can track who's
