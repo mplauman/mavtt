@@ -28,8 +28,9 @@ follows from that.
 - **Tool Dock**: a vertical column of tools, one active at a time. Can collapse
   into the Party Pill for people who use hotkeys; it then still shows when a
   tool other than the default is active.
-- **Token Rail**: the token library, full height along the right edge. Rests as
-  a slim strip and expands to browse.
+- **Asset Rail**: the [asset library](decisions/2026-12-13-asset-library.md)
+  of tokens and scenes, full height along the right edge. Rests as a slim
+  strip and expands to browse. Drag an asset onto the canvas to use it.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
 
@@ -43,8 +44,8 @@ follows from that.
   is cancelled, unless pinned.
 - **Peek**: hovering a collapsed surface shows it until the pointer leaves.
 - **Import mode**: while an image file is dragged in from the desktop, the
-  Token Rail expands to show where it can be dropped. The canvas stays a drop
-  target for maps ([decision](decisions/2026-12-12-desktop-image-drops.md)).
+  Asset Rail expands to show where it can be dropped. The canvas stays a drop
+  target for new scenes ([decision](decisions/2026-12-12-desktop-image-drops.md)).
   The rail auto-collapses on drop or cancel.
 
 ## Building blocks
@@ -56,7 +57,7 @@ components where one fits:
   which gives auto-collapse
 - Tool Dock: single-select `ToggleGroup`, with a `Tooltip` naming the hotkey
 - Peek: `HoverCard`
-- Token Rail: built by hand from smaller components. `Sheet` traps focus and
+- Asset Rail: built by hand from smaller components. `Sheet` traps focus and
   `Sidebar` pushes the page aside; neither fits a rail that sits over the map
 
 Surfaces sit in one overlay above the canvas that ignores the pointer

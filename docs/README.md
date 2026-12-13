@@ -30,5 +30,8 @@
   styled with Tailwind v4, dark theme
 - [Player names](decisions/2026-12-12-player-names.md): asked every visit,
   pre-filled from `localStorage`; duplicates allowed; browser-only for now
-- [UI layout](decisions/2026-12-13-ui-layout.md): Token Rail full height on
+- [UI layout](decisions/2026-12-13-ui-layout.md): Asset Rail full height on
   the right, Command Stack (Party Pill and Tool Dock) top left
+- [Asset library](decisions/2026-12-13-asset-library.md): tokens and scenes in
+  one library, dragged onto the canvas to use; one level of collections, not
+  folders
