@@ -33,7 +33,9 @@ right edge. Scenes need a home too.
     monsters)
   - built-in collections that fill themselves: *In Scene* and *Recent*
 - **Variants:** a token can have several images (e.g. injured, disguised).
-  Variants are not collections; they are one token with several faces.
+  Variants are not collections; they are one token with several faces, and
+  share its size and other details. Something with different details (e.g. a
+  goblin boss next to a goblin) is a separate token.
 - **Images dropped from the desktop** follow the
   [drop target](2026-12-12-desktop-image-drops.md): on the canvas, a new scene;
   on the Asset Rail, a new token; on a token, a new variant of it; on a
@@ -58,4 +60,3 @@ right edge. Scenes need a home too.
   persistence, which is undecided.
 - How tags are added and removed, and whether an image dropped into an open
   collection gets its tag, are left until the library is built.
-- How a token's size and other details relate to its variants is undecided.
