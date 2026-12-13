@@ -19,6 +19,9 @@ Each area has its own `AGENTS.md`. **Always** read it when starting work there.
   scoped by area: `frontend`, `backend`, `infra`, `docs`
   - Omit the scope for changes that span multiple areas (docs updates that
     accompany a change don't count)
+  - Include a `Co-Authored-By: <Agent or Model> <noreply-email>` trailer when
+    an agent authors or co-authors the commit (for example, the active
+    agent/model name and its provider's `noreply@` address)
 
 ## Definition of done
 
