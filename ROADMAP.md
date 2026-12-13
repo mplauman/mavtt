@@ -50,6 +50,10 @@ simple placeholders.
 - Asset library in the Asset Rail: tokens and scenes, search, type filters,
   collections (e.g. 'beasts', 'dragons'), variants
   ([decision](docs/decisions/2026-12-13-asset-library.md))
+- Maps as assets in the Asset Rail alongside scenes (revisits "Maps are not
+  assets" in [asset library](docs/decisions/2026-12-13-asset-library.md)):
+  dragging a map onto the canvas creates a new scene with it (e.g. reuse a
+  gridded-square image to spin up fresh scenes to draw on)
 - Keyboard shortcuts so I can work it like a lot of TUIs (`/` opens asset
   search)
 - undo/redo functionality
