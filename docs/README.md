@@ -35,3 +35,5 @@
 - [Asset library](decisions/2026-12-13-asset-library.md): tokens and scenes in
   one library, dragged onto the canvas to use; one level of collections, not
   folders
+- [Serialization format](decisions/2026-12-13-serialization-format.md):
+  binary protobuf everywhere, wire and disk, unless a decision says otherwise

@@ -28,7 +28,9 @@ simple placeholders.
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
 - Persistence: save scenes, maps and tokens on the server so they survive a
-  restart; replaces the in-memory map. How to store it is undecided
+  restart; replaces the in-memory map. Encoded as binary protobuf
+  ([decision](docs/decisions/2026-12-13-serialization-format.md)); how it's
+  laid out on the volume is undecided
 - Able to upload maps and token images.
 - Switch scenes by dragging one from the Asset Rail onto the canvas
   ([asset library](docs/decisions/2026-12-13-asset-library.md))
