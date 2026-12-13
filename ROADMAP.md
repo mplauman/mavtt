@@ -34,6 +34,9 @@ simple placeholders.
 - Able to upload maps and token images.
 - Switch scenes by dragging one from the Asset Rail onto the canvas
   ([asset library](docs/decisions/2026-12-13-asset-library.md))
+- Pull / focus: move other players' view to a spot on the map, for players who
+  lose track of where things are. Like the "look here" ripple, but it moves
+  the map instead of just marking a spot
 - Rulers to be able to measure distances
 - Drag-and-drop tokens around on the map
 - Size tracked with tokens (for measurements)
