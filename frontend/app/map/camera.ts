@@ -23,6 +23,27 @@ export function fit(image: Size, view: Size): Camera {
   };
 }
 
+/** Centres `(0, 0)` in the viewport when no map is loaded yet. */
+export function centerVoid(view: Size): Camera {
+  return { x: view.width / 2, y: view.height / 2, scale: 1 };
+}
+
+/** Converts a screen-space point to map (or void) coordinates. */
+export function screenToMap(camera: Camera, screen: Point): Point {
+  return {
+    x: (screen.x - camera.x) / camera.scale,
+    y: (screen.y - camera.y) / camera.scale,
+  };
+}
+
+/** Converts map (or void) coordinates to screen pixels. */
+export function mapToScreen(camera: Camera, map: Point): Point {
+  return {
+    x: map.x * camera.scale + camera.x,
+    y: map.y * camera.scale + camera.y,
+  };
+}
+
 /** Moves the view by a screen-space offset. */
 export function pan(camera: Camera, dx: number, dy: number): Camera {
   return { ...camera, x: camera.x + dx, y: camera.y + dy };

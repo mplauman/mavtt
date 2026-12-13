@@ -8,6 +8,7 @@ import {
   ServerMessageSchema,
   type Snapshot,
 } from "../../gen/mavtt/v1/room_pb";
+import type { Point } from "../map/camera";
 
 /** See docs/decisions/2026-12-12-websocket-protocol.md. */
 export type RoomStatus = "connecting" | "connected" | "reconnecting";
@@ -20,6 +21,8 @@ export type RoomEvents = {
   onMap(id: string | null): void;
   /** Everyone who has joined, in the order they joined. */
   onPlayers(players: Player[]): void;
+  /** Another player triggered a "look here" ripple at `point`. */
+  onRipple(point: Point): void;
   onStatus(status: RoomStatus): void;
   /** The server speaks another protocol version; this page is out of date. */
   onIncompatible(serverVersion: number): void;
@@ -28,6 +31,8 @@ export type RoomEvents = {
 export type Room = {
   /** Joins the room as `name`, now and after every reconnect. */
   join(name: string): void;
+  /** Broadcasts a "look here" ripple at `point`. */
+  ripple(point: Point): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -136,6 +141,9 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           }
           break;
         }
+        case "ripple":
+          events.onRipple({ x: message.body.value.x, y: message.body.value.y });
+          break;
       }
     };
     socket.onclose = () => {
@@ -153,6 +161,11 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     join: (newName) => {
       name = newName;
       sendJoin();
+    },
+    ripple: (point) => {
+      if (!socket || !greeted) return;
+      const message = create(ClientMessageSchema, { body: { case: "ripple", value: point } });
+      socket.send(toBinary(ClientMessageSchema, message));
     },
     stop,
   };

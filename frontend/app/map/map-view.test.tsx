@@ -5,7 +5,9 @@ import { MapView } from "./map-view";
 
 // PixiJS needs WebGL, which jsdom lacks; show which image would be drawn.
 vi.mock("./map-canvas", () => ({
-  MapCanvas: ({ image }: { image: Blob }) => <div data-testid="canvas" data-size={image.size} />,
+  MapCanvas: ({ image }: { image: Blob | null }) => (
+    <div data-testid="canvas" data-size={image ? String(image.size) : "none"} />
+  ),
 }));
 
 const png = (contents: string) => new File([contents], "map.png", { type: "image/png" });
@@ -31,9 +33,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("invites a drop when the room has no map", () => {
+test("invites a drop and still mounts the void canvas when the room has no map", () => {
   render(<MapView mapId={null} />);
   expect(screen.getByText(/drop an image anywhere/i)).toBeInTheDocument();
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "none");
 });
 
 test("draws the room's map, fetched by id", async () => {

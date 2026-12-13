@@ -2,27 +2,54 @@
 
 import { Application, extend } from "@pixi/react";
 import { cn } from "cn";
-import { Container, ImageSource, Sprite, Texture } from "pixi.js";
+import { Container, Graphics, ImageSource, Sprite, Texture } from "pixi.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { type Camera, type Point, fit, pan, pinch, wheelFactor, zoomAt } from "./camera";
+import {
+  type Camera,
+  type Point,
+  type Size,
+  centerVoid,
+  fit,
+  mapToScreen,
+  pan,
+  pinch,
+  screenToMap,
+  wheelFactor,
+  zoomAt,
+} from "./camera";
+import { RIPPLE_DURATION_MS, type Ripple, rippleRings } from "./ripple";
 
-extend({ Container, Sprite });
+extend({ Container, Graphics, Sprite });
 
 /** Key that resets the view to show the whole map. */
 export const RESET_VIEW_KEY = "0";
 
+type Props = {
+  /** Current map image, or `null` when the room has no scene yet. */
+  image: Blob | null;
+  ripples?: Ripple[];
+  onRipple?: (point: Point) => void;
+  onExpireRipples?: (now: number) => void;
+};
+
 /**
- * Draws `image` with PixiJS. Drag to pan; wheel or pinch to zoom toward the
- * cursor; press `RESET_VIEW_KEY` to fit the map to the window again.
+ * Draws `image` (or an empty void when `null`) and transient ripples with
+ * PixiJS. Drag to pan; wheel or pinch to zoom toward the cursor; double-click
+ * to trigger a ripple; press `RESET_VIEW_KEY` to fit the map again.
  */
-export function MapCanvas({ image }: { image: Blob }) {
+export function MapCanvas({ image, ripples = [], onRipple, onExpireRipples }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
-  const [texture, setTexture] = useState<Texture | null>(null);
+  const [loaded, setLoaded] = useState<{ image: Blob; texture: Texture } | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
+  const [viewSize, setViewSize] = useState<Size>({ width: 0, height: 0 });
   const pointers = useRef(new Map<number, Point>());
   const [grabbing, setGrabbing] = useState(false);
+  const [now, setNow] = useState(() => performance.now());
+
+  const texture = image && loaded?.image === image ? loaded.texture : null;
+  const activeCamera = texture ? camera : centerVoid(viewSize);
 
   const resetView = useCallback((tex: Texture) => {
     const el = containerRef.current;
@@ -32,17 +59,29 @@ export function MapCanvas({ image }: { image: Blob }) {
   }, []);
 
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) setViewSize({ width: rect.width, height: rect.height });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!image) return;
     let cancelled = false;
     createImageBitmap(image).then((bitmap) => {
       if (cancelled) {
         bitmap.close();
         return;
       }
-      const loaded = new Texture({
+      const next = new Texture({
         source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }),
       });
-      setTexture(loaded);
-      resetView(loaded);
+      setLoaded({ image, texture: next });
+      resetView(next);
     });
     return () => {
       cancelled = true;
@@ -51,7 +90,7 @@ export function MapCanvas({ image }: { image: Blob }) {
 
   // Destroy a texture only once the sprite has moved on to the next one (or
   // the canvas is gone), so it is never drawn after being destroyed.
-  useEffect(() => () => texture?.destroy(true), [texture]);
+  useEffect(() => () => loaded?.texture.destroy(true), [loaded]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -60,6 +99,7 @@ export function MapCanvas({ image }: { image: Blob }) {
     // the page from scrolling or the browser from zooming on trackpad pinch.
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if (!texture) return;
       const rect = el.getBoundingClientRect();
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const deltaY = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
@@ -67,7 +107,7 @@ export function MapCanvas({ image }: { image: Blob }) {
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [texture]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -79,20 +119,41 @@ export function MapCanvas({ image }: { image: Blob }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [texture, resetView]);
 
-  const onInit = useCallback(() => setReady(true), []);
+  useEffect(() => {
+    if (ripples.length === 0) return;
+    let frame = 0;
+    const tick = () => {
+      const current = performance.now();
+      setNow(current);
+      if (ripples.some((r) => current - r.startedAt >= RIPPLE_DURATION_MS)) {
+        onExpireRipples?.(current);
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [ripples, onExpireRipples]);
 
-  const localPoint = (event: React.PointerEvent): Point => {
+  const onInit = useCallback(() => {
+    const el = containerRef.current;
+    if (el) setViewSize({ width: el.clientWidth, height: el.clientHeight });
+    setReady(true);
+  }, []);
+
+  const localPoint = (event: { clientX: number; clientY: number; currentTarget: Element }): Point => {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
+    if (!texture) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, localPoint(event));
     setGrabbing(true);
   };
 
   const onPointerMove = (event: React.PointerEvent) => {
+    if (!texture) return;
     const active = pointers.current;
     const previous = active.get(event.pointerId);
     if (!previous) return;
@@ -114,6 +175,35 @@ export function MapCanvas({ image }: { image: Blob }) {
     if (pointers.current.size === 0) setGrabbing(false);
   };
 
+  const onDoubleClick = (event: React.MouseEvent) => {
+    if (!onRipple) return;
+    onRipple(screenToMap(activeCamera, localPoint(event)));
+  };
+
+  const drawRipples = useCallback(
+    (g: Graphics) => {
+      g.clear();
+      for (const ripple of ripples) {
+        const rings = rippleRings(now - ripple.startedAt);
+        if (rings.length === 0) continue;
+        const screen = mapToScreen(activeCamera, ripple);
+        for (const ring of rings) {
+          g.circle(screen.x, screen.y, ring.radius).stroke({
+            color: 0x000000,
+            width: 4,
+            alpha: ring.alpha * 0.45,
+          });
+          g.circle(screen.x, screen.y, ring.radius).stroke({
+            color: 0xfbbf24,
+            width: 2,
+            alpha: ring.alpha,
+          });
+        }
+      }
+    },
+    [ripples, now, activeCamera],
+  );
+
   return (
     <div
       ref={containerRef}
@@ -121,7 +211,11 @@ export function MapCanvas({ image }: { image: Blob }) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      className={cn("absolute inset-0 touch-none", grabbing ? "cursor-grabbing" : "cursor-grab")}
+      onDoubleClick={onDoubleClick}
+      className={cn(
+        "absolute inset-0 touch-none",
+        texture ? (grabbing ? "cursor-grabbing" : "cursor-grab") : "cursor-default",
+      )}
     >
       {/*
         Render no children until the app is initialised: @pixi/react 9.0's
@@ -130,10 +224,11 @@ export function MapCanvas({ image }: { image: Blob }) {
       */}
       <Application resizeTo={containerRef} background="#1e1e1e" antialias onInit={onInit}>
         {ready && texture && (
-          <pixiContainer x={camera.x} y={camera.y} scale={camera.scale}>
+          <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
             <pixiSprite texture={texture} />
           </pixiContainer>
         )}
+        {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
       </Application>
     </div>
   );

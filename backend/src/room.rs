@@ -12,7 +12,7 @@ use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    MapRef, Player, PlayerJoined, PlayerLeft, Scene, SceneChanged, ServerMessage, Snapshot,
+    MapRef, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneChanged, ServerMessage, Snapshot,
     server_message::Body,
 };
 
@@ -157,6 +157,18 @@ impl Room {
             });
         }
         Some(snapshot(&state))
+    }
+
+    /// Broadcasts a transient "look here" ripple at `(x, y)` to every other
+    /// connection. Ignores non-finite coordinates.
+    pub fn ripple(&self, id: u64, x: f64, y: f64) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        let _ = self.changes.send(Change {
+            except: Some(id),
+            message: message(Body::Ripple(Ripple { x, y })),
+        });
     }
 
     /// Marks connection `id`'s player as disconnected, if `id` is still its

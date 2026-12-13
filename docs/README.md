@@ -43,3 +43,5 @@
   message, players told apart by connection id; the Pill shows a count
 - [Live presence](decisions/2026-12-13-live-presence.md): `PlayerJoined` and
   `PlayerLeft` broadcasts, 1 s leave grace period keyed by `Join.session_id`
+- ["Look here" ripple](decisions/2026-12-13-look-here-ripple.md): double-click
+  `Ripple` in map/void coordinates, zoom-invariant PixiJS rings, shared style

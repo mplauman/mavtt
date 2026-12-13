@@ -88,7 +88,13 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                 Some(Ok(Message::Binary(bytes))) => {
                     let reply = match ClientMessage::decode(bytes).map(|m| m.body) {
                         Ok(Some(client_message::Body::Join(join))) => {
-                            connection.room.join(connection.id, &join.name, &join.session_id)
+                            connection
+                                .room
+                                .join(connection.id, &join.name, &join.session_id)
+                        }
+                        Ok(Some(client_message::Body::Ripple(ripple))) => {
+                            connection.room.ripple(connection.id, ripple.x, ripple.y);
+                            None
                         }
                         // Garbage, or a message from a newer client: ignore it.
                         Ok(None) | Err(_) => None,

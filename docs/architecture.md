@@ -38,12 +38,17 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 4. `PlayerJoined` whenever someone joins or renames themselves (to every other
    connection)
 5. `PlayerLeft` when a disconnected player's 1-second grace period expires
+6. `Ripple` whenever another player double-clicks the map or empty void
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
 `Snapshot` that lists it. If a connection closes and does not reconnect with the
 same `session_id` within 1 second, the server drops the player and broadcasts
 `PlayerLeft`.
+
+The client also sends `Ripple` with map (or centered void) coordinates when the
+user double-clicks. The server ignores non-finite coordinates and broadcasts the
+`Ripple` to every other connection without storing it.
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
@@ -56,8 +61,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 ([decision](decisions/2026-12-12-ui-components.md)).
 
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
-  room, reconnecting with backoff, joins with the player's name, and reports
-  the current map id, players and connection status
+  room, reconnecting with backoff, joins with the player's name, sends ripples,
+  and reports the current map id, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. It shows
   "Reconnecting…" while disconnected; if the server speaks a different
@@ -70,11 +75,15 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   flyout
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id
   and uploads any image dropped onto the page
-- [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map with PixiJS
+- [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map (or centered
+  void when none is loaded) and active ripples with PixiJS
   ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan, wheel or
-  pinch to zoom toward the cursor, `0` to fit the map to the window
-- [`camera.ts`](../frontend/app/map/camera.ts) holds the pan and zoom maths,
-  independent of PixiJS
+  pinch to zoom toward the cursor, double-click to ripple, `0` to fit the map
+  to the window
+- [`camera.ts`](../frontend/app/map/camera.ts) holds the pan, zoom and
+  screen/map coordinate maths, independent of PixiJS
+- [`ripple.ts`](../frontend/app/map/ripple.ts) holds the ripple animation
+  frames and expiration logic, independent of PixiJS
 
 ## Development
 

@@ -22,6 +22,8 @@ class FakeSocket {
   joins: string[] = [];
   /** Session ids sent in `Join` messages, in order. */
   sessions: Uint8Array[] = [];
+  /** Ripples sent in `Ripple` messages, in order. */
+  ripples: { x: number; y: number }[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -36,6 +38,8 @@ class FakeSocket {
     if (message.body.case === "join") {
       this.joins.push(message.body.value.name);
       this.sessions.push(message.body.value.sessionId);
+    } else if (message.body.case === "ripple") {
+      this.ripples.push({ x: message.body.value.x, y: message.body.value.y });
     }
   }
 
@@ -79,6 +83,10 @@ const playerLeft = (id: bigint): ServerMessage["body"] => ({
   case: "playerLeft",
   value: { $typeName: "mavtt.v1.PlayerLeft", id },
 });
+const rippleMsg = (x: number, y: number): ServerMessage["body"] => ({
+  case: "ripple",
+  value: { $typeName: "mavtt.v1.Ripple", x, y },
+});
 
 let events: { [K in keyof RoomEvents]: Mock<RoomEvents[K]> };
 
@@ -89,6 +97,7 @@ beforeEach(() => {
   events = {
     onMap: vi.fn<RoomEvents["onMap"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
+    onRipple: vi.fn<RoomEvents["onRipple"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
     onIncompatible: vi.fn<RoomEvents["onIncompatible"]>(),
   };
@@ -180,6 +189,19 @@ test("applies playerJoined and playerLeft updates", () => {
   const calls = events.onPlayers.mock.calls.length;
   latest().receive(playerLeft(BigInt(99)));
   expect(events.onPlayers).toHaveBeenCalledTimes(calls);
+});
+
+test("sends and receives ripples once greeted", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.ripple({ x: 1, y: 2 });
+  expect(latest().ripples).toEqual([]);
+
+  latest().receive(hello());
+  room.ripple({ x: 12.5, y: -34 });
+  expect(latest().ripples).toEqual([{ x: 12.5, y: -34 }]);
+
+  latest().receive(rippleMsg(55, 66));
+  expect(events.onRipple).toHaveBeenCalledWith({ x: 55, y: 66 });
 });
 
 test("joins once named", () => {

@@ -31,6 +31,19 @@ simple placeholders.
 - Pull / focus: move other players' view to a spot on the map, for players who
   lose track of where things are. Like the "look here" ripple, but it moves
   the map instead of just marking a spot
+- Ephemeral breadcrumb trails: drag to stream a live, zoom-invariant
+  dashed/marching-ants path with an arrowhead that burns down tail-to-head
+  (~3.5 s) and ends with a pulse (stale unfinished streams expire after ~2 s)
+  - Needs a gesture that doesn't fight left-drag panning (e.g.
+    double-click-and-drag, or the `pointer` tool in the Tool Dock)
+  - Stream over protobuf (`TrailStart`, `TrailPoint`, `TrailEnd`) gated by
+    screen-space distance or time throttling (mind `CHANGE_BUFFER`), simplified
+    with Ramer-Douglas-Peucker on release, drawn in PixiJS `Graphics`
+- Off-screen edge indicators for ripples and trails: pin a shadcn/ui `Button`
+  or `Badge` with a directional chevron to the viewport edge (tracking the
+  latest point while a trail streams), and smoothly pan there on click
+  - Open question: whether to show player colors/initials (would add colors to
+    `Player` and the Party Pill) or keep one shared style
 - Rulers to be able to measure distances
 - Drag-and-drop tokens around on the map
 - Size tracked with tokens (for measurements)
@@ -75,13 +88,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Pick a name**
-  - Outcome: every visit opens with a prompt for your name, filled in with the
-    one you used last time
-  - Work: shadcn/ui and Tailwind set up as the UI toolkit; name dialog that
-    saves to `localStorage`
-  - Decisions: [UI components](docs/decisions/2026-12-12-ui-components.md),
-    [player names](docs/decisions/2026-12-12-player-names.md)
 - [x] **Party Pill**
   - Outcome: a Party Pill in the top-left corner shows how many people are
     connected and opens a flyout listing them by the name each picked, as of
@@ -98,12 +104,11 @@ decisions it needs before the work starts.
   - Work: join and leave messages broadcast over the WebSocket; the frontend
     applies them to the list
   - Decisions: [Live presence](docs/decisions/2026-12-13-live-presence.md)
-- [ ] **"Look here" ripple**
+- [x] **"Look here" ripple**
   - Outcome: double-clicking the map shows a ripple at that spot for everyone
   - Work: ripple message over the WebSocket (map coordinates, so it lands in
     the same place at any pan/zoom); ripple animation on the canvas
-  - Decisions: whether ripples need telling apart by person at all (voice chat
-    usually makes it clear who's pointing); if so, how
+  - Decisions: [Look here ripple](docs/decisions/2026-12-13-look-here-ripple.md)
 - [ ] **Map grid**
   - Outcome: the map shows a grid whose size and unit per square (e.g. 5 ft)
     can be set, and everyone sees the same grid

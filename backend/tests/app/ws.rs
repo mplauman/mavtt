@@ -4,8 +4,8 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    ClientMessage, Hello, Join, MapRef, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Scene,
-    SceneChanged, ServerMessage, Snapshot, client_message, server_message::Body,
+    ClientMessage, Hello, Join, MapRef, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple,
+    Scene, SceneChanged, ServerMessage, Snapshot, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -95,6 +95,15 @@ impl Client {
         };
         self.0
             .send(Message::Binary(join.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    fn ripple(&mut self, x: f64, y: f64) {
+        let ripple = ClientMessage {
+            body: Some(client_message::Body::Ripple(Ripple { x, y })),
+        };
+        self.0
+            .send(Message::Binary(ripple.encode_to_vec().into()))
             .unwrap();
     }
 
@@ -389,4 +398,44 @@ fn reconnecting_after_grace_expires_joins_as_a_new_player() {
     let new_pike = observer.next_joined();
     assert_eq!(new_pike.name, "Pike");
     assert_ne!(new_pike.id, old_pike.id);
+}
+
+#[test]
+fn ripple_broadcasts_to_other_connections_without_echo() {
+    let server = Server::start();
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.ripple(120.5, -40.25);
+
+    assert_eq!(
+        observer.next(),
+        body(Body::Ripple(Ripple {
+            x: 120.5,
+            y: -40.25,
+        }))
+    );
+    // Confirm the sender wasn't echoed its own ripple.
+    server.upload(PNG);
+    assert_eq!(sender.next(), scene_changed(PNG));
+}
+
+#[test]
+fn non_finite_ripples_are_ignored() {
+    let server = Server::start();
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.ripple(f64::NAN, 0.0);
+    sender.ripple(f64::INFINITY, 1.0);
+    sender.ripple(10.0, 20.0);
+
+    assert_eq!(
+        observer.next(),
+        body(Body::Ripple(Ripple { x: 10.0, y: 20.0 }))
+    );
 }

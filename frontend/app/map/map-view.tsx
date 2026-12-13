@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 
+import { type Point } from "./camera";
 import { MapCanvas } from "./map-canvas";
 import { Notice } from "./notice";
+import { type Ripple } from "./ripple";
 import { type UploadResult, fetchMap, uploadMap } from "./upload";
 
 const uploadMessages: Record<Exclude<UploadResult, "ok">, string> = {
@@ -17,13 +19,16 @@ const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files
 type Props = {
   /** The room's map id, `null` if it has none, `undefined` until known. */
   mapId: string | null | undefined;
+  ripples?: Ripple[];
+  onRipple?: (point: Point) => void;
+  onExpireRipples?: (now: number) => void;
 };
 
 /**
  * The room's map, filling the page. Dropping an image anywhere replaces it
  * for everyone.
  */
-export function MapView({ mapId }: Props) {
+export function MapView({ mapId, ripples, onRipple, onExpireRipples }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -92,7 +97,14 @@ export function MapView({ mapId }: Props) {
 
   return (
     <div className="fixed inset-0 bg-background text-foreground">
-      {mapId && image && <MapCanvas image={image.blob} />}
+      {mapId !== undefined && (
+        <MapCanvas
+          image={mapId && image ? image.blob : null}
+          ripples={ripples}
+          onRipple={onRipple}
+          onExpireRipples={onExpireRipples}
+        />
+      )}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}
       {mapId && failedId === mapId && <Notice alert>Could not load the map.</Notice>}
       {dragging && <Notice>Drop to replace the map</Notice>}

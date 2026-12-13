@@ -1,6 +1,19 @@
 import { expect, test } from "vitest";
 
-import { type Camera, MAX_SCALE, MIN_SCALE, type Point, fit, pan, pinch, wheelFactor, zoomAt } from "./camera";
+import {
+  type Camera,
+  MAX_SCALE,
+  MIN_SCALE,
+  type Point,
+  centerVoid,
+  fit,
+  mapToScreen,
+  pan,
+  pinch,
+  screenToMap,
+  wheelFactor,
+  zoomAt,
+} from "./camera";
 
 const toScreen = (c: Camera, p: Point): Point => ({ x: p.x * c.scale + c.x, y: p.y * c.scale + c.y });
 
@@ -76,4 +89,19 @@ test("pinch with fingers on the same spot only pans", () => {
     y: 0,
     scale: 1,
   });
+});
+
+test("centerVoid places the origin at the center of the view", () => {
+  const cam = centerVoid({ width: 1000, height: 600 });
+  expect(cam).toEqual({ x: 500, y: 300, scale: 1 });
+  expect(mapToScreen(cam, { x: 0, y: 0 })).toEqual({ x: 500, y: 300 });
+});
+
+test("screenToMap and mapToScreen invert each other", () => {
+  const cam = { x: 40, y: -25, scale: 2.5 };
+  const mapPoint = { x: 123.4, y: 56.8 };
+  const screenPoint = mapToScreen(cam, mapPoint);
+  const roundTrip = screenToMap(cam, screenPoint);
+  expect(roundTrip.x).toBeCloseTo(mapPoint.x);
+  expect(roundTrip.y).toBeCloseTo(mapPoint.y);
 });

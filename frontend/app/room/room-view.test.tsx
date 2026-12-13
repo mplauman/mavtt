@@ -1,20 +1,37 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import type { Point } from "../map/camera";
+import type { Ripple } from "../map/ripple";
 import type { RoomEvents } from "./room";
 import { RoomView } from "./room-view";
 
-// The map has its own tests; show which map it was given.
+// The map has its own tests; record what it receives and let tests trigger ripples.
+const map = vi.hoisted(() => ({
+  onRipple: null as ((point: Point) => void) | null,
+  ripples: [] as Ripple[],
+}));
 vi.mock("../map/map-view", () => ({
-  MapView: ({ mapId }: { mapId: string | null | undefined }) => (
-    <div data-testid="map" data-id={String(mapId)} />
-  ),
+  MapView: ({
+    mapId,
+    ripples = [],
+    onRipple,
+  }: {
+    mapId: string | null | undefined;
+    ripples?: Ripple[];
+    onRipple?: (point: Point) => void;
+  }) => {
+    map.ripples = ripples;
+    map.onRipple = onRipple ?? null;
+    return <div data-testid="map" data-id={String(mapId)} data-ripples={ripples.length} />;
+  },
 }));
 
 // Stand in for the WebSocket: tests play the room's part through `room`.
 const room = vi.hoisted(() => ({
   events: null as RoomEvents | null,
   join: (() => {}) as (name: string) => void,
+  ripple: (() => {}) as (point: Point) => void,
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -22,8 +39,9 @@ vi.mock("./room", async (importOriginal) => ({
   connectRoom: (_url: string, events: RoomEvents) => {
     room.events = events;
     room.join = vi.fn();
+    room.ripple = vi.fn();
     room.stop = vi.fn();
-    return { join: room.join, stop: room.stop };
+    return { join: room.join, ripple: room.ripple, stop: room.stop };
   },
 }));
 
@@ -31,6 +49,8 @@ const roomSays = (say: (events: RoomEvents) => void) => act(() => say(room.event
 
 beforeEach(() => {
   room.events = null;
+  map.onRipple = null;
+  map.ripples = [];
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -90,4 +110,22 @@ test("reloads once on a protocol mismatch, then asks for a refresh", () => {
   roomSays((r) => r.onIncompatible(2));
   expect(reload).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("alert", { hidden: true })).toHaveTextContent(/out of date/i);
+});
+
+test("shows remote ripples, sends local ripples, and clears them on map change", () => {
+  render(<RoomView />);
+  // Before the first snapshot arrives, local ripples are ignored.
+  act(() => map.onRipple?.({ x: 1, y: 2 }));
+  expect(room.ripple).not.toHaveBeenCalled();
+
+  roomSays((r) => r.onMap(null));
+  act(() => map.onRipple?.({ x: 10, y: 20 }));
+  expect(room.ripple).toHaveBeenCalledWith({ x: 10, y: 20 });
+  expect(screen.getByTestId("map")).toHaveAttribute("data-ripples", "1");
+
+  roomSays((r) => r.onRipple({ x: 30, y: 40 }));
+  expect(screen.getByTestId("map")).toHaveAttribute("data-ripples", "2");
+
+  roomSays((r) => r.onMap("ab12"));
+  expect(screen.getByTestId("map")).toHaveAttribute("data-ripples", "0");
 });

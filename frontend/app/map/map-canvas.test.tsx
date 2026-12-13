@@ -1,5 +1,5 @@
-import { act, render } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { act, fireEvent, render } from "@testing-library/react";
+import { Children, type ReactElement, type ReactNode, isValidElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { MapCanvas } from "./map-canvas";
@@ -17,6 +17,7 @@ vi.mock("@pixi/react", () => ({
 }));
 vi.mock("pixi.js", () => ({
   Container: class {},
+  Graphics: class {},
   Sprite: class {},
   ImageSource: class {},
   Texture: class {
@@ -28,10 +29,23 @@ vi.mock("pixi.js", () => ({
 
 type FakeTexture = { destroy: ReturnType<typeof vi.fn> };
 const latest = () => app.props[app.props.length - 1];
+
+function elements(node: ReactNode): ReactElement<{ children?: ReactNode; texture?: FakeTexture; draw?: unknown }>[] {
+  return Children.toArray(node).filter(isValidElement) as ReactElement<{
+    children?: ReactNode;
+    texture?: FakeTexture;
+    draw?: unknown;
+  }>[];
+}
+
 const drawnTexture = (): FakeTexture | undefined => {
-  const container = latest().children as { props: { children: { props: { texture: FakeTexture } } } } | false;
-  return container ? container.props.children.props.texture : undefined;
+  const container = elements(latest().children).find((el) => el.type === "pixiContainer");
+  if (!container) return undefined;
+  return elements(container.props.children).find((el) => el.type === "pixiSprite")?.props.texture;
 };
+
+const hasGraphics = (): boolean =>
+  elements(latest().children).some((el) => el.type === "pixiGraphics");
 
 beforeEach(() => {
   app.props = [];
@@ -47,7 +61,7 @@ test("draws nothing until the PixiJS app is initialised", async () => {
     render(<MapCanvas image={new Blob(["a"])} />);
   });
   // The texture has loaded, but the app is not ready yet.
-  expect(latest().children).toBeFalsy();
+  expect(elements(latest().children)).toHaveLength(0);
 
   await act(async () => latest().onInit?.());
 
@@ -65,4 +79,44 @@ test("destroys a texture only after the next one replaces it", async () => {
   expect(second).not.toBe(first);
   expect(first.destroy).toHaveBeenCalled();
   expect(second.destroy).not.toHaveBeenCalled();
+});
+
+test("double-clicking on the void sends a ripple in centered coordinates", async () => {
+  const onRipple = vi.fn();
+  const { container } = await act(async () =>
+    render(<MapCanvas image={null} onRipple={onRipple} />),
+  );
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 1000,
+    height: 600,
+    right: 1000,
+    bottom: 600,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+
+  await act(async () => latest().onInit?.());
+  expect(drawnTexture()).toBeUndefined();
+
+  fireEvent.doubleClick(surface, { clientX: 550, clientY: 280 });
+  expect(onRipple).toHaveBeenCalledWith({ x: 50, y: -20 });
+});
+
+test("draws active ripples on a graphics layer", async () => {
+  await act(async () =>
+    render(
+      <MapCanvas
+        image={null}
+        ripples={[{ id: 1, x: 0, y: 0, startedAt: performance.now() }]}
+      />,
+    ),
+  );
+  await act(async () => latest().onInit?.());
+  expect(hasGraphics()).toBe(true);
 });
