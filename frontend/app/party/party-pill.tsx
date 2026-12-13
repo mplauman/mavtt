@@ -11,11 +11,14 @@ type Props = {
   players: Player[];
 };
 
+const byName = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+
 /**
  * A summary of who's here, like a system tray icon: for now, how many. Opens
- * a flyout listing them. See docs/decisions/2026-12-13-party-pill.md.
+ * a flyout listing them alphabetically. See docs/decisions/2026-12-13-party-pill.md.
  */
 export function PartyPill({ players }: Props) {
+  const sorted = players.toSorted((a, b) => byName.compare(a.name, b.name));
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -33,7 +36,7 @@ export function PartyPill({ players }: Props) {
           <p className="text-muted-foreground">Nobody yet.</p>
         ) : (
           <ul aria-label="Players" className="grid gap-1">
-            {players.map((player) => (
+            {sorted.map((player) => (
               <li key={player.id} className="truncate">
                 {player.name}
               </li>

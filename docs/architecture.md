@@ -60,7 +60,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   every visit, filled in from `localStorage`
   ([decision](decisions/2026-12-12-player-names.md))
 - [`PartyPill`](../frontend/app/party/party-pill.tsx), alone in the Command
-  Stack for now, shows how many players are here and lists them in a flyout
+  Stack for now, shows how many players are here and lists them alphabetically in a
+  flyout
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id
   and uploads any image dropped onto the page
 - [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map with PixiJS
