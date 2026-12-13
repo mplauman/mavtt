@@ -75,16 +75,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Drop a map and look around**
-  - Outcome: dropping an image from the desktop onto the page shows it on a
-    canvas that can be panned and zoomed smoothly; reloading, or opening the
-    page in another browser, shows the same image
-  - Work: backend accepts an image upload and serves the current one, held in
-    memory (a new drop replaces it; lost on restart); frontend canvas renders
-    the image with drag-to-pan, wheel/pinch zoom toward the cursor, and a key
-    to reset the view
-  - Decisions: [map rendering](docs/decisions/2026-12-12-map-rendering.md),
-    [map upload](docs/decisions/2026-12-12-map-upload.md)
 - [x] **Live map sync**
   - Outcome: when anyone drops a new map, every connected browser shows it
     without reloading
@@ -99,7 +89,7 @@ decisions it needs before the work starts.
     saves to `localStorage`
   - Decisions: [UI components](docs/decisions/2026-12-12-ui-components.md),
     [player names](docs/decisions/2026-12-12-player-names.md)
-- [ ] **Party Pill**
+- [x] **Party Pill**
   - Outcome: a Party Pill in the top-left corner shows how many people are
     connected and opens a flyout listing them by the name each picked, as of
     when the page loaded

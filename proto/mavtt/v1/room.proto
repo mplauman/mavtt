@@ -26,11 +26,20 @@ message Hello {
   uint32 protocol_version = 1;
 }
 
-// The whole room state. Sent after `Hello`, and again whenever the server
-// can't guarantee the client has seen every change.
+// The whole room state. Sent after `Hello`, after the client's `Join`, and
+// whenever the server can't guarantee the client has seen every change.
 message Snapshot {
   // Absent until someone drops in a map.
   Scene scene = 1;
+  // Everyone who has joined, in the order they joined.
+  repeated Player players = 2;
+}
+
+// Someone connected who has said who they are.
+message Player {
+  // Unique per connection; names can repeat.
+  uint64 id = 1;
+  string name = 2;
 }
 
 // The active scene was replaced, e.g. by dropping in a new map.
@@ -47,4 +56,18 @@ message Scene {
 message MapRef {
   // SHA-256 of the image bytes.
   bytes id = 1;
+}
+
+// Everything the client sends.
+message ClientMessage {
+  oneof body {
+    Join join = 1;
+  }
+}
+
+// Says who is on this connection. Sent once the name is chosen, and again on
+// every new connection. The server answers with a `Snapshot`.
+message Join {
+  // Trimmed, not blank, at most 32 characters; otherwise ignored.
+  string name = 1;
 }

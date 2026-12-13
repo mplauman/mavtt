@@ -4,8 +4,8 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    Hello, MapRef, ProtocolVersion, Scene, SceneChanged, ServerMessage, Snapshot,
-    server_message::Body,
+    ClientMessage, Hello, Join, MapRef, ProtocolVersion, Scene, SceneChanged, ServerMessage,
+    Snapshot, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -73,6 +73,33 @@ impl Client {
             other => panic!("expected a binary frame, got {other:?}"),
         }
     }
+
+    fn join(&mut self, name: &str) {
+        let join = ClientMessage {
+            body: Some(client_message::Body::Join(Join {
+                name: name.to_owned(),
+            })),
+        };
+        self.0
+            .send(Message::Binary(join.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    /// The names in the next message, which must be a snapshot.
+    fn next_players(&mut self) -> Vec<String> {
+        match self.next().body {
+            Some(Body::Snapshot(snapshot)) => {
+                snapshot.players.into_iter().map(|p| p.name).collect()
+            }
+            other => panic!("expected a snapshot, got {other:?}"),
+        }
+    }
+
+    /// Closes the connection and waits until the server has let go of it.
+    fn leave(mut self) {
+        self.0.close(None).unwrap();
+        while self.0.read().is_ok() {}
+    }
 }
 
 fn body(body: Body) -> ServerMessage {
@@ -88,6 +115,7 @@ fn scene(map: &[u8]) -> Scene {
 fn snapshot(map: Option<&[u8]>) -> ServerMessage {
     body(Body::Snapshot(Snapshot {
         scene: map.map(scene),
+        players: Vec::new(),
     }))
 }
 
@@ -148,4 +176,104 @@ fn shutdown_closes_connections() {
     server.shutdown.close_connections();
 
     assert!(matches!(client.0.read(), Ok(Message::Close(_))));
+}
+
+#[test]
+fn join_is_answered_with_a_snapshot_that_lists_you() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.join("Pike");
+
+    let Some(Body::Snapshot(snapshot)) = client.next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.scene, Some(scene(PNG)));
+    assert_eq!(
+        snapshot.players.iter().map(|p| &p.name).collect::<Vec<_>>(),
+        ["Pike"]
+    );
+}
+
+#[test]
+fn snapshots_list_players_in_the_order_they_joined() {
+    let server = Server::start();
+    let mut first = server.connect();
+    let mut second = server.connect();
+    first.next();
+    second.next();
+
+    second.join("Vex");
+    assert_eq!(second.next_players(), ["Vex"]);
+    first.join("Grog");
+    assert_eq!(first.next_players(), ["Vex", "Grog"]);
+
+    assert_eq!(server.connect().next_players(), ["Vex", "Grog"]);
+}
+
+#[test]
+fn players_with_the_same_name_get_different_ids() {
+    let server = Server::start();
+    let mut first = server.connect();
+    let mut second = server.connect();
+    first.next();
+    second.next();
+    first.join("Matt");
+    first.next();
+    second.join("Matt");
+
+    let Some(Body::Snapshot(snapshot)) = second.next().body else {
+        panic!("expected a snapshot");
+    };
+    let [a, b] = &snapshot.players[..] else {
+        panic!("expected two players, got {:?}", snapshot.players);
+    };
+    assert_eq!((a.name.as_str(), b.name.as_str()), ("Matt", "Matt"));
+    assert_ne!(a.id, b.id);
+}
+
+#[test]
+fn names_are_trimmed_and_unacceptable_ones_ignored() {
+    let server = Server::start();
+    let mut client = server.connect();
+    client.next();
+
+    client.join("   ");
+    client.join(&"x".repeat(33));
+    client.join(&format!("  {}  ", "é".repeat(32)));
+
+    // Only the last join was answered.
+    assert_eq!(client.next_players(), ["é".repeat(32)]);
+}
+
+#[test]
+fn joining_again_renames_you() {
+    let server = Server::start();
+    let mut client = server.connect();
+    client.next();
+    client.join("Pike");
+    client.next();
+
+    client.join("Pike Trickfoot");
+
+    assert_eq!(client.next_players(), ["Pike Trickfoot"]);
+}
+
+#[test]
+fn closed_connections_leave_the_list() {
+    let server = Server::start();
+    let mut leaving = server.connect();
+    let mut staying = server.connect();
+    leaving.next();
+    staying.next();
+    leaving.join("Scanlan");
+    leaving.next();
+    staying.join("Keyleth");
+    staying.next();
+
+    leaving.leave();
+
+    assert_eq!(server.connect().next_players(), ["Keyleth"]);
 }

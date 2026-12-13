@@ -1,11 +1,9 @@
-import { ClientMap } from "./map/client-map";
-import { ClientNamePrompt } from "./name/client-name-prompt";
+import { ClientRoom } from "./room/client-room";
 
 export default function Home() {
   return (
     <main>
-      <ClientMap />
-      <ClientNamePrompt />
+      <ClientRoom />
     </main>
   );
 }

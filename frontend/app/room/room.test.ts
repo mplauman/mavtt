@@ -1,7 +1,9 @@
-import { create, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
+  ClientMessageSchema,
+  type Player,
   type Scene,
   type ServerMessage,
   ProtocolVersion,
@@ -16,6 +18,8 @@ class FakeSocket {
   onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
   onclose: (() => void) | null = null;
   closed = false;
+  /** Names sent in `Join` messages, in order. */
+  joins: string[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -23,6 +27,11 @@ class FakeSocket {
 
   close() {
     this.closed = true;
+  }
+
+  send(bytes: Uint8Array) {
+    const message = fromBinary(ClientMessageSchema, bytes);
+    if (message.body.case === "join") this.joins.push(message.body.value.name);
   }
 
   receive(body: ServerMessage["body"]) {
@@ -48,9 +57,10 @@ const scene = (id: Uint8Array): Scene => ({
   $typeName: "mavtt.v1.Scene",
   map: { $typeName: "mavtt.v1.MapRef", id },
 });
-const snapshot = (id?: Uint8Array): ServerMessage["body"] => ({
+const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Player", id, name });
+const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"] => ({
   case: "snapshot",
-  value: { $typeName: "mavtt.v1.Snapshot", scene: id && scene(id) },
+  value: { $typeName: "mavtt.v1.Snapshot", scene: id && scene(id), players },
 });
 const sceneChanged = (id: Uint8Array): ServerMessage["body"] => ({
   case: "sceneChanged",
@@ -65,6 +75,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   events = {
     onMap: vi.fn<RoomEvents["onMap"]>(),
+    onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
     onIncompatible: vi.fn<RoomEvents["onIncompatible"]>(),
   };
@@ -121,6 +132,56 @@ test("reconnects after a dropped connection and resyncs from the snapshot", () =
   expect(events.onMap).toHaveBeenLastCalledWith(HEX);
 });
 
+test("reports the snapshot's players", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot(undefined, [player(BigInt(3), "Vex"), player(BigInt(1), "Grog")]));
+  expect(events.onPlayers).toHaveBeenCalledWith([
+    { id: "3", name: "Vex" },
+    { id: "1", name: "Grog" },
+  ]);
+});
+
+test("joins once named", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot());
+  expect(latest().joins).toEqual([]);
+
+  room.join("Pike");
+  expect(latest().joins).toEqual(["Pike"]);
+});
+
+test("a name chosen before the server says hello waits for it", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.join("Pike");
+  expect(latest().joins).toEqual([]);
+
+  latest().receive(hello());
+  expect(latest().joins).toEqual(["Pike"]);
+});
+
+test("joins again after reconnecting", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  room.join("Pike");
+
+  latest().drop();
+  room.join("Pike"); // while disconnected: nothing to send it on
+  vi.advanceTimersByTime(500);
+  expect(latest().joins).toEqual([]);
+  latest().receive(hello());
+
+  expect(FakeSocket.all.map((s) => s.joins)).toEqual([["Pike"], ["Pike"]]);
+});
+
+test("doesn't join a server that speaks another protocol", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.join("Pike");
+  latest().receive(hello(ProtocolVersion.CURRENT + 1));
+  expect(latest().joins).toEqual([]);
+});
+
 test("waits longer after each failed attempt", () => {
   connectRoom("ws://x/api/ws", events);
   latest().drop(); // attempt 0: at most 500 ms
@@ -144,9 +205,9 @@ test("stops for good on a protocol mismatch", () => {
 });
 
 test("stopping closes the socket and cancels reconnects", () => {
-  const stop = connectRoom("ws://x/api/ws", events);
+  const room = connectRoom("ws://x/api/ws", events);
   latest().drop();
-  stop();
+  room.stop();
   vi.runAllTimers();
   expect(FakeSocket.all).toHaveLength(1);
   expect(latest().closed).toBe(true);

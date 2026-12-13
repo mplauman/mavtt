@@ -7,7 +7,7 @@ export DOCKER_DEFAULT_PLATFORM ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;
 
 RUN := docker compose run --rm --no-deps tools sh -c
 
-.PHONY: dev down check test image shell deps
+.PHONY: dev down check test image shell ui deps
 
 dev: ## Run with hot reload at http://localhost:8080
 	docker compose up --build
@@ -28,6 +28,9 @@ image: ## Build the production image as mavtt
 
 shell: ## Open a shell in the dev container
 	docker compose run --rm --no-deps tools bash
+
+ui: deps ## Add shadcn/ui components, e.g. make ui add=popover
+	$(RUN) 'cd frontend && npx shadcn@latest add $(add)'
 
 deps:
 	docker compose build tools

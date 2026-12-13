@@ -16,11 +16,16 @@ import { Label } from "@/components/ui/label";
 
 import { MAX_NAME_LENGTH, cleanName, loadName, saveName } from "./name";
 
+type Props = {
+  /** Called with the chosen name once the prompt closes. */
+  onName?: (name: string) => void;
+};
+
 /**
  * Asks for a name on every visit, filled in with the last one so returning
  * players can just confirm it. Reloading the page is how you change it.
  */
-export function NamePrompt() {
+export function NamePrompt({ onName }: Props) {
   const [open, setOpen] = useState(true);
   const [value, setValue] = useState(loadName);
   const name = cleanName(value);
@@ -30,6 +35,7 @@ export function NamePrompt() {
     if (!name) return;
     saveName(name);
     setOpen(false);
+    onName?.(name);
   };
 
   return (

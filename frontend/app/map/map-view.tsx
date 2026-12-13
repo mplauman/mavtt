@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 
 import { MapCanvas } from "./map-canvas";
 import { Notice } from "./notice";
-import { type RoomStatus, connectRoom, roomUrl } from "./room";
 import { type UploadResult, fetchMap, uploadMap } from "./upload";
 
 const uploadMessages: Record<Exclude<UploadResult, "ok">, string> = {
@@ -15,56 +14,21 @@ const uploadMessages: Record<Exclude<UploadResult, "ok">, string> = {
 
 const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
 
-const RELOADED_KEY = "mavtt:reloaded-for-protocol";
-
-/**
- * Reloads to pick up a frontend that speaks `serverVersion`, unless this tab
- * already tried that once (a reload that changes nothing would loop forever).
- */
-function reloadForProtocol(serverVersion: number, reload: () => void): boolean {
-  if (sessionStorage.getItem(RELOADED_KEY) === String(serverVersion)) {
-    return false;
-  }
-  sessionStorage.setItem(RELOADED_KEY, String(serverVersion));
-  reload();
-  return true;
-}
-
-const reloadPage = () => window.location.reload();
-
 type Props = {
-  /** Reloads the page; replaceable for tests. */
-  reload?: () => void;
+  /** The room's map id, `null` if it has none, `undefined` until known. */
+  mapId: string | null | undefined;
 };
 
 /**
- * The room's map, filling the page and following changes live. Dropping an
- * image anywhere replaces it for everyone.
+ * The room's map, filling the page. Dropping an image anywhere replaces it
+ * for everyone.
  */
-export function MapView({ reload = reloadPage }: Props) {
-  // `undefined` until the first snapshot arrives.
-  const [mapId, setMapId] = useState<string | null>();
+export function MapView({ mapId }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
-  const [status, setStatus] = useState<RoomStatus>("connecting");
-  const [outdated, setOutdated] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
-
-  useEffect(
-    () =>
-      connectRoom(roomUrl(), {
-        onMap: setMapId,
-        onStatus: setStatus,
-        onIncompatible: (serverVersion) => {
-          if (!reloadForProtocol(serverVersion, reload)) {
-            setOutdated(true);
-          }
-        },
-      }),
-    [reload],
-  );
 
   useEffect(() => {
     if (!mapId) return;
@@ -131,8 +95,6 @@ export function MapView({ reload = reloadPage }: Props) {
       {mapId && image && <MapCanvas image={image.blob} />}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}
       {mapId && failedId === mapId && <Notice alert>Could not load the map.</Notice>}
-      {status === "reconnecting" && <Notice corner>Reconnecting…</Notice>}
-      {outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
       {dragging && <Notice>Drop to replace the map</Notice>}
       {uploading && <Notice>Uploading…</Notice>}
       {uploadError && <Notice alert>{uploadError}</Notice>}

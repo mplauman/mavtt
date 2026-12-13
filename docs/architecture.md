@@ -10,7 +10,9 @@ and the frontend's static files for every other path.
 
 The [room](../backend/src/room.rs) holds the current map image in memory: a
 new upload replaces it, and it is lost on restart. Every change is broadcast
-to the room's WebSocket connections.
+to the room's WebSocket connections. It also lists the players: connections
+that have joined with a name, told apart by a per-connection id
+([decision](decisions/2026-12-13-party-pill.md)).
 
 ### API
 
@@ -23,37 +25,44 @@ to the room's WebSocket connections.
 
 ## Real time
 
-The [room WebSocket](../backend/src/ws.rs) sends protobuf messages defined in
-[`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
-([decision](decisions/2026-12-12-websocket-protocol.md)). Clients send nothing
-yet.
+The [room WebSocket](../backend/src/ws.rs) carries protobuf messages defined
+in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
+([decision](decisions/2026-12-12-websocket-protocol.md)). The server sends:
 
 1. `Hello` with the protocol version
-2. `Snapshot` of the room: the active scene, if any
+2. `Snapshot` of the room: the active scene, if any, and the players
 3. `SceneChanged` whenever the active scene is replaced; for now, when
    someone uploads a different map, which starts a new scene
+
+The client sends `Join` with its name once it is chosen, and again on every
+new connection. The server answers with a fresh `Snapshot` that lists it, and
+drops it from the list when the connection closes. Nobody else hears about a
+join or leave until their next `Snapshot`.
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
 
 ## Frontend
 
-The [frontend](../frontend/app/page.tsx) is a single page showing the map,
-rendered in the browser only. UI is built from shadcn/ui components in
+The [frontend](../frontend/app/page.tsx) is a single page showing the
+[room](../frontend/app/room/room-view.tsx), rendered in the browser only. UI is built from shadcn/ui components in
 [`components/ui/`](../frontend/components/ui), styled with Tailwind
 ([decision](decisions/2026-12-12-ui-components.md)).
 
+- [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
+  room, reconnecting with backoff, joins with the player's name, and reports
+  the current map id, players and connection status
+- [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
+  lays out the map, the surfaces over it, and the name prompt. It shows
+  "Reconnecting…" while disconnected; if the server speaks a different
+  protocol version it reloads the page once, then asks for a manual refresh
 - [`NamePrompt`](../frontend/app/name/name-prompt.tsx) asks for a name on
   every visit, filled in from `localStorage`
-  ([decision](decisions/2026-12-12-player-names.md)); the name isn't sent
-  anywhere yet
-- [`room.ts`](../frontend/app/map/room.ts) keeps a WebSocket open to the room,
-  reconnecting with backoff, and reports the current map id and connection
-  status
-- [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id,
-  uploads any image dropped onto the page, and shows "Reconnecting…" while
-  disconnected; if the server speaks a different protocol version it reloads
-  the page once, then asks for a manual refresh
+  ([decision](decisions/2026-12-12-player-names.md))
+- [`PartyPill`](../frontend/app/party/party-pill.tsx), alone in the Command
+  Stack for now, shows how many players are here and lists them in a flyout
+- [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id
+  and uploads any image dropped onto the page
 - [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map with PixiJS
   ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan, wheel or
   pinch to zoom toward the cursor, `0` to fit the map to the window
