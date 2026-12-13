@@ -1,11 +1,10 @@
 # Design language
 
 The principles and words for the UI. Use these terms in code, docs and
-conversation, and check new UI against the principles.
+conversation. Check new UI against the principles.
 
-People play over a video call without sharing a screen: everyone runs their
-own browser, often in a narrow window beside the call. The UI follows from
-that.
+The browser is often a small window, tiled beside other screens. The UI
+follows from that.
 
 ## Principles
 
@@ -15,8 +14,6 @@ that.
 - **No chrome creep.** No permanent sidebars, inspector windows or open
   drawers. Surfaces rest collapsed, open briefly, and collapse again when the
   interaction ends.
-- **Narrow windows first.** When space is short, the map wins over secondary
-  controls.
 - **Nothing jumps.** Opening a surface never moves the map or the controls
   around it.
 
