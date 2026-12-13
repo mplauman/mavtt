@@ -6,6 +6,9 @@
 
 ## Decisions
 
+Foundational choices that shape the whole project. See [`decisions`](decisions/)
+for all records, including superseded and narrower feature decisions.
+
 - [Deployment shape](decisions/2026-12-12-deployment-shape-revised.md): one
   Docker image, static Next.js export served by a single-instance Rust backend
   with one persistent volume
