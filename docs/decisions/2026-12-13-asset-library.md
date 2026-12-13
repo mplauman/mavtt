@@ -27,9 +27,10 @@ right edge. Scenes need a home too.
 - **Finding assets:**
   - search, opened with `/`
   - filters by type: tokens, scenes
-  - **collections**: named groups, one level deep. An asset can be in many
-    collections, and a collection can hold both tokens and scenes (e.g.
-    "Session 4" with that night's scenes and monsters)
+  - **collections**: one level deep, each one a tag on assets shown as a place
+    to browse. An asset can be in many collections, and a collection can hold
+    both tokens and scenes (e.g. "Session 4" with that night's scenes and
+    monsters)
   - built-in collections that fill themselves: *In Scene* and *Recent*
 - **Variants:** a token can have several images (e.g. injured, disguised).
   Variants are not collections; they are one token with several faces.
@@ -53,6 +54,8 @@ right edge. Scenes need a home too.
 
 - Switching scenes by accident affects everyone, so it needs to be easy to
   undo.
-- Storing collections, variants and their order needs a data model; that is
-  part of persistence, which is undecided.
+- Assets carry tags. How tags, variants and their order are stored is part of
+  persistence, which is undecided.
+- How tags are added and removed, and whether an image dropped into an open
+  collection gets its tag, are left until the library is built.
 - How a token's size and other details relate to its variants is undecided.
