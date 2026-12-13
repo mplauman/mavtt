@@ -100,15 +100,15 @@ decisions it needs before the work starts.
   - Decisions: [UI components](docs/decisions/2026-12-12-ui-components.md),
     [player names](docs/decisions/2026-12-12-player-names.md)
 - [ ] **Party Pill**
-  - Outcome: a Party Pill in the top-left corner opens a flyout listing
-    everyone connected when the page loaded, by the name each picked
+  - Outcome: a Party Pill in the top-left corner shows how many people are
+    connected and opens a flyout listing them by the name each picked, as of
+    when the page loaded
   - Work: the client sends its name to the server after connecting; the server
     tracks connections by a per-connection id (names can repeat) and includes
     them in the `Snapshot`; the frontend adds the Command Stack overlay holding
     only the Party Pill, with a `Popover` flyout. The Tool Dock waits for the
     first tool
-  - Decisions: how the name is sent (a message after `Hello`, or a query
-    parameter on `/api/ws`); whether the collapsed Pill shows a count
+  - Decisions: [Party Pill](docs/decisions/2026-12-13-party-pill.md)
 - [ ] **Live presence**
   - Outcome: the Party Pill's list updates as people join and leave, without
     reloading
