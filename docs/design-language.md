@@ -23,8 +23,7 @@ follows from that.
   depends on the active tool.
 - **Command Stack**: a small HUD in the top-left corner, sized to its content.
   Holds the Party Pill above the Tool Dock.
-- **Party Pill**: who's here, and what they're doing. Opens a flyout with more
-  detail.
+- **Party Pill**: who's here.
 - **Tool Dock**: a vertical column of tools, one active at a time. Can collapse
   into the Party Pill for people who use hotkeys; it then still shows when a
   tool other than the default is active.
