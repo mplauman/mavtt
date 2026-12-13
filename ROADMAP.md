@@ -60,6 +60,14 @@ simple placeholders.
 - Re-dropping the map that's already showing does nothing today. Once scenes
   carry tokens: should it start a fresh, empty scene instead? That needs scene
   ids separate from the map's hash. Probably a non-issue; defer
+- GM view: a local mode for the GM's tools and view of the screen (e.g. see
+  hidden tokens faded, edit fog), not a permission. No password or server-side
+  role; anyone can switch to it. Enables invisible tokens and maybe fog of war
+  - Hidden on screen only: hidden tokens and fog are scene data sent to
+    everyone, and player view just doesn't draw them
+  - Keep that in mind when designing tokens and persistence: `hidden` and fog
+    belong to the scene, GM/player view is local state like the camera
+  - Would soften the "Participant roles" non-goal; reword it when this lands
 
 ## Milestones
 
