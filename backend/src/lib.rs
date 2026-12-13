@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -37,7 +37,16 @@ impl Shutdown {
 /// Builds the application: the HTTP API and WebSocket under `/api`, and the
 /// static frontend from `static_dir` for everything else.
 pub fn app(static_dir: impl AsRef<Path>) -> (Router, Shutdown) {
-    let room = Arc::new(Room::new());
+    app_with_leave_grace(static_dir, room::DEFAULT_LEAVE_GRACE)
+}
+
+/// Like [`app`], with a custom grace period before a closed connection leaves
+/// the room's player list.
+pub fn app_with_leave_grace(
+    static_dir: impl AsRef<Path>,
+    leave_grace: Duration,
+) -> (Router, Shutdown) {
+    let room = Arc::new(Room::with_leave_grace(leave_grace));
     let router = Router::new()
         .route(
             "/api/map",

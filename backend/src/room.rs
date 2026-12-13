@@ -1,15 +1,19 @@
 //! The room's shared state, and the stream of changes to it.
 
-use std::sync::{
-    RwLock,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    sync::{
+        RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
 };
 
 use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    MapRef, Player, Scene, SceneChanged, ServerMessage, Snapshot, server_message::Body,
+    MapRef, Player, PlayerJoined, PlayerLeft, Scene, SceneChanged, ServerMessage, Snapshot,
+    server_message::Body,
 };
 
 /// How many changes a slow client may fall behind before it is sent a fresh
@@ -19,6 +23,10 @@ const CHANGE_BUFFER: usize = 64;
 /// Longest accepted name, in characters, matching the frontend's prompt.
 const MAX_NAME_CHARS: usize = 32;
 
+/// How long a disconnected player stays listed before leaving, so a quick
+/// reconnect doesn't flicker the Party Pill.
+pub const DEFAULT_LEAVE_GRACE: Duration = Duration::from_secs(1);
+
 /// A map image, named by the SHA-256 of its bytes.
 #[derive(Clone)]
 pub struct Map {
@@ -27,29 +35,48 @@ pub struct Map {
     pub content_type: &'static str,
 }
 
+struct PlayerEntry {
+    player: Player,
+    session_id: Vec<u8>,
+    connection_id: u64,
+    disconnected: bool,
+}
+
 /// What a snapshot shows, behind one lock so it is always consistent.
 #[derive(Default)]
 struct State {
     map: Option<Map>,
     /// Connections that have joined, in the order they joined.
-    players: Vec<Player>,
+    players: Vec<PlayerEntry>,
+}
+
+#[derive(Clone)]
+pub struct Change {
+    pub except: Option<u64>,
+    pub message: ServerMessage,
 }
 
 pub struct Room {
     state: RwLock<State>,
     next_connection: AtomicU64,
-    changes: broadcast::Sender<ServerMessage>,
+    changes: broadcast::Sender<Change>,
     closing: watch::Sender<bool>,
+    leave_grace: Duration,
 }
 
 impl Room {
-    pub fn new() -> Self {
+    pub fn with_leave_grace(leave_grace: Duration) -> Self {
         Self {
             state: RwLock::default(),
             next_connection: AtomicU64::new(1),
             changes: broadcast::channel(CHANGE_BUFFER).0,
             closing: watch::channel(false).0,
+            leave_grace,
         }
+    }
+
+    pub fn leave_grace(&self) -> Duration {
+        self.leave_grace
     }
 
     /// The current map, if its id is `id`.
@@ -65,9 +92,12 @@ impl Room {
         if state.map.as_ref().is_some_and(|c| c.id == map.id) {
             return;
         }
-        let change = message(Body::SceneChanged(SceneChanged {
-            scene: Some(scene(&map)),
-        }));
+        let change = Change {
+            except: None,
+            message: message(Body::SceneChanged(SceneChanged {
+                scene: Some(scene(&map)),
+            })),
+        };
         state.map = Some(map);
         // Sent under the lock, so it can't overtake a snapshot taken in
         // `subscribe`. An error only means nobody is listening.
@@ -75,7 +105,7 @@ impl Room {
     }
 
     /// The current state, and every change after it.
-    pub fn subscribe(&self) -> (ServerMessage, broadcast::Receiver<ServerMessage>) {
+    pub fn subscribe(&self) -> (ServerMessage, broadcast::Receiver<Change>) {
         let state = self.state.read().unwrap_or_else(|e| e.into_inner());
         (snapshot(&state), self.changes.subscribe())
     }
@@ -85,28 +115,89 @@ impl Room {
         self.next_connection.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// Lists connection `id` as `name`, or renames it if it already joined,
-    /// and returns a snapshot that includes it. `None` if `name` isn't
-    /// acceptable.
-    pub fn join(&self, id: u64, name: &str) -> Option<ServerMessage> {
+    /// Lists connection `id` as `name` (or rebinds/renames an existing player
+    /// matching `session_id` or `id`), tells every subscriber about new or
+    /// renamed players, and returns a snapshot that includes it. `None` if
+    /// `name` isn't acceptable.
+    pub fn join(&self, id: u64, name: &str, session_id: &[u8]) -> Option<ServerMessage> {
         let name = clean_name(name)?;
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        match state.players.iter_mut().find(|p| p.id == id) {
-            Some(player) => player.name = name,
-            None => state.players.push(Player { id, name }),
+        let existing = state.players.iter_mut().find(|entry| {
+            entry.connection_id == id || (!session_id.is_empty() && entry.session_id == session_id)
+        });
+        let joined = match existing {
+            Some(entry) => {
+                entry.connection_id = id;
+                entry.disconnected = false;
+                if !session_id.is_empty() {
+                    entry.session_id = session_id.to_vec();
+                }
+                (entry.player.name != name).then(|| {
+                    entry.player.name = name;
+                    entry.player.clone()
+                })
+            }
+            None => {
+                let player = Player { id, name };
+                state.players.push(PlayerEntry {
+                    player: player.clone(),
+                    session_id: session_id.to_vec(),
+                    connection_id: id,
+                    disconnected: false,
+                });
+                Some(player)
+            }
+        };
+        if let Some(player) = joined {
+            let _ = self.changes.send(Change {
+                except: Some(id),
+                message: message(Body::PlayerJoined(PlayerJoined {
+                    player: Some(player),
+                })),
+            });
         }
         Some(snapshot(&state))
     }
 
-    /// Drops connection `id` from the players, if it joined.
-    pub fn leave(&self, id: u64) {
+    /// Marks connection `id`'s player as disconnected, if `id` is still its
+    /// active connection. Returns whether a leave timer should run.
+    pub fn disconnect(&self, id: u64) -> bool {
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        state.players.retain(|p| p.id != id);
+        let Some(entry) = state.players.iter_mut().find(|p| p.connection_id == id) else {
+            return false;
+        };
+        entry.disconnected = true;
+        true
+    }
+
+    /// Drops a disconnected player if connection `id` was not replaced during
+    /// the grace period, and tells every subscriber.
+    pub fn expire_leave(&self, id: u64) {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state
+            .players
+            .iter()
+            .position(|p| p.connection_id == id && p.disconnected)
+        else {
+            return;
+        };
+        let removed = state.players.remove(index);
+        let change = Change {
+            except: None,
+            message: message(Body::PlayerLeft(PlayerLeft {
+                id: removed.player.id,
+            })),
+        };
+        let _ = self.changes.send(change);
     }
 
     /// Asks every connection to close, so the server can shut down.
     pub fn close(&self) {
         self.closing.send_replace(true);
+    }
+
+    pub fn is_closed(&self) -> bool {
+        *self.closing.borrow()
     }
 
     /// Resolves once `close` has been called.
@@ -127,7 +218,11 @@ fn clean_name(raw: &str) -> Option<String> {
 fn snapshot(state: &State) -> ServerMessage {
     message(Body::Snapshot(Snapshot {
         scene: state.map.as_ref().map(scene),
-        players: state.players.clone(),
+        players: state
+            .players
+            .iter()
+            .map(|entry| entry.player.clone())
+            .collect(),
     }))
 }
 

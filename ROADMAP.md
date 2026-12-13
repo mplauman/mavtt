@@ -75,13 +75,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Live map sync**
-  - Outcome: when anyone drops a new map, every connected browser shows it
-    without reloading
-  - Work: backend WebSocket that broadcasts map changes; frontend connects,
-    swaps the image on change, and reconnects if the connection is lost
-  - Decisions: [WebSocket protocol](docs/decisions/2026-12-12-websocket-protocol.md),
-    [map upload (revised)](docs/decisions/2026-12-12-map-upload-revised.md)
 - [x] **Pick a name**
   - Outcome: every visit opens with a prompt for your name, filled in with the
     one you used last time
@@ -99,13 +92,12 @@ decisions it needs before the work starts.
     only the Party Pill, with a `Popover` flyout. The Tool Dock waits for the
     first tool
   - Decisions: [Party Pill](docs/decisions/2026-12-13-party-pill.md)
-- [ ] **Live presence**
+- [x] **Live presence**
   - Outcome: the Party Pill's list updates as people join and leave, without
     reloading
   - Work: join and leave messages broadcast over the WebSocket; the frontend
     applies them to the list
-  - Decisions: whether a short disconnect (laptop sleep, reconnect) shows as
-    leaving and rejoining
+  - Decisions: [Live presence](docs/decisions/2026-12-13-live-presence.md)
 - [ ] **"Look here" ripple**
   - Outcome: double-clicking the map shows a ripple at that spot for everyone
   - Work: ripple message over the WebSocket (map coordinates, so it lands in

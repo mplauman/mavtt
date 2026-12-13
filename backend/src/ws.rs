@@ -25,16 +25,28 @@ pub async fn upgrade(State(room): State<Arc<Room>>, upgrade: WebSocketUpgrade) -
     upgrade.on_upgrade(move |socket| serve(socket, room))
 }
 
-/// Takes a connection off the room's player list when it ends, however it
-/// ends.
-struct Connection<'a> {
-    room: &'a Room,
+/// Schedules a player to leave after the grace period when their connection
+/// ends, unless another connection with the same session replaces it first.
+struct Connection {
+    room: Arc<Room>,
     id: u64,
 }
 
-impl Drop for Connection<'_> {
+impl Drop for Connection {
     fn drop(&mut self) {
-        self.room.leave(self.id);
+        if self.room.is_closed() || !self.room.disconnect(self.id) {
+            return;
+        }
+        let room = self.room.clone();
+        let id = self.id;
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                tokio::select! {
+                    () = tokio::time::sleep(room.leave_grace()) => room.expire_leave(id),
+                    () = room.closed() => {}
+                }
+            });
+        }
     }
 }
 
@@ -42,13 +54,13 @@ impl Drop for Connection<'_> {
 /// away or the room closes. Answers a `Join` with a fresh snapshot.
 async fn serve(mut socket: WebSocket, room: Arc<Room>) {
     let connection = Connection {
-        room: &room,
         id: room.connection_id(),
+        room,
     };
     let hello = message(Body::Hello(Hello {
         protocol_version: ProtocolVersion::Current as u32,
     }));
-    let (snapshot, mut changes) = room.subscribe();
+    let (snapshot, mut changes) = connection.room.subscribe();
     if send(&mut socket, &hello).await.is_err() || send(&mut socket, &snapshot).await.is_err() {
         return;
     }
@@ -57,10 +69,11 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
         tokio::select! {
             change = changes.recv() => {
                 let message = match change {
-                    Ok(change) => change,
+                    Ok(change) if change.except == Some(connection.id) => continue,
+                    Ok(change) => change.message,
                     // Too far behind to catch up change by change.
                     Err(RecvError::Lagged(_)) => {
-                        let (snapshot, fresh) = room.subscribe();
+                        let (snapshot, fresh) = connection.room.subscribe();
                         changes = fresh;
                         snapshot
                     }
@@ -75,7 +88,7 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                 Some(Ok(Message::Binary(bytes))) => {
                     let reply = match ClientMessage::decode(bytes).map(|m| m.body) {
                         Ok(Some(client_message::Body::Join(join))) => {
-                            connection.room.join(connection.id, &join.name)
+                            connection.room.join(connection.id, &join.name, &join.session_id)
                         }
                         // Garbage, or a message from a newer client: ignore it.
                         Ok(None) | Err(_) => None,
@@ -88,7 +101,7 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                 }
                 Some(Ok(_)) => {}
             },
-            () = room.closed() => {
+            () = connection.room.closed() => {
                 let _ = socket.send(Message::Close(None)).await;
                 return;
             }

@@ -2,6 +2,7 @@ import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 
 import {
   ClientMessageSchema,
+  type Player as ProtoPlayer,
   ProtocolVersion,
   type Scene,
   ServerMessageSchema,
@@ -55,18 +56,27 @@ export function toHex(bytes: Uint8Array): string {
 
 const mapId = (scene: Scene | undefined) => (scene?.map ? toHex(scene.map.id) : null);
 
-const players = (snapshot: Snapshot): Player[] =>
-  snapshot.players.map((p) => ({ id: String(p.id), name: p.name }));
+const toPlayer = (p: ProtoPlayer): Player => ({ id: String(p.id), name: p.name });
+
+const players = (snapshot: Snapshot): Player[] => snapshot.players.map(toPlayer);
+
+function upsertPlayer(list: Player[], player: Player): Player[] {
+  const index = list.findIndex((p) => p.id === player.id);
+  if (index === -1) return [...list, player];
+  return list.map((p, i) => (i === index ? player : p));
+}
 
 /**
  * Connects to the room and keeps reconnecting until stopped. Every connection
  * starts with a snapshot, so nothing missed while disconnected is lost.
  */
 export function connectRoom(url: string, events: RoomEvents): Room {
+  const sessionId = crypto.getRandomValues(new Uint8Array(16));
   let socket: WebSocket | null = null;
   // Whether `socket` has said hello in a protocol this page speaks.
   let greeted = false;
   let name: string | null = null;
+  let currentPlayers: Player[] = [];
   let retry: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
   let stopped = false;
@@ -79,7 +89,9 @@ export function connectRoom(url: string, events: RoomEvents): Room {
 
   const sendJoin = () => {
     if (!socket || !greeted || name === null) return;
-    const message = create(ClientMessageSchema, { body: { case: "join", value: { name } } });
+    const message = create(ClientMessageSchema, {
+      body: { case: "join", value: { name, sessionId } },
+    });
     socket.send(toBinary(ClientMessageSchema, message));
   };
 
@@ -101,13 +113,29 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           break;
         case "snapshot":
           attempt = 0;
+          currentPlayers = players(message.body.value);
           events.onStatus("connected");
           events.onMap(mapId(message.body.value.scene));
-          events.onPlayers(players(message.body.value));
+          events.onPlayers(currentPlayers);
           break;
         case "sceneChanged":
           events.onMap(mapId(message.body.value.scene));
           break;
+        case "playerJoined":
+          if (message.body.value.player) {
+            currentPlayers = upsertPlayer(currentPlayers, toPlayer(message.body.value.player));
+            events.onPlayers(currentPlayers);
+          }
+          break;
+        case "playerLeft": {
+          const leftId = String(message.body.value.id);
+          const next = currentPlayers.filter((p) => p.id !== leftId);
+          if (next.length !== currentPlayers.length) {
+            currentPlayers = next;
+            events.onPlayers(currentPlayers);
+          }
+          break;
+        }
       }
     };
     socket.onclose = () => {

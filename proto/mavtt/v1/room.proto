@@ -18,6 +18,8 @@ message ServerMessage {
     Hello hello = 1;
     Snapshot snapshot = 2;
     SceneChanged scene_changed = 3;
+    PlayerJoined player_joined = 4;
+    PlayerLeft player_left = 5;
   }
 }
 
@@ -37,9 +39,19 @@ message Snapshot {
 
 // Someone connected who has said who they are.
 message Player {
-  // Unique per connection; names can repeat.
+  // Unique per player session; names can repeat.
   uint64 id = 1;
   string name = 2;
+}
+
+// Someone joined the room, or changed their name.
+message PlayerJoined {
+  Player player = 1;
+}
+
+// A player left the room.
+message PlayerLeft {
+  uint64 id = 1;
 }
 
 // The active scene was replaced, e.g. by dropping in a new map.
@@ -70,4 +82,7 @@ message ClientMessage {
 message Join {
   // Trimmed, not blank, at most 32 characters; otherwise ignored.
   string name = 1;
+  // Random per-tab id so a quick reconnect keeps the same player instead of
+  // flickering out and back in. Empty starts a fresh player every time.
+  bytes session_id = 2;
 }

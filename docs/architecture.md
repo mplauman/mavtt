@@ -11,8 +11,10 @@ and the frontend's static files for every other path.
 The [room](../backend/src/room.rs) holds the current map image in memory: a
 new upload replaces it, and it is lost on restart. Every change is broadcast
 to the room's WebSocket connections. It also lists the players: connections
-that have joined with a name, told apart by a per-connection id
-([decision](decisions/2026-12-13-party-pill.md)).
+that have joined with a name, told apart by a server-assigned id and matched
+across reconnects by a per-tab `session_id`
+([party pill](decisions/2026-12-13-party-pill.md),
+[live presence](decisions/2026-12-13-live-presence.md)).
 
 ### API
 
@@ -33,11 +35,15 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 2. `Snapshot` of the room: the active scene, if any, and the players
 3. `SceneChanged` whenever the active scene is replaced; for now, when
    someone uploads a different map, which starts a new scene
+4. `PlayerJoined` whenever someone joins or renames themselves (to every other
+   connection)
+5. `PlayerLeft` when a disconnected player's 1-second grace period expires
 
-The client sends `Join` with its name once it is chosen, and again on every
-new connection. The server answers with a fresh `Snapshot` that lists it, and
-drops it from the list when the connection closes. Nobody else hears about a
-join or leave until their next `Snapshot`.
+The client sends `Join` with its name and a per-tab `session_id` once a name
+is chosen, and again on every new connection. The server answers with a fresh
+`Snapshot` that lists it. If a connection closes and does not reconnect with the
+same `session_id` within 1 second, the server drops the player and broadcasts
+`PlayerLeft`.
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.

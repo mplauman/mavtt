@@ -4,8 +4,8 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    ClientMessage, Hello, Join, MapRef, ProtocolVersion, Scene, SceneChanged, ServerMessage,
-    Snapshot, client_message, server_message::Body,
+    ClientMessage, Hello, Join, MapRef, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Scene,
+    SceneChanged, ServerMessage, Snapshot, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -22,11 +22,19 @@ struct Server {
 
 impl Server {
     fn start() -> Self {
+        Self::start_with(app())
+    }
+
+    fn with_leave_grace(grace: Duration) -> Self {
+        let static_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/static");
+        Self::start_with(mavtt::app_with_leave_grace(static_dir, grace))
+    }
+
+    fn start_with((router, shutdown): (Router, mavtt::Shutdown)) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
             .unwrap();
-        let (router, shutdown) = app();
         let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
         let url = format!("ws://{}/api/ws", listener.local_addr().unwrap());
         let served = router.clone();
@@ -75,9 +83,14 @@ impl Client {
     }
 
     fn join(&mut self, name: &str) {
+        self.join_session(name, &[]);
+    }
+
+    fn join_session(&mut self, name: &str, session_id: &[u8]) {
         let join = ClientMessage {
             body: Some(client_message::Body::Join(Join {
                 name: name.to_owned(),
+                session_id: session_id.to_vec(),
             })),
         };
         self.0
@@ -92,6 +105,22 @@ impl Client {
                 snapshot.players.into_iter().map(|p| p.name).collect()
             }
             other => panic!("expected a snapshot, got {other:?}"),
+        }
+    }
+
+    fn next_joined(&mut self) -> Player {
+        match self.next().body {
+            Some(Body::PlayerJoined(PlayerJoined {
+                player: Some(player),
+            })) => player,
+            other => panic!("expected player_joined, got {other:?}"),
+        }
+    }
+
+    fn next_left(&mut self) -> u64 {
+        match self.next().body {
+            Some(Body::PlayerLeft(PlayerLeft { id })) => id,
+            other => panic!("expected player_left, got {other:?}"),
         }
     }
 
@@ -207,8 +236,10 @@ fn snapshots_list_players_in_the_order_they_joined() {
 
     second.join("Vex");
     assert_eq!(second.next_players(), ["Vex"]);
+    assert_eq!(first.next_joined().name, "Vex");
     first.join("Grog");
     assert_eq!(first.next_players(), ["Vex", "Grog"]);
+    assert_eq!(second.next_joined().name, "Grog");
 
     assert_eq!(server.connect().next_players(), ["Vex", "Grog"]);
 }
@@ -222,6 +253,7 @@ fn players_with_the_same_name_get_different_ids() {
     second.next();
     first.join("Matt");
     first.next();
+    assert_eq!(second.next_joined().name, "Matt");
     second.join("Matt");
 
     let Some(Body::Snapshot(snapshot)) = second.next().body else {
@@ -249,31 +281,112 @@ fn names_are_trimmed_and_unacceptable_ones_ignored() {
 }
 
 #[test]
-fn joining_again_renames_you() {
+fn joining_again_renames_you_and_broadcasts_the_new_name() {
     let server = Server::start();
     let mut client = server.connect();
+    let mut observer = server.connect();
     client.next();
+    observer.next();
     client.join("Pike");
     client.next();
+    let joined = observer.next_joined();
+    assert_eq!(joined.name, "Pike");
 
     client.join("Pike Trickfoot");
 
     assert_eq!(client.next_players(), ["Pike Trickfoot"]);
+    let renamed = observer.next_joined();
+    assert_eq!(renamed.id, joined.id);
+    assert_eq!(renamed.name, "Pike Trickfoot");
 }
 
 #[test]
-fn closed_connections_leave_the_list() {
-    let server = Server::start();
+fn closed_connections_leave_after_the_grace_period() {
+    let server = Server::with_leave_grace(Duration::from_millis(80));
     let mut leaving = server.connect();
     let mut staying = server.connect();
     leaving.next();
     staying.next();
     leaving.join("Scanlan");
     leaving.next();
+    let scanlan = staying.next_joined();
     staying.join("Keyleth");
     staying.next();
 
     leaving.leave();
 
+    // Still listed during the grace period.
+    assert_eq!(server.connect().next_players(), ["Scanlan", "Keyleth"]);
+    // Removed once the grace period expires.
+    assert_eq!(staying.next_left(), scanlan.id);
     assert_eq!(server.connect().next_players(), ["Keyleth"]);
+}
+
+#[test]
+fn unjoined_disconnect_never_broadcasts_leave() {
+    let server = Server::with_leave_grace(Duration::from_millis(20));
+    let unjoined = server.connect();
+    let mut observer = server.connect();
+    observer.next();
+
+    unjoined.leave();
+    std::thread::sleep(Duration::from_millis(50));
+    server.upload(PNG);
+
+    assert_eq!(observer.next(), scene_changed(PNG));
+}
+
+#[test]
+fn reconnecting_within_grace_keeps_the_player_without_flicker() {
+    let server = Server::with_leave_grace(Duration::from_millis(200));
+    let mut first = server.connect();
+    let mut observer = server.connect();
+    first.next();
+    observer.next();
+
+    first.join_session("Pike", b"tab-1");
+    let Some(Body::Snapshot(initial)) = first.next().body else {
+        panic!("expected a snapshot");
+    };
+    let pike = observer.next_joined();
+    assert_eq!(initial.players, std::slice::from_ref(&pike));
+
+    first.leave();
+
+    let mut reconnected = server.connect();
+    reconnected.next();
+    reconnected.join_session("Pike", b"tab-1");
+    let Some(Body::Snapshot(resumed)) = reconnected.next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(resumed.players, [pike]);
+
+    // Wait past the original connection's grace period; no leave or join is sent.
+    std::thread::sleep(Duration::from_millis(250));
+    server.upload(PNG);
+    assert_eq!(observer.next(), scene_changed(PNG));
+}
+
+#[test]
+fn reconnecting_after_grace_expires_joins_as_a_new_player() {
+    let server = Server::with_leave_grace(Duration::from_millis(40));
+    let mut first = server.connect();
+    let mut observer = server.connect();
+    first.next();
+    observer.next();
+
+    first.join_session("Pike", b"tab-1");
+    first.next();
+    let old_pike = observer.next_joined();
+
+    first.leave();
+    assert_eq!(observer.next_left(), old_pike.id);
+
+    let mut returned = server.connect();
+    returned.next();
+    returned.join_session("Pike", b"tab-1");
+    returned.next();
+    let new_pike = observer.next_joined();
+    assert_eq!(new_pike.name, "Pike");
+    assert_ne!(new_pike.id, old_pike.id);
 }

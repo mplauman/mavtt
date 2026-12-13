@@ -41,3 +41,5 @@
   binary protobuf everywhere, wire and disk, unless a decision says otherwise
 - [Party Pill](decisions/2026-12-13-party-pill.md): names sent in a `Join`
   message, players told apart by connection id; the Pill shows a count
+- [Live presence](decisions/2026-12-13-live-presence.md): `PlayerJoined` and
+  `PlayerLeft` broadcasts, 1 s leave grace period keyed by `Join.session_id`

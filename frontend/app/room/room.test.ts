@@ -20,6 +20,8 @@ class FakeSocket {
   closed = false;
   /** Names sent in `Join` messages, in order. */
   joins: string[] = [];
+  /** Session ids sent in `Join` messages, in order. */
+  sessions: Uint8Array[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -31,7 +33,10 @@ class FakeSocket {
 
   send(bytes: Uint8Array) {
     const message = fromBinary(ClientMessageSchema, bytes);
-    if (message.body.case === "join") this.joins.push(message.body.value.name);
+    if (message.body.case === "join") {
+      this.joins.push(message.body.value.name);
+      this.sessions.push(message.body.value.sessionId);
+    }
   }
 
   receive(body: ServerMessage["body"]) {
@@ -65,6 +70,14 @@ const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"
 const sceneChanged = (id: Uint8Array): ServerMessage["body"] => ({
   case: "sceneChanged",
   value: { $typeName: "mavtt.v1.SceneChanged", scene: scene(id) },
+});
+const playerJoined = (p: Player): ServerMessage["body"] => ({
+  case: "playerJoined",
+  value: { $typeName: "mavtt.v1.PlayerJoined", player: p },
+});
+const playerLeft = (id: bigint): ServerMessage["body"] => ({
+  case: "playerLeft",
+  value: { $typeName: "mavtt.v1.PlayerLeft", id },
 });
 
 let events: { [K in keyof RoomEvents]: Mock<RoomEvents[K]> };
@@ -142,6 +155,33 @@ test("reports the snapshot's players", () => {
   ]);
 });
 
+test("applies playerJoined and playerLeft updates", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot(undefined, [player(BigInt(1), "Vex")]));
+
+  latest().receive(playerJoined(player(BigInt(2), "Grog")));
+  expect(events.onPlayers).toHaveBeenLastCalledWith([
+    { id: "1", name: "Vex" },
+    { id: "2", name: "Grog" },
+  ]);
+
+  // Re-joining with the same id updates the name in place instead of duplicating.
+  latest().receive(playerJoined(player(BigInt(2), "Grog Strongjaw")));
+  expect(events.onPlayers).toHaveBeenLastCalledWith([
+    { id: "1", name: "Vex" },
+    { id: "2", name: "Grog Strongjaw" },
+  ]);
+
+  latest().receive(playerLeft(BigInt(1)));
+  expect(events.onPlayers).toHaveBeenLastCalledWith([{ id: "2", name: "Grog Strongjaw" }]);
+
+  // Leaving an unknown id is a no-op.
+  const calls = events.onPlayers.mock.calls.length;
+  latest().receive(playerLeft(BigInt(99)));
+  expect(events.onPlayers).toHaveBeenCalledTimes(calls);
+});
+
 test("joins once named", () => {
   const room = connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
@@ -161,7 +201,7 @@ test("a name chosen before the server says hello waits for it", () => {
   expect(latest().joins).toEqual(["Pike"]);
 });
 
-test("joins again after reconnecting", () => {
+test("joins again after reconnecting with the same session id", () => {
   const room = connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
   room.join("Pike");
@@ -173,6 +213,10 @@ test("joins again after reconnecting", () => {
   latest().receive(hello());
 
   expect(FakeSocket.all.map((s) => s.joins)).toEqual([["Pike"], ["Pike"]]);
+  const [firstSession] = FakeSocket.all[0].sessions;
+  const [secondSession] = FakeSocket.all[1].sessions;
+  expect(firstSession).toHaveLength(16);
+  expect(secondSession).toEqual(firstSession);
 });
 
 test("doesn't join a server that speaks another protocol", () => {
