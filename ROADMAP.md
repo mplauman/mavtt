@@ -18,6 +18,8 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders.
 
+- Investigate browser testing (e.g. Playwright) so Claude can drive the real
+  app and validate UI changes itself, not just through jsdom unit tests
 - See who's here: a list of everyone currently connected, updating as people
   join and leave
 - Send the chosen name to the server on connect, so it can track who's
@@ -65,16 +67,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Hello world**
-  - Outcome: a page served by the backend shows a greeting fetched from the
-    API, both in development and from the production image
-  - Work: backend serves `/api/hello` and the static export; frontend page
-    fetches and shows the greeting; dev container with Caddy; Makefile;
-    production image
-  - Decisions: [backend stack](docs/decisions/2026-12-12-backend-stack.md),
-    [frontend stack](docs/decisions/2026-12-12-frontend-stack.md),
-    [development environment](docs/decisions/2026-12-12-development-environment.md),
-    [image build](docs/decisions/2026-12-12-image-build.md)
 - [x] **Drop a map and look around**
   - Outcome: dropping an image from the desktop onto the page shows it on a
     canvas that can be panned and zoomed smoothly; reloading, or opening the
@@ -92,7 +84,7 @@ decisions it needs before the work starts.
     swaps the image on change, and reconnects if the connection is lost
   - Decisions: [WebSocket protocol](docs/decisions/2026-12-12-websocket-protocol.md),
     [map upload (revised)](docs/decisions/2026-12-12-map-upload-revised.md)
-- [ ] **Pick a name**
+- [x] **Pick a name**
   - Outcome: every visit opens with a prompt for your name, filled in with the
     one you used last time
   - Work: shadcn/ui and Tailwind set up as the UI toolkit; name dialog that
