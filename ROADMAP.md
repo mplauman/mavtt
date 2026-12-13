@@ -18,10 +18,6 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders.
 
-- See who's here: a list of everyone currently connected, updating as people
-  join and leave
-- Send the chosen name to the server on connect, so it can track who's
-  connected (needed by the presence list, ripple colours, undo authorship)
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
@@ -103,13 +99,29 @@ decisions it needs before the work starts.
     saves to `localStorage`
   - Decisions: [UI components](docs/decisions/2026-12-12-ui-components.md),
     [player names](docs/decisions/2026-12-12-player-names.md)
+- [ ] **Party Pill**
+  - Outcome: a Party Pill in the top-left corner opens a flyout listing
+    everyone connected when the page loaded, by the name each picked
+  - Work: the client sends its name to the server after connecting; the server
+    tracks connections by a per-connection id (names can repeat) and includes
+    them in the `Snapshot`; the frontend adds the Command Stack overlay holding
+    only the Party Pill, with a `Popover` flyout. The Tool Dock waits for the
+    first tool
+  - Decisions: how the name is sent (a message after `Hello`, or a query
+    parameter on `/api/ws`); whether the collapsed Pill shows a count
+- [ ] **Live presence**
+  - Outcome: the Party Pill's list updates as people join and leave, without
+    reloading
+  - Work: join and leave messages broadcast over the WebSocket; the frontend
+    applies them to the list
+  - Decisions: whether a short disconnect (laptop sleep, reconnect) shows as
+    leaving and rejoining
 - [ ] **"Look here" ripple**
-  - Outcome: double-clicking the map shows a ripple at that spot for everyone,
-    tinted per person
+  - Outcome: double-clicking the map shows a ripple at that spot for everyone
   - Work: ripple message over the WebSocket (map coordinates, so it lands in
-    the same place at any pan/zoom); ripple animation on the canvas; a colour
-    per connected person
-  - Decisions: how colours are assigned (picked, or derived from the name?)
+    the same place at any pan/zoom); ripple animation on the canvas
+  - Decisions: whether ripples need telling apart by person at all (voice chat
+    usually makes it clear who's pointing); if so, how
 - [ ] **Map grid**
   - Outcome: the map shows a grid whose size and unit per square (e.g. 5 ft)
     can be set, and everyone sees the same grid
