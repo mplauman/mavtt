@@ -29,7 +29,8 @@ follows from that.
   tool other than the default is active.
 - **Asset Rail**: the [asset library](decisions/2026-12-13-asset-library.md)
   of tokens and scenes, full height along the right edge. Rests as a slim
-  strip and expands to browse. Drag an asset onto the canvas to use it.
+  strip of thumbnails ready to drag, and expands to browse. Drag an asset onto
+  the canvas to use it.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
 
