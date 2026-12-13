@@ -47,8 +47,9 @@ same `session_id` within 1 second, the server drops the player and broadcasts
 `PlayerLeft`.
 
 The client also sends `Ripple` with map (or centered void) coordinates when the
-user double-clicks. The server ignores non-finite coordinates and broadcasts the
-`Ripple` to every other connection without storing it.
+user double-clicks ([decision](decisions/2026-12-13-look-here-ripple.md)). The
+server ignores non-finite coordinates and broadcasts the `Ripple` to every other
+connection without storing it.
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
