@@ -1,6 +1,8 @@
 # Docs
 
 - [Architecture](architecture.md): data model, real-time flow, storage
+- [Design language](design-language.md): UI principles, and names for the
+  surfaces and their states
 
 ## Decisions
 

@@ -13,6 +13,7 @@ This Next.js version may differ from what you know. Read the
   middleware, or server actions
 - TypeScript runs in `strict` mode, and `npm run typecheck` **must** pass
 - **Never** silence type or lint errors without asking
+- Follow the [design language](../docs/design-language.md) for UI work
 - **Never** make core choices (e.g. package manager, drawing techniques) on
   your own; propose them and record the outcomes in [docs](../docs/AGENTS.md)
   once agreed
