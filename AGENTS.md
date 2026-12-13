@@ -27,7 +27,8 @@ A change is done when:
 - It follows the ground rules of every area it touches, and their checks pass
 - Tests cover the change and pass
 - `docs/` is updated where [Documentation](#documentation) requires it
-- What was and wasn't verified is stated in the handoff
+- What was and wasn't verified is stated in the handoff **and** a human has
+  accepted the changes
 - The [roadmap](ROADMAP.md) has been updated when necessary
 
 ## Deployment shape

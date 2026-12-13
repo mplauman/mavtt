@@ -1,6 +1,7 @@
 "use client";
 
 import { Application, extend } from "@pixi/react";
+import { cn } from "cn";
 import { Container, ImageSource, Sprite, Texture } from "pixi.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -120,12 +121,7 @@ export function MapCanvas({ image }: { image: Blob }) {
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      style={{
-        position: "absolute",
-        inset: 0,
-        touchAction: "none",
-        cursor: grabbing ? "grabbing" : "grab",
-      }}
+      className={cn("absolute inset-0 touch-none", grabbing ? "cursor-grabbing" : "cursor-grab")}
     >
       {/*
         Render no children until the app is initialised: @pixi/react 9.0's

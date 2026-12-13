@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { MapCanvas } from "./map-canvas";
+import { Notice } from "./notice";
 import { type RoomStatus, connectRoom, roomUrl } from "./room";
 import { type UploadResult, fetchMap, uploadMap } from "./upload";
 
@@ -126,7 +127,7 @@ export function MapView({ reload = reloadPage }: Props) {
   }, []);
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "#1e1e1e", color: "#ddd" }}>
+    <div className="fixed inset-0 bg-background text-foreground">
       {mapId && image && <MapCanvas image={image.blob} />}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}
       {mapId && failedId === mapId && <Notice alert>Could not load the map.</Notice>}
@@ -136,35 +137,5 @@ export function MapView({ reload = reloadPage }: Props) {
       {uploading && <Notice>Uploading…</Notice>}
       {uploadError && <Notice alert>{uploadError}</Notice>}
     </div>
-  );
-}
-
-type NoticeProps = {
-  children: React.ReactNode;
-  alert?: boolean;
-  /** Out of the way in the top corner, rather than centred. */
-  corner?: boolean;
-};
-
-function Notice({ children, alert = false, corner = false }: NoticeProps) {
-  const position: React.CSSProperties = corner
-    ? { right: 12, top: 12 }
-    : { left: "50%", top: "50%", transform: "translate(-50%, -50%)" };
-  return (
-    <p
-      role={alert ? "alert" : "status"}
-      style={{
-        position: "absolute",
-        ...position,
-        margin: 0,
-        padding: "0.75em 1.25em",
-        borderRadius: 8,
-        background: "rgba(0, 0, 0, 0.7)",
-        fontFamily: "system-ui, sans-serif",
-        pointerEvents: "none",
-      }}
-    >
-      {children}
-    </p>
   );
 }
