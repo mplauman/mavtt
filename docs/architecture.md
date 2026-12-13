@@ -14,7 +14,6 @@ to the room's WebSocket connections.
 
 ### API
 
-- `GET /api/hello` - a plain-text greeting
 - `PUT /api/map` - replace the map with the raw image in the body: PNG, JPEG
   or WebP, at most 50 MiB ([decision](decisions/2026-12-12-map-upload-revised.md));
   `204` on success, `413` if too large, `415` if not a supported image
@@ -53,7 +52,8 @@ rendered in the browser only. UI is built from shadcn/ui components in
   status
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id,
   uploads any image dropped onto the page, and shows "Reconnecting…" while
-  disconnected
+  disconnected; if the server speaks a different protocol version it reloads
+  the page once, then asks for a manual refresh
 - [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map with PixiJS
   ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan, wheel or
   pinch to zoom toward the cursor, `0` to fit the map to the window

@@ -39,7 +39,6 @@ impl Shutdown {
 pub fn app(static_dir: impl AsRef<Path>) -> (Router, Shutdown) {
     let room = Arc::new(Room::new());
     let router = Router::new()
-        .route("/api/hello", get(hello))
         .route(
             "/api/map",
             put(put_map).layer(DefaultBodyLimit::max(MAX_MAP_BYTES)),
@@ -49,10 +48,6 @@ pub fn app(static_dir: impl AsRef<Path>) -> (Router, Shutdown) {
         .with_state(room.clone())
         .fallback_service(ServeDir::new(static_dir));
     (router, Shutdown(room))
-}
-
-async fn hello() -> &'static str {
-    "Hello from the backend"
 }
 
 async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {

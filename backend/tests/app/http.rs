@@ -2,13 +2,6 @@ use crate::common::{JPEG, PNG, WEBP, app, get, map_path, put_map, send};
 use axum::{body::Body, http::StatusCode};
 
 #[tokio::test]
-async fn hello_returns_greeting() {
-    let reply = send(&app().0, get("/api/hello")).await;
-    assert_eq!(reply.status, StatusCode::OK);
-    assert_eq!(reply.body, b"Hello from the backend");
-}
-
-#[tokio::test]
 async fn root_serves_index_html() {
     let reply = send(&app().0, get("/")).await;
     assert_eq!(reply.status, StatusCode::OK);
