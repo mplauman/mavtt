@@ -3,12 +3,47 @@
 Documents where this project is going. See [docs](../docs/README.md) for its
 current state, and [AGENTS.md](AGENTS.md) for how to maintain this roadmap.
 
+## Milestones
+
+A triaged list of planned and recently finished features, listed in the order
+they will be shipped. Each entry states its outcome, the involved work, and the
+decisions it needs before the work starts.
+
+- [x] **Party Pill**
+  - Outcome: a Party Pill in the top-left corner shows how many people are
+    connected and opens a flyout listing them by the name each picked, as of
+    when the page loaded
+  - Work: the client sends its name to the server after connecting; the server
+    tracks connections by a per-connection id (names can repeat) and includes
+    them in the `Snapshot`; the frontend adds the Command Stack overlay holding
+    only the Party Pill, with a `Popover` flyout. The Tool Dock waits for the
+    first tool
+  - Decisions: [Party Pill](../docs/decisions/2026-12-13-party-pill.md)
+- [x] **Live presence**
+  - Outcome: the Party Pill's list updates as people join and leave, without
+    reloading
+  - Work: join and leave messages broadcast over the WebSocket; the frontend
+    applies them to the list
+  - Decisions: [Live presence](../docs/decisions/2026-12-13-live-presence.md)
+- [x] **"Look here" ripple**
+  - Outcome: double-clicking the map shows a ripple at that spot for everyone
+  - Work: ripple message over the WebSocket (map coordinates, so it lands in
+    the same place at any pan/zoom); ripple animation on the canvas
+  - Decisions: [Look here ripple](../docs/decisions/2026-12-13-look-here-ripple.md)
+- [ ] **Map grid**
+  - Outcome: the map shows a grid whose size and unit per square (e.g. 5 ft)
+    can be set, and everyone sees the same grid
+  - Work: grid settings held in memory with the map and synced over the
+    WebSocket; grid drawn on the canvas; a small settings control
+  - Decisions: how the grid is defined (rows/columns, or cell size in pixels
+    plus offset to line up with a grid baked into the map image); whether a
+    new map keeps or resets the grid
+
 ## Inbox
 
 An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
-simple placeholders. Items with a fuller design link to their
-[proposal](proposals/).
+simple placeholders. Fuller designs live in [proposals](proposals/).
 
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
@@ -78,38 +113,3 @@ simple placeholders. Items with a fuller design link to their
     belong to the scene, GM/player view is local state like the camera
   - Would soften the "Participant roles" non-goal; reword it when this lands
 
-## Milestones
-
-A triaged list of planned and recently finished features, listed in the order
-they will be shipped. Each entry states its outcome, the involved work, and the
-decisions it needs before the work starts.
-
-- [x] **Party Pill**
-  - Outcome: a Party Pill in the top-left corner shows how many people are
-    connected and opens a flyout listing them by the name each picked, as of
-    when the page loaded
-  - Work: the client sends its name to the server after connecting; the server
-    tracks connections by a per-connection id (names can repeat) and includes
-    them in the `Snapshot`; the frontend adds the Command Stack overlay holding
-    only the Party Pill, with a `Popover` flyout. The Tool Dock waits for the
-    first tool
-  - Decisions: [Party Pill](../docs/decisions/2026-12-13-party-pill.md)
-- [x] **Live presence**
-  - Outcome: the Party Pill's list updates as people join and leave, without
-    reloading
-  - Work: join and leave messages broadcast over the WebSocket; the frontend
-    applies them to the list
-  - Decisions: [Live presence](../docs/decisions/2026-12-13-live-presence.md)
-- [x] **"Look here" ripple**
-  - Outcome: double-clicking the map shows a ripple at that spot for everyone
-  - Work: ripple message over the WebSocket (map coordinates, so it lands in
-    the same place at any pan/zoom); ripple animation on the canvas
-  - Decisions: [Look here ripple](../docs/decisions/2026-12-13-look-here-ripple.md)
-- [ ] **Map grid**
-  - Outcome: the map shows a grid whose size and unit per square (e.g. 5 ft)
-    can be set, and everyone sees the same grid
-  - Work: grid settings held in memory with the map and synced over the
-    WebSocket; grid drawn on the canvas; a small settings control
-  - Decisions: how the grid is defined (rows/columns, or cell size in pixels
-    plus offset to line up with a grid baked into the map image); whether a
-    new map keeps or resets the grid
