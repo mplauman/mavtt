@@ -47,9 +47,8 @@ decisions it needs before the work starts.
   - Work: scenes get their own ids, separate from their map's hash; the room
     keeps maps (with their transforms) and scenes apart, scenes referencing
     maps; `Snapshot` and the scene messages carry the current scene id
-  - Decisions: whether `Snapshot` sends every scene or only the current one;
-    whether re-dropping a map that already has a scene reuses it or starts a
-    new one
+  - Decisions: `Snapshot` sends only the current scene; re-dropping a map
+    that already has a scene reuses that scene
 - [ ] **Align a dropped map**
   - Outcome: dropping one or more new maps opens a modal alignment dialog
     with a preview of each image under a fixed-size grid (in screen pixels);
@@ -132,9 +131,6 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   - Dropping an image on the Asset Rail creates a new token asset instead
     ([drop target decides](../docs/decisions/2026-12-12-desktop-image-drops.md))
 - Drag tokens from the Asset Rail onto the map
-- Re-dropping the map that's already showing does nothing today. Once scenes
-  carry tokens: should it start a fresh, empty scene instead? That needs scene
-  ids separate from the map's hash. Probably a non-issue; defer
 - GM view: a local mode for the GM's tools and view of the screen (e.g. see
   hidden tokens faded, edit fog), not a permission. No password or server-side
   role; anyone can switch to it. Enables invisible tokens and maybe fog of war
