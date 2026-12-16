@@ -20,13 +20,11 @@ Triage turns [inbox](README.md#inbox) items and proposals into milestones.
 
 ## Proposals
 
-Proposals are designs worked out in chats with other agents, outside this
-repository. They have no set format, and have **not** been checked against the
-code or the [decisions](../docs/decisions/), so they may contradict both.
+Proposals have no set format, and have **not** been checked against the code
+or the [decisions](../docs/decisions/), so they may contradict both.
 
 - **Never** treat a proposal as a decision or a spec, or implement from it
 - Read a proposal only when a human points to it
-- Don't rewrite or refine a proposal; refine its ideas in the inbox,
-  milestones or decisions they move to
+- Edit a proposal only when a human asks, and only as they direct
 - Remove ideas from a proposal as they move out, and delete the proposal once
   a human agrees everything in it has moved out or been discarded
