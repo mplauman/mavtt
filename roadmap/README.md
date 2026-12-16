@@ -30,14 +30,45 @@ decisions it needs before the work starts.
   - Work: ripple message over the WebSocket (map coordinates, so it lands in
     the same place at any pan/zoom); ripple animation on the canvas
   - Decisions: [Look here ripple](../docs/decisions/2026-12-13-look-here-ripple.md)
-- [ ] **Map grid**
-  - Outcome: the map shows a grid whose size and unit per square (e.g. 5 ft)
-    can be set, and everyone sees the same grid
-  - Work: grid settings held in memory with the map and synced over the
-    WebSocket; grid drawn on the canvas; a small settings control
-  - Decisions: how the grid is defined (rows/columns, or cell size in pixels
-    plus offset to line up with a grid baked into the map image); whether a
-    new map keeps or resets the grid
+- [ ] **Grid transform**
+  - Outcome: every map carries a transform from grid space to map pixels, and
+    everyone sees the same grid drawn from it
+  - Work: a full 3×3 homogeneous matrix held in memory with its map (identity
+    when none has been set), plus a show/hide grid flag, both sent in
+    `Snapshot` and `SceneChanged`, with a client message to set them; the
+    frontend has one place that combines the matrix with the camera (grid →
+    map → screen) and draws grid lines from it when shown
+  - Decisions: the transform lives with its map, so re-dropping the same
+    image keeps it and a new image starts at identity; which convention
+    future placed things (tokens, rulers) use is left until tokens
+- [ ] **Many scenes in memory**
+  - Outcome: the room holds several scenes in memory with one current, so a
+    scene can exist without being shown; nothing visible changes yet
+  - Work: scenes get their own ids, separate from their map's hash; the room
+    keeps maps (with their transforms) and scenes apart, scenes referencing
+    maps; `Snapshot` and the scene messages carry the current scene id
+  - Decisions: whether `Snapshot` sends every scene or only the current one;
+    whether re-dropping a map that already has a scene reuses it or starts a
+    new one
+- [ ] **Align a dropped map**
+  - Outcome: dropping one or more new maps opens a modal alignment dialog
+    with a preview of each image under a fixed-size grid (in screen pixels);
+    the user pans and zooms the preview as usual to line it up. Per map, a
+    show grid checkbox covers maps with no grid in the image, and a make
+    current checkbox (checked by default on the first map, and on at most
+    one map in the drop) picks the scene everyone switches to. Nothing is
+    shared until the dialog is confirmed, when the scenes are created and
+    broadcast with their transforms; closing or cancelling changes nothing
+  - Work: the alignment dialog; turning its pan and zoom into the map's
+    transform; deferring scene changes until confirmation; multi-image drops
+    step through each image with Next or Skip (leave that image out),
+    confirming on the last, and cancelling anywhere aborts the whole drop
+  - Decisions: none open
+- [ ] **Grid units**
+  - Outcome: each map's grid has a unit per square (e.g. 5 ft) that everyone
+    sees, ready for measuring
+  - Work: unit held with the map's transform and synced the same way
+  - Decisions: where the unit is set, and its default
 
 ## Inbox
 

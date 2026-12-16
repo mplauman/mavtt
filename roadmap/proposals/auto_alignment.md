@@ -10,11 +10,6 @@ The system estimates pixel-space grid alignment parameters from digital battlema
 ## 2. Settled Requirements & Invariants
 
 ### A. Unified 3×3 Geometric Transform Abstraction
-* **Canonical-to-Pixel Mapping:** Represent grid alignment as a 3×3 homogeneous matrix $M$ mapping canonical grid-cell coordinates $(u, v, 1)^T$ into map-image pixel coordinates $(x, y, 1)^T$:
-  $$\begin{bmatrix} x \\ y \\ 1 \end{bmatrix} = M \begin{bmatrix} u \\ v \\ 1 \end{bmatrix}$$
-* **User-Facing Controls vs. Engine Representation:**
-  * Expose alignment to users as simple **translation** `(tx, ty)` and **scale** `(sx, sy)` (or uniform `s` by default, with an optional aspect-unlock toggle), plus a world unit scale (`5'`, `10'`, etc.).
-  * Store and evaluate the underlying 3×3 matrix in the fitting and rendering pipeline so grid rendering, pointer hit-testing/snapping ($M^{-1}$), and future support for rotated/skewed map photos share one transform representation.
 * **Constrained Fitting by Default:** Constrain automated fitting on digital maps to **translation + scale** so noisy detections cannot introduce bogus shear or perspective warp. Allow wider affine/homography escalation only when explicitly enabled or when axis-aligned fit confidence is poor (e.g., camera photos of physical maps).
 * **Token Coordinate Space:** Anchor placed tokens in canonical grid/world units (`col`, `row`, cell footprint) and project them through the grid transform at render time so swapping map image resolutions preserves token alignment.
 
@@ -29,7 +24,6 @@ Do **not** regress `(dx, dy, ox, oy)` directly from raw RGB pixels with a small 
    * **Low-Confidence / Negative Fallback:** Return a confidence metric and fall back cleanly to sensible defaults when peak prominence or tile consensus is weak (e.g., `"no_valid_grid"` maps).
 
 ### C. Manual Alignment Fallback & Data Flywheel
-* **Pan/Zoom Under Fixed Reference Grid:** Implement manual grid calibration directly in `mavtt` by letting the user pan and zoom the map beneath a stationary viewport reference grid ($G_{\text{ref}}$), mapping zoom $s$ to cell pitch $d = G_{\text{ref}} / s$ and pan to map-space offset `(ox, oy)` modulo $d$.
 * **Negative Examples (`Esc`):** Pressing `Esc` (or selecting "No Valid Grid") records `status = "no_valid_grid"` in the metadata store so gridless maps and title art serve as negative training/evaluation examples.
 * **Read-Only Training Manifest API:** Expose a read-only HTTP endpoint on `mavtt` serving verified/corrected map records (`map_id`, `map_group_id`, `blob_sha256`/URL, `width`, `height`, `grid_type`, `dx`, `dy`, `ox`, `oy`, `status`, `split`, `updated_at`), eliminating manual export scripts.
 
