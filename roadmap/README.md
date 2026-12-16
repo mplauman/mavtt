@@ -1,33 +1,25 @@
 # Roadmap
 
-Documents where this project is going. See [docs](docs/README.md) for its
-current state.
-
-## Instructions
-
-- Mark finished [milestones](#milestones) done (`[x]`) and keep the three most
-  recent as examples; delete older ones
-- **Never** triage the [inbox](#inbox) unless asked
-  - Work with a human during this step to be sure the goals are clear
-  - Keep milestones as small, demonstrable improvements
-  - Remove inbox items that have been integrated into milestones
+Documents where this project is going. See [docs](../docs/README.md) for its
+current state, and [AGENTS.md](AGENTS.md) for how to maintain this roadmap.
 
 ## Inbox
 
 An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
-simple placeholders.
+simple placeholders. Items with a fuller design link to their
+[proposal](proposals/).
 
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
 - Persistence: save scenes, maps and tokens on the server so they survive a
   restart; replaces the in-memory map. Encoded as binary protobuf
-  ([decision](docs/decisions/2026-12-13-serialization-format.md)); how it's
+  ([decision](../docs/decisions/2026-12-13-serialization-format.md)); how it's
   laid out on the volume is undecided
 - Able to upload maps and token images.
 - Switch scenes by dragging one from the Asset Rail onto the canvas
-  ([asset library](docs/decisions/2026-12-13-asset-library.md))
+  ([asset library](../docs/decisions/2026-12-13-asset-library.md))
 - Pull / focus: move other players' view to a spot on the map, for players who
   lose track of where things are. Like the "look here" ripple, but it moves
   the map instead of just marking a spot
@@ -49,9 +41,9 @@ simple placeholders.
 - Size tracked with tokens (for measurements)
 - Asset library in the Asset Rail: tokens and scenes, search, type filters,
   collections (e.g. 'beasts', 'dragons'), variants
-  ([decision](docs/decisions/2026-12-13-asset-library.md))
+  ([decision](../docs/decisions/2026-12-13-asset-library.md))
 - Maps as assets in the Asset Rail alongside scenes (revisits "Maps are not
-  assets" in [asset library](docs/decisions/2026-12-13-asset-library.md)):
+  assets" in [asset library](../docs/decisions/2026-12-13-asset-library.md)):
   dragging a map onto the canvas creates a new scene with it (e.g. reuse a
   gridded-square image to spin up fresh scenes to draw on)
 - Keyboard shortcuts so I can work it like a lot of TUIs (`/` opens asset
@@ -72,7 +64,7 @@ simple placeholders.
     image as its map (vs. "Drop a map" milestone, where a drop just replaces
     the one in-memory map)
   - Dropping an image on the Asset Rail creates a new token asset instead
-    ([drop target decides](docs/decisions/2026-12-12-desktop-image-drops.md))
+    ([drop target decides](../docs/decisions/2026-12-12-desktop-image-drops.md))
 - Drag tokens from the Asset Rail onto the map
 - Re-dropping the map that's already showing does nothing today. Once scenes
   carry tokens: should it start a fresh, empty scene instead? That needs scene
@@ -101,18 +93,18 @@ decisions it needs before the work starts.
     them in the `Snapshot`; the frontend adds the Command Stack overlay holding
     only the Party Pill, with a `Popover` flyout. The Tool Dock waits for the
     first tool
-  - Decisions: [Party Pill](docs/decisions/2026-12-13-party-pill.md)
+  - Decisions: [Party Pill](../docs/decisions/2026-12-13-party-pill.md)
 - [x] **Live presence**
   - Outcome: the Party Pill's list updates as people join and leave, without
     reloading
   - Work: join and leave messages broadcast over the WebSocket; the frontend
     applies them to the list
-  - Decisions: [Live presence](docs/decisions/2026-12-13-live-presence.md)
+  - Decisions: [Live presence](../docs/decisions/2026-12-13-live-presence.md)
 - [x] **"Look here" ripple**
   - Outcome: double-clicking the map shows a ripple at that spot for everyone
   - Work: ripple message over the WebSocket (map coordinates, so it lands in
     the same place at any pan/zoom); ripple animation on the canvas
-  - Decisions: [Look here ripple](docs/decisions/2026-12-13-look-here-ripple.md)
+  - Decisions: [Look here ripple](../docs/decisions/2026-12-13-look-here-ripple.md)
 - [ ] **Map grid**
   - Outcome: the map shows a grid whose size and unit per square (e.g. 5 ft)
     can be set, and everyone sees the same grid
