@@ -48,7 +48,9 @@ Run from the repo root. See the [Makefile](Makefile) for the full list.
 
 - `make check` - format, lint, type-check and build
 - `make test` - run all tests
-- `make dev` - run with hot reload at http://localhost:8080
+- `make dev` - run at http://localhost:8080, reloading the frontend as it's
+  edited; the backend doesn't reload, so changes to it or the protobuf schema
+  need `make down && make dev`
 
 ## Documentation
 

@@ -9,7 +9,7 @@ RUN := docker compose run --rm --no-deps tools sh -c
 
 .PHONY: dev down check test image shell ui deps
 
-dev: ## Run with hot reload at http://localhost:8080
+dev: ## Run at http://localhost:8080, reloading the frontend on edits
 	docker compose up --build
 
 down: ## Stop the dev environment

@@ -51,8 +51,10 @@ Then open http://localhost:8080.
 The backend is written in [Rust](https://rust-lang.org/) because I like it. The
 frontend is [Next.js](https://nextjs.org/) because it is modern.
 
-Development requires Docker and Make: `make dev` runs everything with hot
-reload at http://localhost:8080.
+Development requires Docker and Make: `make dev` runs everything at
+http://localhost:8080. The frontend reloads as you edit it; the backend
+doesn't, so restart with `make down && make dev` after changing it or the
+protobuf schema.
 
 ## Non-goals
 
