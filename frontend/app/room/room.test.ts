@@ -79,6 +79,7 @@ const protoGrid = (transform: readonly number[], show: boolean): ProtoGrid => ({
 });
 const scene = (id: Uint8Array, grid?: ProtoGrid): Scene => ({
   $typeName: "mavtt.v1.Scene",
+  id: BigInt(1),
   map: { $typeName: "mavtt.v1.MapRef", id },
   grid,
 });

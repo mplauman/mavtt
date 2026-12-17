@@ -51,15 +51,12 @@ async fn map_may_be_cached_forever() {
 }
 
 #[tokio::test]
-async fn new_upload_replaces_the_map() {
+async fn earlier_maps_are_still_served() {
     let (app, _) = app();
     send(&app, put_map(PNG)).await;
     send(&app, put_map(JPEG)).await;
 
-    assert_eq!(
-        send(&app, get(&map_path(PNG))).await.status,
-        StatusCode::NOT_FOUND
-    );
+    assert_eq!(send(&app, get(&map_path(PNG))).await.body, PNG);
     assert_eq!(send(&app, get(&map_path(JPEG))).await.body, JPEG);
 }
 

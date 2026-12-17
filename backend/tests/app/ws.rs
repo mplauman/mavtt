@@ -172,12 +172,14 @@ fn grid(transform: [f64; 9], show: bool) -> Grid {
     }
 }
 
-fn scene(map: &[u8]) -> Scene {
-    scene_with(map, grid(IDENTITY, false))
+/// Scene `id` on `map`, with the grid a new map starts with.
+fn scene(id: u64, map: &[u8]) -> Scene {
+    scene_with(id, map, grid(IDENTITY, false))
 }
 
-fn scene_with(map: &[u8], grid: Grid) -> Scene {
+fn scene_with(id: u64, map: &[u8], grid: Grid) -> Scene {
     Scene {
+        id,
         map: Some(MapRef { id: map_id(map) }),
         grid: Some(grid),
     }
@@ -190,16 +192,16 @@ fn grid_changed(map: &[u8], grid: Grid) -> ServerMessage {
     }))
 }
 
-fn snapshot(map: Option<&[u8]>) -> ServerMessage {
+fn snapshot(scene: Option<Scene>) -> ServerMessage {
     body(Body::Snapshot(Snapshot {
-        scene: map.map(scene),
+        scene,
         players: Vec::new(),
     }))
 }
 
-fn scene_changed(map: &[u8]) -> ServerMessage {
+fn scene_changed(id: u64, map: &[u8]) -> ServerMessage {
     body(Body::SceneChanged(SceneChanged {
-        scene: Some(scene(map)),
+        scene: Some(scene(id, map)),
     }))
 }
 
@@ -214,7 +216,7 @@ fn new_connection_gets_hello_then_an_empty_snapshot() {
 fn snapshot_includes_the_current_map() {
     let server = Server::start();
     server.upload(PNG);
-    assert_eq!(server.connect().next(), snapshot(Some(PNG)));
+    assert_eq!(server.connect().next(), snapshot(Some(scene(1, PNG))));
 }
 
 #[test]
@@ -227,12 +229,12 @@ fn new_map_starts_a_scene_for_every_connection() {
 
     server.upload(PNG);
 
-    assert_eq!(first.next(), scene_changed(PNG));
-    assert_eq!(second.next(), scene_changed(PNG));
+    assert_eq!(first.next(), scene_changed(1, PNG));
+    assert_eq!(second.next(), scene_changed(1, PNG));
 }
 
 #[test]
-fn uploading_the_current_map_again_starts_no_new_scene() {
+fn uploading_the_current_map_again_changes_nothing() {
     let server = Server::start();
     let mut client = server.connect();
     client.next();
@@ -241,8 +243,8 @@ fn uploading_the_current_map_again_starts_no_new_scene() {
     server.upload(PNG);
     server.upload(JPEG);
 
-    assert_eq!(client.next(), scene_changed(PNG));
-    assert_eq!(client.next(), scene_changed(JPEG));
+    assert_eq!(client.next(), scene_changed(1, PNG));
+    assert_eq!(client.next(), scene_changed(2, JPEG));
 }
 
 #[test]
@@ -268,7 +270,7 @@ fn join_is_answered_with_a_snapshot_that_lists_you() {
     let Some(Body::Snapshot(snapshot)) = client.next().body else {
         panic!("expected a snapshot");
     };
-    assert_eq!(snapshot.scene, Some(scene(PNG)));
+    assert_eq!(snapshot.scene, Some(scene(1, PNG)));
     assert_eq!(
         snapshot.players.iter().map(|p| &p.name).collect::<Vec<_>>(),
         ["Pike"]
@@ -382,7 +384,7 @@ fn unjoined_disconnect_never_broadcasts_leave() {
     std::thread::sleep(Duration::from_millis(50));
     server.upload(PNG);
 
-    assert_eq!(observer.next(), scene_changed(PNG));
+    assert_eq!(observer.next(), scene_changed(1, PNG));
 }
 
 #[test]
@@ -413,7 +415,7 @@ fn reconnecting_within_grace_keeps_the_player_without_flicker() {
     // Wait past the original connection's grace period; no leave or join is sent.
     std::thread::sleep(Duration::from_millis(250));
     server.upload(PNG);
-    assert_eq!(observer.next(), scene_changed(PNG));
+    assert_eq!(observer.next(), scene_changed(1, PNG));
 }
 
 #[test]
@@ -459,7 +461,7 @@ fn ripple_broadcasts_to_other_connections_without_echo() {
     );
     // Confirm the sender wasn't echoed its own ripple.
     server.upload(PNG);
-    assert_eq!(sender.next(), scene_changed(PNG));
+    assert_eq!(sender.next(), scene_changed(1, PNG));
 }
 
 #[test]
@@ -496,7 +498,7 @@ fn setting_the_grid_tells_every_connection_including_the_sender() {
     assert_eq!(
         server.connect().next(),
         body(Body::Snapshot(Snapshot {
-            scene: Some(scene_with(PNG, grid(SQUARES, true))),
+            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
             players: Vec::new(),
         }))
     );
@@ -516,14 +518,23 @@ fn the_grid_stays_with_its_map() {
     assert_eq!(
         server.connect().next(),
         body(Body::Snapshot(Snapshot {
-            scene: Some(scene_with(PNG, grid(SQUARES, true))),
+            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
             players: Vec::new(),
         }))
     );
 
     // A new map starts at identity, hidden.
     server.upload(JPEG);
-    assert_eq!(client.next(), scene_changed(JPEG));
+    assert_eq!(client.next(), scene_changed(2, JPEG));
+
+    // Going back to the first map brings back its grid.
+    server.upload(PNG);
+    assert_eq!(
+        client.next(),
+        body(Body::SceneChanged(SceneChanged {
+            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
+        }))
+    );
 }
 
 #[test]
@@ -583,4 +594,37 @@ fn an_unchanged_grid_is_not_sent_again() {
     client.set_grid(PNG, &SQUARES, false);
 
     assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, false)));
+}
+
+#[test]
+fn dropping_a_map_that_has_a_scene_brings_that_scene_back() {
+    let server = Server::start();
+    let mut client = server.connect();
+    client.next();
+
+    server.upload(PNG);
+    server.upload(JPEG);
+    server.upload(PNG);
+
+    assert_eq!(client.next(), scene_changed(1, PNG));
+    assert_eq!(client.next(), scene_changed(2, JPEG));
+    assert_eq!(client.next(), scene_changed(1, PNG));
+    // The snapshot holds only the current scene.
+    assert_eq!(server.connect().next(), snapshot(Some(scene(1, PNG))));
+}
+
+#[test]
+fn grids_of_maps_that_are_not_current_are_ignored() {
+    let server = Server::start();
+    server.upload(PNG);
+    server.upload(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.set_grid(PNG, &SQUARES, true);
+    client.set_grid(JPEG, &SQUARES, true);
+
+    assert_eq!(client.next(), grid_changed(JPEG, grid(SQUARES, true)));
+    server.upload(PNG);
+    assert_eq!(client.next(), scene_changed(1, PNG));
 }

@@ -9,12 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Live presence**
-  - Outcome: the Party Pill's list updates as people join and leave, without
-    reloading
-  - Work: join and leave messages broadcast over the WebSocket; the frontend
-    applies them to the list
-  - Decisions: [Live presence](../docs/decisions/2026-12-13-live-presence.md)
 - [x] **"Look here" ripple**
   - Outcome: double-clicking the map shows a ripple at that spot for everyone
   - Work: ripple message over the WebSocket (map coordinates, so it lands in
@@ -31,14 +25,13 @@ decisions it needs before the work starts.
   - Decisions: [Grid transform](../docs/decisions/2026-12-16-grid-transform.md);
     which convention future placed things (tokens, rulers) use is left until
     tokens
-- [ ] **Many scenes in memory**
+- [x] **Many scenes in memory**
   - Outcome: the room holds several scenes in memory with one current, so a
     scene can exist without being shown; nothing visible changes yet
   - Work: scenes get their own ids, separate from their map's hash; the room
     keeps maps (with their transforms) and scenes apart, scenes referencing
     maps; `Snapshot` and the scene messages carry the current scene id
-  - Decisions: `Snapshot` sends only the current scene; re-dropping a map
-    that already has a scene reuses that scene
+  - Decisions: [Many scenes in memory](../docs/decisions/2026-12-16-many-scenes.md)
 - [ ] **Align a dropped map**
   - Outcome: dropping one or more new maps opens a modal alignment dialog
     with a preview of each image under a fixed-size grid (in screen pixels);

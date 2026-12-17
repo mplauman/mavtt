@@ -30,10 +30,11 @@ message Hello {
   uint32 protocol_version = 1;
 }
 
-// The whole room state. Sent after `Hello`, after the client's `Join`, and
+// The room state. Sent after `Hello`, after the client's `Join`, and
 // whenever the server can't guarantee the client has seen every change.
 message Snapshot {
-  // Absent until someone drops in a map.
+  // The current scene, absent until someone drops in a map. The room may hold
+  // other scenes; only the current one is sent.
   Scene scene = 1;
   // Everyone who has joined, in the order they joined.
   repeated Player players = 2;
@@ -56,16 +57,20 @@ message PlayerLeft {
   uint64 id = 1;
 }
 
-// The active scene was replaced, e.g. by dropping in a new map.
+// Another scene became current, e.g. by dropping in a map.
 message SceneChanged {
   Scene scene = 1;
 }
 
 // A map with everything placed on it.
 message Scene {
+  // Assigned by the server, unique within the room, never 0. Separate from
+  // the map's id: a scene refers to its map.
+  uint64 id = 3;
   MapRef map = 1;
-  // The map's grid. It belongs to the map rather than the scene, so dropping
-  // the current map again keeps it, and a new map starts at identity, hidden.
+  // The map's grid. It belongs to the map rather than the scene, so it stays
+  // with the map whichever scene shows it; a new map starts at identity,
+  // hidden.
   Grid grid = 2;
 }
 

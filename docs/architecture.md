@@ -8,8 +8,11 @@ this way, see [decisions](README.md#decisions).
 The [backend](../backend/src/lib.rs) serves the API and WebSocket under `/api`
 and the frontend's static files for every other path.
 
-The [room](../backend/src/room.rs) holds the current map image in memory,
-with its grid: a new upload replaces both, and they are lost on restart. Every change is broadcast
+The [room](../backend/src/room.rs) holds maps and scenes in memory, lost on
+restart ([decision](decisions/2026-12-16-many-scenes.md)). Each map keeps its
+grid; each scene has a server-assigned id and refers to a map. One scene is
+current: uploading a map makes its scene current, creating the map and scene
+if the room doesn't hold them yet. Every change is broadcast
 to the room's WebSocket connections. It also lists the players: connections
 that have joined with a name, told apart by a server-assigned id and matched
 across reconnects by a per-tab `session_id`
@@ -18,11 +21,12 @@ across reconnects by a per-tab `session_id`
 
 ### API
 
-- `PUT /api/map` - replace the map with the raw image in the body: PNG, JPEG
-  or WebP, at most 50 MiB ([decision](decisions/2026-12-12-map-upload-revised.md));
+- `PUT /api/map` - make the scene for the raw image in the body current:
+  PNG, JPEG or WebP, at most 50 MiB
+  ([decision](decisions/2026-12-12-map-upload-revised.md));
   `204` on success, `413` if too large, `415` if not a supported image
 - `GET /api/map/<id>` - the map whose SHA-256 is `<id>` (64 lowercase hex
-  digits), cacheable forever; `404` unless it is the current map
+  digits), cacheable forever; `404` unless the room holds it
 - `GET /api/ws` - the room [WebSocket](#real-time)
 
 ## Real time
@@ -32,10 +36,10 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 ([decision](decisions/2026-12-12-websocket-protocol.md)). The server sends:
 
 1. `Hello` with the protocol version
-2. `Snapshot` of the room: the active scene, if any, and the players
-3. `SceneChanged` whenever the active scene is replaced; for now, when
-   someone uploads a different map, which starts a new scene. Scenes carry
-   their map's grid
+2. `Snapshot` of the room: the current scene, if any, and the players
+3. `SceneChanged` whenever another scene becomes current; for now, when
+   someone uploads a map other than the current one. Scenes carry their id
+   and their map's grid
    ([decision](decisions/2026-12-16-grid-transform.md))
 4. `PlayerJoined` whenever someone joins or renames themselves (to every other
    connection)
