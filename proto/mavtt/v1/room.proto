@@ -4,10 +4,11 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 9;
+  PROTOCOL_VERSION_CURRENT = 10;
 }
 
 message ServerMessage {
+  reserved 11;
   oneof body {
     Hello hello = 1;
     Snapshot snapshot = 2;
@@ -19,8 +20,8 @@ message ServerMessage {
     SceneAdded scene_added = 8;
     TokenAdded token_added = 9;
     TokenPlaced token_placed = 10;
-    TokenMoved token_moved = 11;
     TokenRemoved token_removed = 12;
+    TokensMoved tokens_moved = 13;
   }
 }
 
@@ -84,11 +85,15 @@ message TokenRemoved {
   uint64 placed_id = 2;
 }
 
-message TokenMoved {
+message Move {
+  uint64 placed_id = 1;
+  double x = 2;
+  double y = 3;
+}
+
+message TokensMoved {
   uint64 scene_id = 1;
-  uint64 placed_id = 2;
-  double x = 3;
-  double y = 4;
+  repeated Move moves = 2;
 }
 
 message Grid {
@@ -121,6 +126,7 @@ message MapRef {
 }
 
 message ClientMessage {
+  reserved 8;
   oneof body {
     Join join = 1;
     Ripple ripple = 2;
@@ -129,8 +135,8 @@ message ClientMessage {
     SetCurrentScene set_current_scene = 5;
     CreateToken create_token = 6;
     PlaceToken place_token = 7;
-    MoveToken move_token = 8;
     RemoveToken remove_token = 9;
+    MoveTokens move_tokens = 10;
   }
 }
 
@@ -168,11 +174,9 @@ message PlaceToken {
   uint64 restore_id = 6;
 }
 
-message MoveToken {
+message MoveTokens {
   uint64 scene_id = 1;
-  uint64 placed_id = 2;
-  double x = 3;
-  double y = 4;
+  repeated Move moves = 2;
 }
 
 message RemoveToken {

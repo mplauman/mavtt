@@ -34,6 +34,8 @@ export type Placed = { id: string; tokenId: string; x: number; y: number };
 
 export type NewToken = { imageId: Uint8Array; name: string; width: number; height: number; transform: Matrix };
 
+export type TokenMove = { placedId: string; at: Point };
+
 export type RoomEvents = {
   onMap(id: string | null): void;
   onGrid(grid: Grid | null): void;
@@ -55,7 +57,7 @@ export type Room = {
   showScene(id: string): void;
   createToken(token: NewToken): void;
   placeToken(tokenId: string, at: Point): void;
-  moveToken(placedId: string, at: Point, done: boolean): void;
+  moveTokens(moves: TokenMove[], done: boolean): void;
   removeTokens(placedIds: string[]): void;
   undo(): void;
   redo(): void;
@@ -133,8 +135,7 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   let scenes: Scene[] = [];
   let currentScene = BigInt(0);
   let tokens: Token[] = [];
-  let held: bigint | null = null;
-  let dragStart: Point | null = null;
+  const held = new Map<bigint, Spot>();
   let history: History = EMPTY;
   const requests = new Set<bigint>();
   let currentMap: Uint8Array | null = null;
@@ -186,11 +187,26 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     currentScene = sceneId;
   };
 
-  const movePlaced = (sceneId: bigint, placedId: bigint, x: number, y: number) => {
+  const movePlaced = (sceneId: bigint, moves: { placedId: bigint; x: number; y: number }[]) => {
+    const to = new Map(moves.map((m) => [m.placedId, m]));
     scenes = scenes.map((s) =>
-      s.id === sceneId ? { ...s, placed: s.placed.map((p) => (p.id === placedId ? { ...p, x, y } : p)) } : s,
+      s.id === sceneId
+        ? {
+            ...s,
+            placed: s.placed.map((p) => {
+              const m = to.get(p.id);
+              return m ? { ...p, x: m.x, y: m.y } : p;
+            }),
+          }
+        : s,
     );
     if (sceneId === currentScene) reportPlaced();
+  };
+
+  const sendMoves = (moves: { placedId: bigint; x: number; y: number }[]) => {
+    if (!currentScene || moves.length === 0) return;
+    movePlaced(currentScene, moves);
+    send({ body: { case: "moveTokens", value: { sceneId: currentScene, moves } } });
   };
 
   const addPlaced = (sceneId: bigint, placed: PlacedToken) => {
@@ -280,9 +296,12 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           removePlaced(sceneId, placedId);
           break;
         }
-        case "tokenMoved": {
-          const { sceneId, placedId, x, y } = message.body.value;
-          if (placedId !== held) movePlaced(sceneId, placedId, x, y);
+        case "tokensMoved": {
+          const { sceneId, moves } = message.body.value;
+          movePlaced(
+            sceneId,
+            moves.filter((m) => !held.has(m.placedId)),
+          );
           break;
         }
         case "sceneChanged":
@@ -339,15 +358,16 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       const tokenId = BigInt(change.tokenId);
       addPlaced(sceneId, create(PlacedTokenSchema, { id: placedId, tokenId, x: to.x, y: to.y }));
       send({ body: { case: "placeToken", value: { sceneId, tokenId, x: to.x, y: to.y, restoreId: placedId } } });
-    } else {
-      movePlaced(sceneId, placedId, to.x, to.y);
-      send({ body: { case: "moveToken", value: { sceneId, placedId, x: to.x, y: to.y } } });
     }
   };
 
   const replay = ({ history: next, changes }: Outcome) => {
     setHistory(next);
-    changes.forEach(apply);
+    const moves = changes.flatMap(({ placedId, from, to }) =>
+      from && to ? [{ placedId: BigInt(placedId), x: to.x, y: to.y }] : [],
+    );
+    changes.filter(({ from, to }) => !(from && to)).forEach(apply);
+    sendMoves(moves);
   };
 
   const spotOf = (placedId: string) => spot(BigInt(placedId));
@@ -396,21 +416,25 @@ export function connectRoom(url: string, events: RoomEvents): Room {
         },
       });
     },
-    moveToken: (placedId, at, done) => {
+    moveTokens: (moves, done) => {
       if (!currentScene) return;
-      const id = BigInt(placedId);
-      if (held !== id) dragStart = spot(id);
-      held = done ? null : id;
-      const tokenId = placedOf(id)?.tokenId;
-      movePlaced(currentScene, id, at.x, at.y);
-      if (done && dragStart && tokenId !== undefined) {
-        setHistory(record(history, [{ placedId, tokenId: String(tokenId), before: dragStart, after: at }]));
+      for (const { placedId } of moves) {
+        const id = BigInt(placedId);
+        if (!held.has(id)) held.set(id, spot(id));
       }
-      if (done) dragStart = null;
-      send({ body: { case: "moveToken", value: { sceneId: currentScene, placedId: id, x: at.x, y: at.y } } });
+      sendMoves(moves.map(({ placedId, at }) => ({ placedId: BigInt(placedId), x: at.x, y: at.y })));
+      if (!done) return;
+      const edits = [...held].flatMap(([id, before]) => {
+        const placed = placedOf(id);
+        return placed && before
+          ? [{ placedId: String(id), tokenId: String(placed.tokenId), before, after: { x: placed.x, y: placed.y } }]
+          : [];
+      });
+      held.clear();
+      setHistory(record(history, edits));
     },
     removeTokens: (placedIds) => {
-      if (!currentScene || held !== null) return;
+      if (!currentScene || held.size > 0) return;
       const edits = placedIds.flatMap((placedId) => {
         const placed = placedOf(BigInt(placedId));
         return placed ? [{ placedId, tokenId: String(placed.tokenId), before: { x: placed.x, y: placed.y }, after: null }] : [];
@@ -419,10 +443,10 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       for (const { placedId, tokenId, before } of edits) apply({ placedId, tokenId, from: before, to: null });
     },
     undo: () => {
-      if (held === null) replay(undo(history, spotOf));
+      if (held.size === 0) replay(undo(history, spotOf));
     },
     redo: () => {
-      if (held === null) replay(redo(history, spotOf));
+      if (held.size === 0) replay(redo(history, spotOf));
     },
     showScene: (id) => send({ body: { case: "setCurrentScene", value: { sceneId: BigInt(id) } } }),
     stop,

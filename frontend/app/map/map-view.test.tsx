@@ -457,48 +457,48 @@ test("tokens can't be dropped before there is a map to place them on", () => {
   expect(onPlaceToken).not.toHaveBeenCalled();
 });
 
-async function goblinOnTheMap(onMoveToken = vi.fn()) {
+async function goblinOnTheMap(onMoveTokens = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   render(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveToken={onMoveToken} />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
   );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
-  return onMoveToken;
+  return onMoveTokens;
 }
 
 test("a placed token is dragged by its footprint, keeping its grip", async () => {
-  const onMoveToken = await goblinOnTheMap();
+  const onMoveTokens = await goblinOnTheMap();
 
   expect(grabs.onGrab!({ x: 150, y: 60 })).toBe(true);
   act(() => grabs.onGrabMove!({ x: 250, y: 160 }));
-  expect(onMoveToken).toHaveBeenLastCalledWith("7", { x: 244, y: 148 }, false);
+  expect(onMoveTokens).toHaveBeenLastCalledWith([{ placedId: "7", at: { x: 244, y: 148 } }], false);
   act(() => grabs.onGrabEnd!());
 
-  expect(onMoveToken).toHaveBeenLastCalledWith("7", { x: 244, y: 148 }, true);
+  expect(onMoveTokens).toHaveBeenLastCalledWith([{ placedId: "7", at: { x: 244, y: 148 } }], true);
 });
 
 test("pressing beside a token leaves it to pan, and pressing without moving sends nothing", async () => {
-  const onMoveToken = await goblinOnTheMap();
+  const onMoveTokens = await goblinOnTheMap();
 
   expect(grabs.onGrab!({ x: 90, y: 60 })).toBe(false);
   expect(grabs.onGrab!({ x: 150, y: 60 })).toBe(true);
   act(() => grabs.onGrabEnd!());
 
-  expect(onMoveToken).not.toHaveBeenCalled();
+  expect(onMoveTokens).not.toHaveBeenCalled();
 });
 
 const rulerOf = () => JSON.parse(screen.getByTestId("canvas").getAttribute("data-ruler")!);
 
 test("with the ruler, dragging measures in the grid's unit instead of moving tokens", async () => {
-  const onMoveToken = vi.fn();
+  const onMoveTokens = vi.fn();
   fetch.mockResolvedValue(new Response("12345"));
   const { rerender } = render(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveToken={onMoveToken} />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
   );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "false");
   rerender(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveToken={onMoveToken} tool="ruler" />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} tool="ruler" />,
   );
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "true");
 
@@ -514,7 +514,7 @@ test("with the ruler, dragging measures in the grid's unit instead of moving tok
 
   act(() => grabs.onGrabEnd!());
   expect(rulerOf()).toBeNull();
-  expect(onMoveToken).not.toHaveBeenCalled();
+  expect(onMoveTokens).not.toHaveBeenCalled();
 });
 
 test("the ruler needs a shown map to measure on", () => {
@@ -543,14 +543,14 @@ test("dragging a token measures how far it has moved, until it is dropped", asyn
 const SHIFT = { shift: true };
 
 /** The room's map with goblins placed as tokens 7 (on the square from (96, 0)) and 8 (on the square from (288, 0)). */
-async function goblinsOnTheMap(onRemoveTokens = vi.fn()) {
+async function goblinsOnTheMap(onRemoveTokens = vi.fn(), onMoveTokens = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   const placed = [
     { id: "7", tokenId: "1", x: 144, y: 48 },
     { id: "8", tokenId: "1", x: 336, y: 48 },
   ];
   render(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} onMoveToken={vi.fn()} onRemoveTokens={onRemoveTokens} />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} onMoveTokens={onMoveTokens} onRemoveTokens={onRemoveTokens} />,
   );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
 }
@@ -672,4 +672,55 @@ test("Delete or Backspace removes the selected tokens", async () => {
 
   fireEvent.keyDown(window, { key: "Delete", metaKey: true });
   expect(onRemoveTokens).toHaveBeenCalledTimes(2);
+});
+
+test("dragging a selected token moves the whole selection, measuring from the dragged token", async () => {
+  const onMoveTokens = vi.fn();
+  await goblinsOnTheMap(vi.fn(), onMoveTokens);
+  act(() => {
+    grabs.onGrab!({ x: 150, y: 60 });
+    grabs.onGrabEnd!();
+  });
+  act(() => {
+    grabs.onGrab!({ x: 340, y: 60 }, SHIFT);
+    grabs.onGrabEnd!();
+  });
+
+  act(() => {
+    grabs.onGrab!({ x: 340, y: 60 });
+  });
+  act(() => grabs.onGrabMove!({ x: 340, y: 156 }));
+  expect(onMoveTokens).toHaveBeenLastCalledWith(
+    [
+      { placedId: "7", at: { x: 144, y: 144 } },
+      { placedId: "8", at: { x: 336, y: 144 } },
+    ],
+    false,
+  );
+  expect(rulerOf()).toMatchObject({ from: { x: 336, y: 48 }, to: { x: 336, y: 144 } });
+
+  act(() => grabs.onGrabEnd!());
+  expect(onMoveTokens).toHaveBeenLastCalledWith(
+    [
+      { placedId: "7", at: { x: 144, y: 144 } },
+      { placedId: "8", at: { x: 336, y: 144 } },
+    ],
+    true,
+  );
+});
+
+test("dragging an unselected token moves it alone", async () => {
+  const onMoveTokens = vi.fn();
+  await goblinsOnTheMap(vi.fn(), onMoveTokens);
+  act(() => {
+    grabs.onGrab!({ x: 150, y: 60 });
+    grabs.onGrabEnd!();
+  });
+
+  act(() => {
+    grabs.onGrab!({ x: 340, y: 60 });
+  });
+  act(() => grabs.onGrabMove!({ x: 340, y: 156 }));
+  expect(onMoveTokens).toHaveBeenLastCalledWith([{ placedId: "8", at: { x: 336, y: 144 } }], false);
+  expect(outlinedLefts()).toEqual([288]);
 });

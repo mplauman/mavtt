@@ -9,14 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Measure token moves**
-  - Outcome: dragging a placed token always shows a ruler from where it
-    started to where it is, so you see how far it moved. No separate
-    measuring move mode; moves still don't snap, and the ruler is easy to
-    ignore. Only the mover sees it
-  - Work: the ruler drawn during token drags, from the token's starting spot,
-    reusing the ruler's measuring
-  - Decisions: none open
 - [x] **Select tokens**
   - Outcome: click a placed token to select it, and add or take away more to
     select several. The selection is yours alone, like the ruler, and isn't
@@ -32,7 +24,7 @@ decisions it needs before the work starts.
   - Work: undo steps covering several placements at once, on top of
     `RemoveToken` and restoring ids
   - Decisions: none open
-- [ ] **Move selected tokens**
+- [x] **Move selected tokens**
   - Outcome: dragging any selected token moves them all together, for
     everyone, as one undo step
   - Work: grouped moves and their undo

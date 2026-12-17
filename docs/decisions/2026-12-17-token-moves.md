@@ -1,7 +1,7 @@
 # Token moves
 
 Date: 2026-12-17
-Status: Accepted
+Status: Superseded by [Group moves](2026-12-17-group-moves.md)
 
 ## Context
 

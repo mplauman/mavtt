@@ -18,7 +18,7 @@ fits it, and refers to its image
 [size](decisions/2026-12-17-token-size.md)). Each scene holds the tokens
 placed on it, each with a server-assigned id, its token, and the middle of its
 footprint in map pixels ([placing](decisions/2026-12-17-placed-tokens.md),
-[moving](decisions/2026-12-17-token-moves.md)).
+[moving](decisions/2026-12-17-group-moves.md)).
 Uploading a map only stores it, reporting whether it has a scene; a
 client then makes (or reuses) a scene for it, optionally current
 ([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is
@@ -63,8 +63,8 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 6. `TokenPlaced` with the scene's id, the placement and the `PlaceToken`'s
    request id whenever someone places a token, with `PlaceToken`, to every
    connection including theirs
-7. `TokenMoved` with the scene's id, the placement's id and its new spot
-   whenever someone moves a placed token, with `MoveToken`, to every
+7. `TokensMoved` with the scene's id and each moved placement's id and new
+   spot whenever someone moves placed tokens, with `MoveTokens`, to every
    connection including theirs
 8. `TokenRemoved` with the scene's id and the placement's id whenever someone
    removes a placed token, with `RemoveToken`, to every connection including
@@ -120,11 +120,13 @@ a placement it sends `PlaceToken` with the removed placement's id to restore
 unless that scene is current, it holds the token, the coordinates are finite,
 and an id to restore was given out before and no scene uses it.
 
-The client sends `MoveToken` with the current scene's id, a placement's id and
-its new spot in map pixels on every pointer move while a placed token is
-dragged. The server ignores it unless that scene is current, it holds the
-placement, and the coordinates are finite. The dragging client moves the token
-at once and ignores `TokenMoved` for it until the drag ends.
+The client sends `MoveTokens` with the current scene's id and each dragged
+placement's id and new spot in map pixels on every pointer move while placed
+tokens are dragged ([decision](decisions/2026-12-17-group-moves.md)). The
+server ignores it unless that scene is current, and drops entries for
+placements it doesn't hold or with coordinates that aren't finite. The dragging
+client moves the tokens at once and ignores `TokensMoved` for them until the
+drag ends.
 
 The client sends `RemoveToken` with the current scene's id and a placement's
 id when someone deletes it, or undoes placing it. The
@@ -196,8 +198,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   switches to it; new ones open the alignment dialog, and become scenes on
   confirm. A scene dragged from the Asset Rail onto it becomes current; a
   token dragged onto a shown map is placed where it lands. Dragging a placed
-  token by its footprint moves it for everyone, showing only the mover a
-  ruler from where it started; dragging elsewhere pans. With
+  token by its footprint moves it for everyone, with the rest of the
+  selection if it's selected, showing only the mover a ruler from where it
+  started; dragging elsewhere pans. With
   the ruler, dragging measures instead, seen only on this page and gone on
   release. Clicking a token selects it alone, `Shift`+click adds or takes it
   away, `Shift`+dragging on empty map adds the tokens a rectangle touches,

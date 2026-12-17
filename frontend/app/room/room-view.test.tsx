@@ -5,7 +5,7 @@ import type { Point } from "../map/camera";
 import type { Grid } from "../map/grid";
 import type { NewScene } from "../map/map-view";
 import type { Ripple } from "../map/ripple";
-import type { NewToken, Placed, RoomEvents, TokenSummary } from "./room";
+import type { NewToken, Placed, RoomEvents, TokenMove, TokenSummary } from "./room";
 import { RoomView } from "./room-view";
 
 const TOKEN_SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
@@ -19,7 +19,7 @@ const map = vi.hoisted(() => ({
   tokens: [] as TokenSummary[],
   placed: [] as Placed[],
   onPlaceToken: null as ((tokenId: string, at: Point) => void) | null,
-  onMoveToken: null as ((placedId: string, at: Point, done: boolean) => void) | null,
+  onMoveTokens: null as ((moves: TokenMove[], done: boolean) => void) | null,
   onRemoveTokens: null as ((placedIds: string[]) => void) | null,
   tool: undefined as string | undefined,
 }));
@@ -34,7 +34,7 @@ vi.mock("../map/map-view", () => ({
     tokens = [],
     placed = [],
     onPlaceToken,
-    onMoveToken,
+    onMoveTokens,
     onRemoveTokens,
     tool,
   }: {
@@ -47,7 +47,7 @@ vi.mock("../map/map-view", () => ({
     tokens?: TokenSummary[];
     placed?: Placed[];
     onPlaceToken?: (tokenId: string, at: Point) => void;
-    onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
+    onMoveTokens?: (moves: TokenMove[], done: boolean) => void;
     onRemoveTokens?: (placedIds: string[]) => void;
     tool?: string;
   }) => {
@@ -61,7 +61,7 @@ vi.mock("../map/map-view", () => ({
     map.tokens = tokens;
     map.placed = placed;
     map.onPlaceToken = onPlaceToken ?? null;
-    map.onMoveToken = onMoveToken ?? null;
+    map.onMoveTokens = onMoveTokens ?? null;
     return <div data-testid="map" data-id={String(mapId)} data-ripples={ripples.length} />;
   },
 }));
@@ -77,7 +77,7 @@ const room = vi.hoisted(() => ({
   showScene: (() => {}) as (id: string) => void,
   createToken: (() => {}) as (token: NewToken) => void,
   placeToken: (() => {}) as (tokenId: string, at: Point) => void,
-  moveToken: (() => {}) as (placedId: string, at: Point, done: boolean) => void,
+  moveTokens: (() => {}) as (moves: TokenMove[], done: boolean) => void,
   removeTokens: (() => {}) as (placedIds: string[]) => void,
   undo: () => {},
   redo: () => {},
@@ -94,7 +94,7 @@ vi.mock("./room", async (importOriginal) => ({
     room.showScene = vi.fn();
     room.createToken = vi.fn();
     room.placeToken = vi.fn();
-    room.moveToken = vi.fn();
+    room.moveTokens = vi.fn();
     room.removeTokens = vi.fn();
     room.undo = vi.fn();
     room.redo = vi.fn();
@@ -107,7 +107,7 @@ vi.mock("./room", async (importOriginal) => ({
       showScene: room.showScene,
       createToken: room.createToken,
       placeToken: room.placeToken,
-      moveToken: room.moveToken,
+      moveTokens: room.moveTokens,
       removeTokens: room.removeTokens,
       undo: room.undo,
       redo: room.redo,
@@ -128,7 +128,7 @@ beforeEach(() => {
   map.tokens = [];
   map.placed = [];
   map.onPlaceToken = null;
-  map.onMoveToken = null;
+  map.onMoveTokens = null;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -297,8 +297,8 @@ test("the map draws the current scene's placed tokens, and places and moves them
   act(() => map.onPlaceToken?.("1", { x: 3, y: 4 }));
   expect(room.placeToken).toHaveBeenCalledWith("1", { x: 3, y: 4 });
 
-  act(() => map.onMoveToken?.("7", { x: 5, y: 6 }, true));
-  expect(room.moveToken).toHaveBeenCalledWith("7", { x: 5, y: 6 }, true);
+  act(() => map.onMoveTokens?.([{ placedId: "7", at: { x: 5, y: 6 } }], true));
+  expect(room.moveTokens).toHaveBeenCalledWith([{ placedId: "7", at: { x: 5, y: 6 } }], true);
 });
 
 test("the Tool Dock picks what dragging the map does, starting with moving", () => {

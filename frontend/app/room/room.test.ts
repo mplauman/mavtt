@@ -32,6 +32,7 @@ class FakeSocket {
   requests: bigint[] = [];
   removals: { sceneId: bigint; placedId: bigint }[] = [];
   moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
+  batches: number[] = [];
   tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[] }[] = [];
 
   constructor(readonly url: string) {
@@ -62,9 +63,10 @@ class FakeSocket {
     } else if (message.body.case === "removeToken") {
       const { sceneId, placedId } = message.body.value;
       this.removals.push({ sceneId, placedId });
-    } else if (message.body.case === "moveToken") {
-      const { sceneId, placedId, x, y } = message.body.value;
-      this.moves.push({ sceneId, placedId, x, y });
+    } else if (message.body.case === "moveTokens") {
+      const { sceneId, moves } = message.body.value;
+      this.batches.push(moves.length);
+      for (const { placedId, x, y } of moves) this.moves.push({ sceneId, placedId, x, y });
     } else if (message.body.case === "createToken") {
       const { imageId, name, width, height, transform } = message.body.value;
       this.tokens.push({ imageId, name, width, height, transform });
@@ -127,8 +129,8 @@ const tokenRemoved = (sceneId: bigint, placedId: bigint): ServerMessage["body"] 
   value: { $typeName: "mavtt.v1.TokenRemoved", sceneId, placedId },
 });
 const tokenMoved = (sceneId: bigint, placedId: bigint, x: number, y: number): ServerMessage["body"] => ({
-  case: "tokenMoved",
-  value: { $typeName: "mavtt.v1.TokenMoved", sceneId, placedId, x, y },
+  case: "tokensMoved",
+  value: { $typeName: "mavtt.v1.TokensMoved", sceneId, moves: [{ $typeName: "mavtt.v1.Move", placedId, x, y }] },
 });
 const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Player", id, name });
 const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"] =>
@@ -602,6 +604,9 @@ test("places tokens on the current scene once there is one", () => {
   expect(latest().requests[0]).not.toBe(BigInt(0));
 });
 
+const moveOne = (room: ReturnType<typeof connectRoom>, placedId: string, at: { x: number; y: number }, done: boolean) =>
+  room.moveTokens([{ placedId, at }], done);
+
 const placedSnapshot = () =>
   snapshotOf(
     [scene(ID, undefined, BigInt(1), "", [placedToken(BigInt(1), BigInt(7), 10, 20)]), scene(OTHER_ID, undefined, BigInt(2))],
@@ -626,12 +631,12 @@ test("moves a token here at once, holding it against other moves until it is dro
   latest().receive(hello());
   latest().receive(placedSnapshot());
 
-  room.moveToken("1", { x: 11, y: 21 }, false);
+  moveOne(room, "1", { x: 11, y: 21 }, false);
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 11, y: 21 }]);
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 50, 50));
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 11, y: 21 }]);
 
-  room.moveToken("1", { x: 12, y: 22 }, true);
+  moveOne(room, "1", { x: 12, y: 22 }, true);
   expect(latest().moves).toEqual([
     { sceneId: BigInt(1), placedId: BigInt(1), x: 11, y: 21 },
     { sceneId: BigInt(1), placedId: BigInt(1), x: 12, y: 22 },
@@ -645,14 +650,14 @@ test("moves nothing before there is a current scene", () => {
   const room = connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
   latest().receive(snapshot());
-  room.moveToken("1", { x: 1, y: 2 }, true);
+  moveOne(room, "1", { x: 1, y: 2 }, true);
   expect(latest().moves).toEqual([]);
 });
 
 const drag = (room: ReturnType<typeof connectRoom>, to: { x: number; y: number }) => {
-  room.moveToken("1", { x: to.x - 1, y: to.y - 1 }, false);
-  room.moveToken("1", to, false);
-  room.moveToken("1", to, true);
+  moveOne(room, "1", { x: to.x - 1, y: to.y - 1 }, false);
+  moveOne(room, "1", to, false);
+  moveOne(room, "1", to, true);
 };
 
 test("undoes and redoes whole drags, for everyone", () => {
@@ -712,7 +717,7 @@ test("nothing is undone while a token is held", () => {
   latest().receive(hello());
   latest().receive(placedSnapshot());
   drag(room, { x: 30, y: 40 });
-  room.moveToken("1", { x: 31, y: 41 }, false);
+  moveOne(room, "1", { x: 31, y: 41 }, false);
   latest().moves = [];
 
   room.undo();
@@ -808,8 +813,8 @@ test("moves of a placement still undo after it is put back", () => {
   latest().receive(hello());
   latest().receive(placedSnapshot());
   placeOwn(room, BigInt(2), { x: 30, y: 40 });
-  room.moveToken("2", { x: 50, y: 60 }, false);
-  room.moveToken("2", { x: 50, y: 60 }, true);
+  moveOne(room, "2", { x: 50, y: 60 }, false);
+  moveOne(room, "2", { x: 50, y: 60 }, true);
 
   room.undo();
   room.undo();
@@ -866,6 +871,46 @@ test("removes several tokens for everyone as one undo step", () => {
     { id: "2", tokenId: "7", x: 30, y: 40 },
   ]);
   expect(latest().placements.slice(-2).map((p) => p.restoreId)).toEqual([BigInt(1), BigInt(2)]);
+
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
+});
+
+test("moves several tokens in one message, and undoes them as one step", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  placeOwn(room, BigInt(2), { x: 30, y: 40 });
+
+  room.moveTokens(
+    [
+      { placedId: "1", at: { x: 15, y: 25 } },
+      { placedId: "2", at: { x: 35, y: 45 } },
+    ],
+    false,
+  );
+  latest().receive(tokenMoved(BigInt(1), BigInt(2), 0, 0));
+  room.moveTokens(
+    [
+      { placedId: "1", at: { x: 20, y: 30 } },
+      { placedId: "2", at: { x: 40, y: 50 } },
+    ],
+    true,
+  );
+  expect(latest().batches).toEqual([2, 2]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([
+    { id: "1", tokenId: "7", x: 20, y: 30 },
+    { id: "2", tokenId: "7", x: 40, y: 50 },
+  ]);
+  latest().moves = [];
+  latest().batches = [];
+
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([
+    { id: "1", tokenId: "7", x: 10, y: 20 },
+    { id: "2", tokenId: "7", x: 30, y: 40 },
+  ]);
+  expect(latest().batches).toEqual([2]);
 
   room.undo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);

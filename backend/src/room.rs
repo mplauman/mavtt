@@ -11,9 +11,9 @@ use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    self, GridChanged, MapRef, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, Ripple,
-    Scene, SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, TokenMoved,
-    TokenPlaced, TokenRemoved, server_message::Body,
+    self, GridChanged, MapRef, Move, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
+    Ripple, Scene, SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded,
+    TokenPlaced, TokenRemoved, TokensMoved, server_message::Body,
 };
 
 const CHANGE_BUFFER: usize = 64;
@@ -409,29 +409,32 @@ impl Room {
         }));
     }
 
-    pub fn move_token(&self, scene_id: u64, placed_id: u64, x: f64, y: f64) {
-        if !x.is_finite() || !y.is_finite() {
-            return;
-        }
+    pub fn move_tokens(&self, scene_id: u64, moves: &[Move]) {
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         if state.current != Some(scene_id) {
             return;
         }
-        let Some(placed) = state
-            .scenes
-            .iter_mut()
-            .find(|s| s.id == scene_id)
-            .and_then(|s| s.placed.iter_mut().find(|p| p.id == placed_id))
-        else {
+        let Some(scene) = state.scenes.iter_mut().find(|s| s.id == scene_id) else {
             return;
         };
-        placed.x = x;
-        placed.y = y;
-        self.broadcast(Body::TokenMoved(TokenMoved {
+        let mut moved = Vec::new();
+        for &mv in moves {
+            if !mv.x.is_finite() || !mv.y.is_finite() {
+                continue;
+            }
+            let Some(placed) = scene.placed.iter_mut().find(|p| p.id == mv.placed_id) else {
+                continue;
+            };
+            placed.x = mv.x;
+            placed.y = mv.y;
+            moved.push(mv);
+        }
+        if moved.is_empty() {
+            return;
+        }
+        self.broadcast(Body::TokensMoved(TokensMoved {
             scene_id,
-            placed_id,
-            x,
-            y,
+            moves: moved,
         }));
     }
 

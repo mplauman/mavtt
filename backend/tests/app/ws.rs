@@ -3,9 +3,9 @@ use std::{net::TcpStream, time::Duration};
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
     ClientMessage, CreateScene, CreateToken, Grid, GridChanged, Hello, Join, MapRef, MapUploaded,
-    MoveToken, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion,
+    Move, MoveTokens, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion,
     RemoveToken, Ripple, Scene, SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid,
-    Snapshot, Token, TokenAdded, TokenMoved, TokenPlaced, TokenRemoved, TokenUploaded,
+    Snapshot, Token, TokenAdded, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved,
     client_message, server_message::Body,
 };
 use prost::Message as _;
@@ -208,12 +208,14 @@ impl Client {
     }
 
     fn move_token(&mut self, scene_id: u64, placed_id: u64, x: f64, y: f64) {
+        self.move_tokens(scene_id, vec![Move { placed_id, x, y }]);
+    }
+
+    fn move_tokens(&mut self, scene_id: u64, moves: Vec<Move>) {
         let request = ClientMessage {
-            body: Some(client_message::Body::MoveToken(MoveToken {
+            body: Some(client_message::Body::MoveTokens(MoveTokens {
                 scene_id,
-                placed_id,
-                x,
-                y,
+                moves,
             })),
         };
         self.0
@@ -1195,12 +1197,11 @@ fn tokens_placed_on_another_scene_unknown_tokens_or_non_finite_spots_are_ignored
 }
 
 fn token_moved(scene_id: u64, placed_id: u64, x: f64, y: f64) -> ServerMessage {
-    body(Body::TokenMoved(TokenMoved {
-        scene_id,
-        placed_id,
-        x,
-        y,
-    }))
+    tokens_moved(scene_id, vec![Move { placed_id, x, y }])
+}
+
+fn tokens_moved(scene_id: u64, moves: Vec<Move>) -> ServerMessage {
+    body(Body::TokensMoved(TokensMoved { scene_id, moves }))
 }
 
 #[test]
@@ -1330,4 +1331,85 @@ fn placing_echoes_the_request_and_can_restore_a_removed_id() {
         }))
     );
     assert_eq!(client.next(), token_placed(2, placed(2, 1, 0.0, 0.0)));
+}
+
+#[test]
+fn moving_several_tokens_at_once_tells_everyone_in_one_message() {
+    let server = room_with_a_token();
+    let mut mover = server.connect();
+    let mut observer = server.connect();
+    mover.next();
+    observer.next();
+    mover.place_token(2, 1, 0.0, 0.0);
+    mover.place_token(2, 1, 5.0, 5.0);
+    for _ in 0..2 {
+        mover.next();
+        observer.next();
+    }
+
+    let moves = vec![
+        Move {
+            placed_id: 1,
+            x: 10.0,
+            y: 20.0,
+        },
+        Move {
+            placed_id: 2,
+            x: 15.0,
+            y: 25.0,
+        },
+    ];
+    mover.move_tokens(2, moves.clone());
+
+    assert_eq!(mover.next(), tokens_moved(2, moves.clone()));
+    assert_eq!(observer.next(), tokens_moved(2, moves));
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(
+        snapshot.scenes[1].placed,
+        [placed(1, 1, 10.0, 20.0), placed(2, 1, 15.0, 25.0)]
+    );
+}
+
+#[test]
+fn a_group_move_keeps_only_its_usable_moves() {
+    let server = room_with_a_token();
+    let mut client = server.connect();
+    client.next();
+    client.place_token(2, 1, 0.0, 0.0);
+    client.next();
+
+    client.move_tokens(
+        2,
+        vec![
+            Move {
+                placed_id: 9,
+                x: 1.0,
+                y: 1.0,
+            },
+            Move {
+                placed_id: 1,
+                x: f64::NAN,
+                y: 1.0,
+            },
+        ],
+    );
+    client.move_tokens(
+        2,
+        vec![
+            Move {
+                placed_id: 9,
+                x: 1.0,
+                y: 1.0,
+            },
+            Move {
+                placed_id: 1,
+                x: 3.0,
+                y: 4.0,
+            },
+        ],
+    );
+
+    assert_eq!(client.next(), token_moved(2, 1, 3.0, 4.0));
 }

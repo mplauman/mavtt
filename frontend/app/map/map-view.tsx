@@ -4,7 +4,7 @@ import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useR
 
 import { hasFiles, useFileDrag } from "../drop/file-drag";
 import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, isDrag } from "../rail/assets";
-import type { Placed, TokenSummary } from "../room/room";
+import type { Placed, TokenMove, TokenSummary } from "../room/room";
 import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
 import { type Camera, type Point, screenToMap } from "./camera";
@@ -42,7 +42,7 @@ type Props = {
   tokens?: TokenSummary[];
   placed?: Placed[];
   onPlaceToken?: (tokenId: string, at: Point) => void;
-  onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
+  onMoveTokens?: (moves: TokenMove[], done: boolean) => void;
   onRemoveTokens?: (placedIds: string[]) => void;
   tool?: Tool;
 };
@@ -58,7 +58,7 @@ export function MapView({
   tokens = [],
   placed = [],
   onPlaceToken,
-  onMoveToken,
+  onMoveTokens,
   onRemoveTokens,
   tool = DEFAULT_TOOL,
 }: Props) {
@@ -76,7 +76,14 @@ export function MapView({
   }, []);
   const shown = !!mapId && image?.id === mapId;
 
-  const held = useRef<{ id: string; start: Point; offset: Point; last: Point | null; shift: boolean } | null>(null);
+  const held = useRef<{
+    id: string;
+    start: Point;
+    grip: Point;
+    shift: boolean;
+    group: { id: string; from: Point }[];
+    moves: TokenMove[] | null;
+  } | null>(null);
 
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [marquee, setMarquee] = useState<Ruler | null>(null);
@@ -107,13 +114,7 @@ export function MapView({
       return token && onFootprint(grid.transform, token, p, at);
     });
     if (hit) {
-      held.current = {
-        id: hit.id,
-        start: { x: hit.x, y: hit.y },
-        offset: { x: hit.x - at.x, y: hit.y - at.y },
-        last: null,
-        shift: keys.shift,
-      };
+      held.current = { id: hit.id, start: { x: hit.x, y: hit.y }, grip: at, shift: keys.shift, group: [], moves: null };
       return true;
     }
     if (keys.shift) {
@@ -126,10 +127,16 @@ export function MapView({
   const drag = (at: Point) => {
     const token = held.current;
     if (token) {
-      if (!token.last && !selected.includes(token.id)) select(token.shift ? [...selected, token.id] : [token.id]);
-      token.last = { x: at.x + token.offset.x, y: at.y + token.offset.y };
-      setRuler({ from: token.start, to: token.last });
-      onMoveToken?.(token.id, token.last, false);
+      if (!token.moves) {
+        const ids = selected.includes(token.id) ? selected : token.shift ? [...selected, token.id] : [token.id];
+        if (ids !== selected) select(ids);
+        token.group = placed.filter((p) => ids.includes(p.id)).map((p) => ({ id: p.id, from: { x: p.x, y: p.y } }));
+      }
+      const dx = at.x - token.grip.x;
+      const dy = at.y - token.grip.y;
+      token.moves = token.group.map((g) => ({ placedId: g.id, at: { x: g.from.x + dx, y: g.from.y + dy } }));
+      setRuler({ from: token.start, to: { x: token.start.x + dx, y: token.start.y + dy } });
+      onMoveTokens?.(token.moves, false);
       return;
     }
     setMarquee((m) => m && { from: m.from, to: at });
@@ -139,7 +146,7 @@ export function MapView({
   const release = () => {
     const token = held.current;
     held.current = null;
-    if (token?.last) onMoveToken?.(token.id, token.last, true);
+    if (token?.moves) onMoveTokens?.(token.moves, true);
     else if (token && token.shift) {
       select(selected.includes(token.id) ? selected.filter((id) => id !== token.id) : [...selected, token.id]);
     } else if (token) select([token.id]);

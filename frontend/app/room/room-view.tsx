@@ -16,6 +16,7 @@ import {
   type Player,
   type NewToken,
   type Placed,
+  type TokenMove,
   type Room,
   type RoomStatus,
   type SceneSummary,
@@ -150,8 +151,8 @@ export function RoomView({ reload = reloadPage }: Props) {
 
   const placeToken = useCallback((tokenId: string, at: Point) => room.current?.placeToken(tokenId, at), []);
 
-  const moveToken = useCallback(
-    (placedId: string, at: Point, done: boolean) => room.current?.moveToken(placedId, at, done),
+  const moveTokens = useCallback(
+    (moves: TokenMove[], done: boolean) => room.current?.moveTokens(moves, done),
     [],
   );
 
@@ -175,7 +176,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         tokens={tokens}
         placed={placed}
         onPlaceToken={placeToken}
-        onMoveToken={moveToken}
+        onMoveTokens={moveTokens}
         onRemoveTokens={removeTokens}
         tool={tool.active}
       />
