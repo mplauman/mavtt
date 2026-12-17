@@ -18,10 +18,67 @@ import {
   wheelFactor,
   zoomAt,
 } from "./camera";
-import { type Grid, gridLines } from "./grid";
+import { type Grid, type Matrix, gridLines } from "./grid";
+import { affineParts } from "./placed";
 import { RIPPLE_DURATION_MS, type Ripple, rippleRings } from "./ripple";
 
 extend({ Container, Graphics, Sprite });
+
+/** A token to draw: its image's URL, and the matrix from its image pixels to map pixels. */
+export type DrawnToken = { id: string; src: string; matrix: Matrix };
+
+/** Bitmaps as PixiJS textures, ready for a sprite. */
+const toTexture = (bitmap: ImageBitmap) =>
+  new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
+
+/**
+ * Textures for the images at `srcs`, loaded once each and kept until
+ * unmounted. Images still loading, or that failed, are missing.
+ */
+function useTextures(srcs: string[]): Map<string, Texture> {
+  const [textures, setTextures] = useState(() => new Map<string, Texture>());
+  const started = useRef(new Set<string>());
+  const loaded = useRef(textures);
+  const key = [...new Set(srcs)].sort().join("\n");
+
+  useEffect(() => {
+    let mounted = true;
+    for (const src of key.split("\n").filter(Boolean)) {
+      if (started.current.has(src)) continue;
+      started.current.add(src);
+      fetch(src)
+        .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(`HTTP ${response.status}`))))
+        .then((blob) => createImageBitmap(blob))
+        .then((bitmap) => {
+          if (!mounted) {
+            bitmap.close();
+            return;
+          }
+          setTextures((prev) => {
+            const next = new Map(prev).set(src, toTexture(bitmap));
+            loaded.current = next;
+            return next;
+          });
+        })
+        // Try again the next time it is asked for.
+        .catch(() => started.current.delete(src));
+    }
+    return () => {
+      mounted = false;
+      // Loads still under way are started again if the component stays.
+      started.current = new Set(loaded.current.keys());
+    };
+  }, [key]);
+
+  useEffect(
+    () => () => {
+      for (const texture of loaded.current.values()) texture.destroy(true);
+    },
+    [],
+  );
+
+  return textures;
+}
 
 /** Key that resets the view to show the whole map. */
 export const RESET_VIEW_KEY = "0";
@@ -42,6 +99,8 @@ type Props = {
    * canvas if unset.
    */
   fitInside?: Point & Size;
+  /** Tokens placed on the map, drawn above the grid in the order given. */
+  tokens?: DrawnToken[];
 };
 
 /**
@@ -58,6 +117,7 @@ export function MapCanvas({
   onExpireRipples,
   onCameraChange,
   fitInside,
+  tokens = [],
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
@@ -115,9 +175,7 @@ export function MapCanvas({
         bitmap.close();
         return;
       }
-      const next = new Texture({
-        source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }),
-      });
+      const next = toTexture(bitmap);
       setLoaded({ image, texture: next });
       resetView(next);
     });
@@ -134,6 +192,18 @@ export function MapCanvas({
   // Destroy a texture only once the sprite has moved on to the next one (or
   // the canvas is gone), so it is never drawn after being destroyed.
   useEffect(() => () => loaded?.texture.destroy(true), [loaded]);
+
+  // After the ticker is stopped above, so token textures are destroyed after it too.
+  const tokenTextures = useTextures(tokens.map((t) => t.src));
+  const sprites = useMemo(
+    () =>
+      tokens.flatMap((token) => {
+        const tokenTexture = tokenTextures.get(token.src);
+        const parts = affineParts(token.matrix);
+        return tokenTexture && parts ? [{ id: token.id, texture: tokenTexture, ...parts }] : [];
+      }),
+    [tokens, tokenTextures],
+  );
 
   useEffect(() => {
     const el = containerRef.current;
@@ -295,6 +365,22 @@ export function MapCanvas({
           </pixiContainer>
         )}
         {ready && lines && lines.segments.length > 0 && <pixiGraphics draw={drawGrid} />}
+        {/* Tokens sit on the map with it, above the grid. */}
+        {ready && texture && sprites.length > 0 && (
+          <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
+            {sprites.map(({ id, texture: tokenTexture, x, y, scale, rotation, skew }) => (
+              <pixiSprite
+                key={id}
+                texture={tokenTexture}
+                x={x}
+                y={y}
+                scale={scale}
+                rotation={rotation}
+                skew={skew}
+              />
+            ))}
+          </pixiContainer>
+        )}
         {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
       </Application>
     </div>

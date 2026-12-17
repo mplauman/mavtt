@@ -13,6 +13,7 @@ import { AssetRail } from "../rail/asset-rail";
 import {
   type Player,
   type NewToken,
+  type Placed,
   type Room,
   type RoomStatus,
   type SceneSummary,
@@ -64,6 +65,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [grid, setGrid] = useState<Grid | null>(null);
   const [scenes, setScenes] = useState<{ all: SceneSummary[]; current: string | null }>({ all: [], current: null });
   const [tokens, setTokens] = useState<TokenSummary[]>([]);
+  const [placed, setPlaced] = useState<Placed[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [status, setStatus] = useState<RoomStatus>("connecting");
@@ -89,6 +91,7 @@ export function RoomView({ reload = reloadPage }: Props) {
       onGrid: setGrid,
       onScenes: (all, current) => setScenes({ all, current }),
       onTokens: setTokens,
+      onPlaced: setPlaced,
       onPlayers: setPlayers,
       onRipple: addRipple,
       onStatus: setStatus,
@@ -137,6 +140,8 @@ export function RoomView({ reload = reloadPage }: Props) {
 
   const createToken = useCallback((token: NewToken) => room.current?.createToken(token), []);
 
+  const placeToken = useCallback((tokenId: string, at: Point) => room.current?.placeToken(tokenId, at), []);
+
   const pruneRipples = useCallback((now: number) => {
     setRipples((prev) => {
       const next = activeRipples(prev, now);
@@ -154,6 +159,9 @@ export function RoomView({ reload = reloadPage }: Props) {
         onExpireRipples={pruneRipples}
         onCreateScenes={createScenes}
         onShowScene={showScene}
+        tokens={tokens}
+        placed={placed}
+        onPlaceToken={placeToken}
       />
       {/* Clicks fall through to the map except on the surfaces themselves. */}
       <div className="pointer-events-none fixed inset-0">

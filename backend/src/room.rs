@@ -13,8 +13,9 @@ use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    self, GridChanged, MapRef, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneAdded,
-    SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, server_message::Body,
+    self, GridChanged, MapRef, PlacedToken, Player, PlayerJoined, PlayerLeft, Ripple, Scene,
+    SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, TokenPlaced,
+    server_message::Body,
 };
 
 /// How many changes a slow client may fall behind before it is sent a fresh
@@ -119,6 +120,8 @@ struct SceneEntry {
     id: u64,
     map_id: [u8; 32],
     name: String,
+    /// Tokens placed on it, in the order they were placed.
+    placed: Vec<PlacedToken>,
 }
 
 /// An image to place on scenes, covering `width` × `height` squares.
@@ -177,6 +180,8 @@ struct State {
     tokens: Vec<TokenEntry>,
     /// The id the next new token gets.
     next_token: u64,
+    /// The id the next placed token gets.
+    next_placed: u64,
     /// Connections that have joined, in the order they joined.
     players: Vec<PlayerEntry>,
 }
@@ -205,6 +210,7 @@ impl Default for State {
             token_images: HashMap::new(),
             tokens: Vec::new(),
             next_token: 1,
+            next_placed: 1,
             players: Vec::new(),
         }
     }
@@ -227,6 +233,7 @@ impl State {
             }),
             grid: Some(stored.grid.to_proto()),
             name: entry.name.clone(),
+            placed: entry.placed.clone(),
         })
     }
 
@@ -242,6 +249,7 @@ impl State {
             id: scene,
             map_id: id,
             name,
+            placed: Vec::new(),
         });
         (scene, true)
     }
@@ -384,6 +392,35 @@ impl Room {
         let added = token.to_proto();
         state.tokens.push(token);
         self.broadcast(Body::TokenAdded(TokenAdded { token: Some(added) }));
+    }
+
+    /// Places token `token_id` on scene `scene_id` with the middle of its
+    /// footprint at (`x`, `y`) in map pixels, and tells every subscriber.
+    /// Ignored unless that is the current scene, the room holds the token, and
+    /// the coordinates are finite.
+    pub fn place_token(&self, scene_id: u64, token_id: u64, x: f64, y: f64) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        if state.current != Some(scene_id) || !state.tokens.iter().any(|t| t.id == token_id) {
+            return;
+        }
+        let placed = PlacedToken {
+            id: state.next_placed,
+            token_id,
+            x,
+            y,
+        };
+        let Some(scene) = state.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return;
+        };
+        scene.placed.push(placed);
+        state.next_placed += 1;
+        self.broadcast(Body::TokenPlaced(TokenPlaced {
+            scene_id,
+            placed: Some(placed),
+        }));
     }
 
     /// Makes scene `scene_id` current and tells every subscriber. Ignored

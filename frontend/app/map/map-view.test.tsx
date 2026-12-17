@@ -1,40 +1,50 @@
 import { create, toBinary } from "@bufbuild/protobuf";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { type Camera } from "./camera";
 import { type Grid } from "./grid";
-import { SCENE_DRAG_TYPE } from "../rail/scenes";
+import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "../rail/assets";
+import { type DrawnToken } from "./map-canvas";
 import { MapView } from "./map-view";
 
 // The camera the alignment preview reports: map squares of 96 px line up
 // with the dialog's 48 px squares at half zoom.
 const PREVIEW_CAMERA: Camera = { x: 0.5, y: 0.5, scale: 0.5 };
+// The room's map, shown at half size from (100, 50) on screen.
+const MAP_CAMERA: Camera = { x: 100, y: 50, scale: 0.5 };
 
 // Whether the mocked preview loads its image, and so reports a camera.
 const preview = vi.hoisted(() => ({ loads: true }));
 
-// PixiJS needs WebGL, which jsdom lacks; show which image would be drawn.
+// PixiJS needs WebGL, which jsdom lacks; show which image and tokens would be drawn.
 vi.mock("./map-canvas", () => ({
   MapCanvas: ({
     image,
     grid,
+    tokens,
     onCameraChange,
   }: {
     image: Blob | null;
     grid?: Grid | null;
+    tokens?: DrawnToken[];
     onCameraChange?: (camera: Camera) => void;
   }) => {
+    // Only the room's map draws tokens; the dialogs' previews don't.
+    const main = tokens !== undefined;
     useEffect(() => {
-      if (preview.loads) onCameraChange?.(PREVIEW_CAMERA);
-    }, [onCameraChange]);
+      // Like the real canvas, a camera is reported once there is an image to view.
+      if (main && image) onCameraChange?.(MAP_CAMERA);
+      if (!main && preview.loads) onCameraChange?.(PREVIEW_CAMERA);
+    }, [main, image, onCameraChange]);
     return (
       <div
-        data-testid={onCameraChange ? "preview" : "canvas"}
+        data-testid={main ? "canvas" : "preview"}
         data-size={image ? String(image.size) : "none"}
         data-grid={grid ? String(grid.transform[0]) : "none"}
+        data-tokens={JSON.stringify(tokens ?? [])}
       />
     );
   },
@@ -358,4 +368,71 @@ test("a map can't be confirmed until its preview has loaded", async () => {
 
   expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
   expect(onCreateScenes).not.toHaveBeenCalled();
+});
+
+const GOBLIN = { id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1, transform: [100, 0, 0, 0, 100, 0, 0, 0, 1] as const };
+
+const tokenDrag = (id: string) => ({
+  types: [TOKEN_DRAG_TYPE],
+  getData: (type: string) => (type === TOKEN_DRAG_TYPE ? id : ""),
+  dropEffect: "none",
+});
+
+test("draws placed tokens to the map's grid, once its image is up", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} />);
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+
+  // A 100px token image on a 96px grid, its square centred on (144, 48).
+  expect(JSON.parse(canvas.getAttribute("data-tokens")!)).toEqual([
+    { id: "7", src: "/api/token/aa", matrix: [0.96, 0, 96, 0, 0.96, 0, 0, 0, 1] },
+  ]);
+});
+
+test("tokens aren't drawn without a grid, or when their token is unknown", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const placed = [{ id: "7", tokenId: "1", x: 0, y: 0 }];
+  const { rerender } = render(<MapView mapId="ab12" grid={null} tokens={[GOBLIN]} placed={placed} />);
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+  expect(canvas).toHaveAttribute("data-tokens", "[]");
+
+  rerender(<MapView mapId="ab12" grid={ALIGNED} tokens={[]} placed={placed} />);
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-tokens", "[]");
+});
+
+// jsdom has no DragEvent, so the drop's pointer position is set by hand.
+function dropAt(target: HTMLElement, dataTransfer: object, clientX: number, clientY: number) {
+  const event = createEvent.drop(target, { dataTransfer });
+  Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: clientY } });
+  return event;
+}
+
+test("a token dragged onto the map is placed where it lands, in map pixels", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const onPlaceToken = vi.fn();
+  render(<MapView mapId="ab12" grid={ALIGNED} onPlaceToken={onPlaceToken} />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+  const view = screen.getByTestId("map-view");
+  const dataTransfer = tokenDrag("1");
+
+  expect(fireEvent.dragOver(view, { dataTransfer })).toBe(false);
+  expect(dataTransfer.dropEffect).toBe("copy");
+  fireEvent(view, dropAt(view, dataTransfer, 300, 150));
+
+  expect(onPlaceToken).toHaveBeenCalledWith("1", { x: 400, y: 200 });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test("tokens can't be dropped before there is a map to place them on", () => {
+  const onPlaceToken = vi.fn();
+  render(<MapView mapId={null} onPlaceToken={onPlaceToken} />);
+  const view = screen.getByTestId("map-view");
+  const dataTransfer = tokenDrag("1");
+
+  expect(fireEvent.dragOver(view, { dataTransfer })).toBe(true);
+  fireEvent.drop(view, { dataTransfer, clientX: 300, clientY: 150 });
+
+  expect(onPlaceToken).not.toHaveBeenCalled();
 });

@@ -4,16 +4,18 @@
  */
 export const SCENE_DRAG_TYPE = "application/x-mavtt-scene";
 
+/** Drag data type of a token dragged from the Asset Rail; the data is the token's id. */
+export const TOKEN_DRAG_TYPE = "application/x-mavtt-token";
+
 /** Longest scene or token name, in characters; matches the backend. */
 export const MAX_ASSET_NAME_CHARS = 64;
 
-/** Whether a drag carries a scene from the Asset Rail. */
-export const isSceneDrag = (data: DataTransfer | null | undefined) =>
-  data?.types.includes(SCENE_DRAG_TYPE) ?? false;
+/** Whether a drag carries data of `type`, e.g. a scene from the Asset Rail. */
+export const isDrag = (data: DataTransfer | null | undefined, type: string) => data?.types.includes(type) ?? false;
 
-/** The id of the scene a drop carries, or `null` if it carries none. */
-export function droppedScene(data: DataTransfer | null | undefined): string | null {
-  const id = data?.getData(SCENE_DRAG_TYPE) ?? "";
+/** The id of the asset of `type` a drop carries, or `null` if it carries none. */
+export function droppedId(data: DataTransfer | null | undefined, type: string): string | null {
+  const id = data?.getData(type) ?? "";
   return /^[1-9][0-9]*$/.test(id) ? id : null;
 }
 

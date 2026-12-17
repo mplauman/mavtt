@@ -12,7 +12,7 @@ import { useFileDrag } from "../drop/file-drag";
 import { Notice } from "../map/notice";
 import type { UploadError } from "../map/upload";
 import type { NewToken, SceneSummary, TokenSummary } from "../room/room";
-import { SCENE_DRAG_TYPE, assetName } from "./scenes";
+import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName } from "./assets";
 import { TokenDialog } from "./token-dialog";
 import { type Sizing, sizeLabel } from "./token-size";
 import { type FreshImage, uploadTokens } from "./tokens";
@@ -71,8 +71,9 @@ function Asset({
 /**
  * The asset library along the right edge, over the map: the room's scenes,
  * each shown by its map, and its tokens. Drag a scene onto the canvas to make
- * it current for everyone; drop images from the desktop on the rail to add
- * them as tokens, sized in the token dialog first. Rests collapsed as a strip of thumbnails; expanding it shows
+ * it current for everyone, or a token onto it to place it there; drop images
+ * from the desktop on the rail to add them as tokens, sized in the token
+ * dialog first. Rests collapsed as a strip of thumbnails; expanding it shows
  * their names without moving them or the map, and it expands by itself while
  * files are dragged in. See docs/decisions/2026-12-13-asset-library.md.
  */
@@ -206,6 +207,14 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
                 name={token.name || "Untitled token"}
                 detail={sizeLabel(token.width, token.height)}
                 expanded={open}
+                draggable
+                className="cursor-grab active:cursor-grabbing"
+                onDragStart={(event) => {
+                  event.dataTransfer.setData(TOKEN_DRAG_TYPE, token.id);
+                  // The token stays in the rail; a copy lands on the map.
+                  event.dataTransfer.effectAllowed = "copy";
+                }}
+                onDragEnd={() => setExpanded(false)}
               >
                 <Image
                   src={`/api/token/${token.imageId}`}

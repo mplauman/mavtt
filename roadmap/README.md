@@ -9,17 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Scenes in the Asset Rail**
-  - Outcome: a rail on the right edge, over the map, lists the room's scenes
-    with their maps as thumbnails, showing the scene's name on hover; dragging
-    one onto the canvas makes it current for everyone. Dragging the previous
-    scene back is the undo
-  - Work: the rail (collapsed and expanded, expanding never moves the map);
-    scenes get a name (e.g. from the dropped file's name); `Snapshot` lists
-    every scene and new scenes are broadcast; a message to make an existing
-    scene current; internal drags kept apart from desktop file drops
-  - Decisions: [Many scenes in memory (revised)](../docs/decisions/2026-12-17-many-scenes-revised.md)
-    (`Snapshot` lists every scene)
 - [x] **Tokens in the Asset Rail**
   - Outcome: dropping one or more images on the rail adds them as tokens that
     everyone sees in their rail
@@ -35,13 +24,12 @@ decisions it needs before the work starts.
     setting the footprint in squares (e.g. 2×2 for large creatures); size
     synced with the token
   - Decisions: [Token size](../docs/decisions/2026-12-17-token-size.md)
-- [ ] **Place tokens**
+- [x] **Place tokens**
   - Outcome: dragging a token from the rail onto the canvas places it on the
     current scene where it's dropped, for everyone
   - Work: placed tokens held by their scene and included when it's sent;
     drawn through the map's grid transform
-  - Decisions: which space placed tokens use (left open by
-    [grid transform](../docs/decisions/2026-12-16-grid-transform.md))
+  - Decisions: [Placed tokens](../docs/decisions/2026-12-17-placed-tokens.md)
 - [ ] **Move tokens**
   - Outcome: dragging a placed token moves it, and everyone sees it move
   - Work: telling token drags from panning; syncing moves

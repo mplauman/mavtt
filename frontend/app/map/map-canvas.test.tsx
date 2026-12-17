@@ -165,3 +165,35 @@ test("stops drawing before destroying the texture when unmounted", async () => {
 
   expect(order).toEqual(["stop", "destroy"]);
 });
+
+test("draws placed tokens on the map, above the grid", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("png")));
+  const { container, rerender } = await act(async () => render(<MapCanvas image={null} />));
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  await act(async () => latest().onInit?.());
+
+  await act(async () =>
+    rerender(
+      <MapCanvas
+        image={new Blob(["a"])}
+        grid={{ transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: true, distance: 5, unit: "ft" }}
+        tokens={[
+          { id: "1", src: "/api/token/aa", matrix: [2, 0, 5, 0, 3, 7, 0, 0, 1] },
+          // Perspective can't be drawn on a sprite.
+          { id: "2", src: "/api/token/aa", matrix: [1, 0, 0, 0, 1, 0, 0.01, 0, 1] },
+        ]}
+      />,
+    ),
+  );
+
+  const layers = elements(latest().children);
+  expect(layers.map((el) => el.type)).toEqual(["pixiContainer", "pixiGraphics", "pixiContainer"]);
+  const sprites = elements(layers[2].props.children) as ReactElement<Record<string, unknown>>[];
+  expect(sprites).toHaveLength(1);
+  expect(sprites[0].props).toMatchObject({ x: 5, y: 7, scale: { x: 2, y: 3 }, rotation: 0 });
+  // Each image is fetched once, however many tokens use it.
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith("/api/token/aa");
+});

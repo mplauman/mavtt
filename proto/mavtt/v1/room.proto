@@ -9,7 +9,7 @@ package mavtt.v1;
 // different number in `Hello` reload the page to pick up the new frontend.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 6;
+  PROTOCOL_VERSION_CURRENT = 7;
 }
 
 // Everything the server sends.
@@ -24,6 +24,7 @@ message ServerMessage {
     GridChanged grid_changed = 7;
     SceneAdded scene_added = 8;
     TokenAdded token_added = 9;
+    TokenPlaced token_placed = 10;
   }
 }
 
@@ -87,6 +88,27 @@ message Scene {
   Grid grid = 2;
   // Shown in the Asset Rail, e.g. the dropped file's name. May be empty.
   string name = 4;
+  // The tokens placed on the scene, in the order they were placed.
+  repeated PlacedToken placed = 5;
+}
+
+// A token placed on a scene. Its size comes from the map's grid when it is
+// drawn, so it follows the squares if the grid is realigned.
+message PlacedToken {
+  // Assigned by the server, unique within the room, never 0.
+  uint64 id = 1;
+  // The token placed (see `Token.id`).
+  uint64 token_id = 2;
+  // Where the middle of its footprint is, in map pixels.
+  double x = 3;
+  double y = 4;
+}
+
+// Someone placed a token on scene `scene_id`. Sent to every connection,
+// including the one that placed it.
+message TokenPlaced {
+  uint64 scene_id = 1;
+  PlacedToken placed = 2;
 }
 
 // How a map's grid lies over its image. Grid space has one unit per square,
@@ -154,6 +176,7 @@ message ClientMessage {
     CreateScene create_scene = 4;
     SetCurrentScene set_current_scene = 5;
     CreateToken create_token = 6;
+    PlaceToken place_token = 7;
   }
 }
 
@@ -197,6 +220,17 @@ message CreateToken {
   double width = 3;
   double height = 4;
   repeated double transform = 5;
+}
+
+// Places token `token_id` with the middle of its footprint at (`x`, `y`) in
+// map pixels. Ignored unless `scene_id` is the current scene, so a drop aimed
+// at a scene that was just replaced can't land on the new one, the room holds
+// the token, and the coordinates are finite.
+message PlaceToken {
+  uint64 scene_id = 1;
+  uint64 token_id = 2;
+  double x = 3;
+  double y = 4;
 }
 
 // Switches everyone to scene `scene_id`. Ignored unless the room holds it.

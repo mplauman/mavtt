@@ -5,8 +5,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { type Camera } from "../map/camera";
 import { AssetRail } from "./asset-rail";
-import { SCENE_DRAG_TYPE } from "./scenes";
+import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
 import { fittedTransform, footprintRect } from "./token-size";
+
+const SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
 
 // The camera the sizing preview reports.
 const PREVIEW_CAMERA: Camera = { x: 100, y: 120, scale: 0.25 };
@@ -81,12 +83,27 @@ test("dragging a scene carries its id, and collapses the rail once it ends", () 
 });
 
 test("lists the tokens with their images", () => {
-  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", imageId: "cc", width: 2, height: 2 }]} />);
+  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", imageId: "cc", width: 2, height: 2, transform: SQUARES }]} />);
   const token = within(screen.getByRole("list", { name: "Tokens" })).getByRole("listitem");
   expect(token).toHaveAccessibleName("Untitled token");
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
   expect(within(token).getByText("2×2")).toBeInTheDocument();
   expect(token.querySelector("img")).toHaveAttribute("src", "/api/token/cc");
+});
+
+test("dragging a token carries its id as a copy, and collapses the rail once it ends", () => {
+  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "4", name: "Goblin", imageId: "cc", width: 1, height: 1, transform: SQUARES }]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" };
+  const goblin = screen.getByRole("listitem", { name: "Goblin" });
+
+  fireEvent.dragStart(goblin, { dataTransfer });
+  expect(data.get(TOKEN_DRAG_TYPE)).toBe("4");
+  expect(dataTransfer.effectAllowed).toBe("copy");
+
+  fireEvent.dragEnd(goblin, { dataTransfer });
+  expect(screen.getByRole("button", { name: "Expand Asset Rail" })).toBeInTheDocument();
 });
 
 const files = (list: File[]) => ({ types: ["Files"], files: list, dropEffect: "none" });

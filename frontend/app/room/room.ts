@@ -3,6 +3,7 @@ import { type MessageInitShape, create, fromBinary, toBinary } from "@bufbuild/p
 import {
   ClientMessageSchema,
   type Grid as ProtoGrid,
+  type PlacedToken,
   type Player as ProtoPlayer,
   ProtocolVersion,
   type Scene,
@@ -22,10 +23,21 @@ export type Player = { id: string; name: string };
 export type SceneSummary = { id: string; name: string; mapId: string };
 
 /**
- * A token in the asset library, as the Asset Rail lists it: `imageId` is
- * lowercase hex, and its footprint is `width` × `height` squares.
+ * A token in the asset library: `imageId` is lowercase hex, its footprint is
+ * `width` × `height` squares, and `transform` takes footprint points to image
+ * pixels.
  */
-export type TokenSummary = { id: string; name: string; imageId: string; width: number; height: number };
+export type TokenSummary = {
+  id: string;
+  name: string;
+  imageId: string;
+  width: number;
+  height: number;
+  transform: Matrix;
+};
+
+/** A token placed on the current scene, the middle of its footprint at (`x`, `y`) in map pixels. */
+export type Placed = { id: string; tokenId: string; x: number; y: number };
 
 /**
  * A token to make for an uploaded image: its footprint in squares, and how the
@@ -45,6 +57,8 @@ export type RoomEvents = {
   onScenes(scenes: SceneSummary[], current: string | null): void;
   /** Every token, in the order they were made. */
   onTokens(tokens: TokenSummary[]): void;
+  /** The tokens placed on the current scene, in the order they were placed. */
+  onPlaced(placed: Placed[]): void;
   /** Everyone who has joined, in the order they joined. */
   onPlayers(players: Player[]): void;
   /** Another player triggered a "look here" ripple at `point`. */
@@ -71,6 +85,8 @@ export type Room = {
   showScene(id: string): void;
   /** Makes `token`, unless its image has a token already. */
   createToken(token: NewToken): void;
+  /** Places token `tokenId` on the current scene, the middle of its footprint at `at` in map pixels. */
+  placeToken(tokenId: string, at: Point): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -120,6 +136,14 @@ const toTokenSummary = (token: Token): TokenSummary => ({
   imageId: toHex(token.imageId),
   width: token.width,
   height: token.height,
+  transform: toMatrix(token.transform),
+});
+
+const toPlaced = (placed: PlacedToken): Placed => ({
+  id: String(placed.id),
+  tokenId: String(placed.tokenId),
+  x: placed.x,
+  y: placed.y,
 });
 
 const toSummary = (scene: Scene): SceneSummary => ({
@@ -176,11 +200,16 @@ export function connectRoom(url: string, events: RoomEvents): Room {
 
   const reportTokens = () => events.onTokens(tokens.map(toTokenSummary));
 
+  const current = () => scenes.find((s) => s.id === currentScene && s.map);
+
+  const reportPlaced = () => events.onPlaced(current()?.placed.map(toPlaced) ?? []);
+
   const showCurrent = () => {
-    const scene = scenes.find((s) => s.id === currentScene && s.map);
+    const scene = current();
     currentMap = scene?.map?.id ?? null;
     events.onMap(currentMap ? toHex(currentMap) : null);
     events.onGrid(scene ? toGrid(scene.grid) : null);
+    reportPlaced();
   };
 
   const open = () => {
@@ -225,6 +254,15 @@ export function connectRoom(url: string, events: RoomEvents): Room {
             tokens = [...tokens, added];
             reportTokens();
           }
+          break;
+        }
+        case "tokenPlaced": {
+          const { sceneId, placed } = message.body.value;
+          if (!placed) break;
+          scenes = scenes.map((s) =>
+            s.id === sceneId && !s.placed.some((p) => p.id === placed.id) ? { ...s, placed: [...s.placed, placed] } : s,
+          );
+          if (sceneId === currentScene) reportPlaced();
           break;
         }
         case "sceneChanged":
@@ -300,6 +338,15 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       }),
     createToken: (token) =>
       send({ body: { case: "createToken", value: { ...token, transform: [...token.transform] } } }),
+    placeToken: (tokenId, at) => {
+      if (!currentScene) return;
+      send({
+        body: {
+          case: "placeToken",
+          value: { sceneId: currentScene, tokenId: BigInt(tokenId), x: at.x, y: at.y },
+        },
+      });
+    },
     showScene: (id) => send({ body: { case: "setCurrentScene", value: { sceneId: BigInt(id) } } }),
     stop,
   };

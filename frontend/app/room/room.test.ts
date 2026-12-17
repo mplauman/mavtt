@@ -4,6 +4,7 @@ import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   ClientMessageSchema,
   type Grid as ProtoGrid,
+  type PlacedToken,
   type Player,
   type Scene,
   type ServerMessage,
@@ -32,6 +33,8 @@ class FakeSocket {
   scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean; name: string }[] = [];
   /** Scene ids sent in `SetCurrentScene` messages, in order. */
   shown: bigint[] = [];
+  /** `PlaceToken` messages, in order. */
+  placements: { sceneId: bigint; tokenId: bigint; x: number; y: number }[] = [];
   /** `CreateToken` messages, in order. */
   tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[] }[] = [];
 
@@ -56,6 +59,9 @@ class FakeSocket {
     } else if (message.body.case === "createScene") {
       const { mapId, grid, current, name } = message.body.value;
       this.scenes.push({ mapId, grid, current, name });
+    } else if (message.body.case === "placeToken") {
+      const { sceneId, tokenId, x, y } = message.body.value;
+      this.placements.push({ sceneId, tokenId, x, y });
     } else if (message.body.case === "createToken") {
       const { imageId, name, width, height, transform } = message.body.value;
       this.tokens.push({ imageId, name, width, height, transform });
@@ -93,12 +99,24 @@ const protoGrid = (transform: readonly number[], show: boolean): ProtoGrid => ({
   distance: 5,
   unit: "ft",
 });
-const scene = (mapId: Uint8Array, grid?: ProtoGrid, id = BigInt(1), name = ""): Scene => ({
+const scene = (mapId: Uint8Array, grid?: ProtoGrid, id = BigInt(1), name = "", placed: PlacedToken[] = []): Scene => ({
   $typeName: "mavtt.v1.Scene",
   id,
   map: { $typeName: "mavtt.v1.MapRef", id: mapId },
   grid,
   name,
+  placed,
+});
+const placedToken = (id: bigint, tokenId: bigint, x: number, y: number): PlacedToken => ({
+  $typeName: "mavtt.v1.PlacedToken",
+  id,
+  tokenId,
+  x,
+  y,
+});
+const tokenPlaced = (sceneId: bigint, placed: PlacedToken): ServerMessage["body"] => ({
+  case: "tokenPlaced",
+  value: { $typeName: "mavtt.v1.TokenPlaced", sceneId, placed },
 });
 const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Player", id, name });
 /** A snapshot whose only scene, if any, is on map `id` and current. */
@@ -169,6 +187,7 @@ beforeEach(() => {
     onGrid: vi.fn<RoomEvents["onGrid"]>(),
     onScenes: vi.fn<RoomEvents["onScenes"]>(),
     onTokens: vi.fn<RoomEvents["onTokens"]>(),
+    onPlaced: vi.fn<RoomEvents["onPlaced"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onRipple: vi.fn<RoomEvents["onRipple"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
@@ -518,7 +537,7 @@ test("reports the snapshot's tokens, and adds new ones", () => {
   connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
   latest().receive(snapshotOf([], BigInt(0), [], [token(BigInt(1), ID, "Goblin")]));
-  expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", imageId: HEX, width: 1, height: 1 }]);
+  expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", imageId: HEX, width: 1, height: 1, transform: SQUARES }]);
 
   latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear", 2)));
   // A token already listed isn't listed twice.
@@ -526,8 +545,8 @@ test("reports the snapshot's tokens, and adds new ones", () => {
 
   expect(events.onTokens).toHaveBeenCalledTimes(2);
   expect(events.onTokens).toHaveBeenLastCalledWith([
-    { id: "1", name: "Goblin", imageId: HEX, width: 1, height: 1 },
-    { id: "2", name: "Owlbear", imageId: "cd".repeat(32), width: 2, height: 2 },
+    { id: "1", name: "Goblin", imageId: HEX, width: 1, height: 1, transform: SQUARES },
+    { id: "2", name: "Owlbear", imageId: "cd".repeat(32), width: 2, height: 2, transform: SQUARES },
   ]);
 });
 
@@ -539,4 +558,42 @@ test("creates tokens once greeted", () => {
   room.createToken({ imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: SQUARES });
 
   expect(latest().tokens).toEqual([{ imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: [...SQUARES] }]);
+});
+
+test("reports the current scene's placed tokens, following placements and scene changes", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(
+    snapshotOf(
+      [scene(ID, undefined, BigInt(1), "", [placedToken(BigInt(1), BigInt(7), 10, 20)]), scene(OTHER_ID, undefined, BigInt(2))],
+      BigInt(1),
+    ),
+  );
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
+
+  latest().receive(tokenPlaced(BigInt(1), placedToken(BigInt(2), BigInt(7), 30, 40)));
+  expect(events.onPlaced).toHaveBeenLastCalledWith([
+    { id: "1", tokenId: "7", x: 10, y: 20 },
+    { id: "2", tokenId: "7", x: 30, y: 40 },
+  ]);
+
+  // A placement on another scene is kept for when it is shown.
+  events.onPlaced.mockClear();
+  latest().receive(tokenPlaced(BigInt(2), placedToken(BigInt(3), BigInt(7), 5, 6)));
+  expect(events.onPlaced).not.toHaveBeenCalled();
+  latest().receive(sceneChanged(BigInt(2)));
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "3", tokenId: "7", x: 5, y: 6 }]);
+});
+
+test("places tokens on the current scene once there is one", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot());
+  room.placeToken("7", { x: 1, y: 2 });
+  expect(latest().placements).toEqual([]);
+
+  latest().receive(snapshot(ID));
+  room.placeToken("7", { x: 12.5, y: -3 });
+
+  expect(latest().placements).toEqual([{ sceneId: BigInt(1), tokenId: BigInt(7), x: 12.5, y: -3 }]);
 });

@@ -5,9 +5,9 @@ use std::{net::TcpStream, time::Duration};
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
     ClientMessage, CreateScene, CreateToken, Grid, GridChanged, Hello, Join, MapRef, MapUploaded,
-    Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene, SceneAdded, SceneChanged,
-    ServerMessage, SetCurrentScene, SetGrid, Snapshot, Token, TokenAdded, TokenUploaded,
-    client_message, server_message::Body,
+    PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene,
+    SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid, Snapshot, Token, TokenAdded,
+    TokenPlaced, TokenUploaded, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -186,6 +186,20 @@ impl Client {
             .unwrap();
     }
 
+    fn place_token(&mut self, scene_id: u64, token_id: u64, x: f64, y: f64) {
+        let place = ClientMessage {
+            body: Some(client_message::Body::PlaceToken(PlaceToken {
+                scene_id,
+                token_id,
+                x,
+                y,
+            })),
+        };
+        self.0
+            .send(Message::Binary(place.encode_to_vec().into()))
+            .unwrap();
+    }
+
     fn set_current_scene(&mut self, scene_id: u64) {
         let set = ClientMessage {
             body: Some(client_message::Body::SetCurrentScene(SetCurrentScene {
@@ -272,6 +286,7 @@ fn scene_with(id: u64, map: &[u8], grid: Grid) -> Scene {
         map: Some(MapRef { id: map_id(map) }),
         grid: Some(grid),
         name: String::new(),
+        placed: Vec::new(),
     }
 }
 
@@ -1118,4 +1133,67 @@ fn tokens_with_unusable_sizes_or_fits_are_ignored() {
             ..token(1, PNG, "")
         })
     );
+}
+
+fn placed(id: u64, token_id: u64, x: f64, y: f64) -> PlacedToken {
+    PlacedToken { id, token_id, x, y }
+}
+
+fn token_placed(scene_id: u64, placed: PlacedToken) -> ServerMessage {
+    body(Body::TokenPlaced(TokenPlaced {
+        scene_id,
+        placed: Some(placed),
+    }))
+}
+
+/// A room with JPEG's scene (1), PNG's scene (2) showing, and a token (1).
+fn room_with_a_token() -> Server {
+    let server = Server::start();
+    server.show(JPEG);
+    server.show(PNG);
+    server.upload_token(PNG);
+    let mut client = server.connect();
+    client.next();
+    client.create_token(PNG, "Goblin");
+    client.leave();
+    server
+}
+
+#[test]
+fn placing_a_token_tells_everyone_and_stays_with_its_scene() {
+    let server = room_with_a_token();
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.place_token(2, 1, 120.5, -8.0);
+    sender.place_token(2, 1, 0.0, 0.0);
+
+    let first = placed(1, 1, 120.5, -8.0);
+    let second = placed(2, 1, 0.0, 0.0);
+    assert_eq!(sender.next(), token_placed(2, first));
+    assert_eq!(observer.next(), token_placed(2, first));
+    assert_eq!(observer.next(), token_placed(2, second));
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.scenes[0].placed, []);
+    assert_eq!(snapshot.scenes[1].placed, [first, second]);
+}
+
+#[test]
+fn tokens_placed_on_another_scene_unknown_tokens_or_non_finite_spots_are_ignored() {
+    let server = room_with_a_token();
+    let mut client = server.connect();
+    client.next();
+
+    // Scene 1 isn't current: a drop aimed at a replaced scene.
+    client.place_token(1, 1, 0.0, 0.0);
+    client.place_token(2, 9, 0.0, 0.0);
+    client.place_token(2, 1, f64::NAN, 0.0);
+    client.place_token(2, 1, 0.0, f64::INFINITY);
+    client.place_token(2, 1, 5.0, 6.0);
+
+    assert_eq!(client.next(), token_placed(2, placed(1, 1, 5.0, 6.0)));
 }
