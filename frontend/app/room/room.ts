@@ -62,6 +62,8 @@ export type RoomEvents = {
   onPlaced(placed: Placed[]): void;
   /** Everyone who has joined, in the order they joined. */
   onPlayers(players: Player[]): void;
+  /** Whether this page has a token move to undo, and one to redo. Starts with neither. */
+  onHistory(canUndo: boolean, canRedo: boolean): void;
   /** Another player triggered a "look here" ripple at `point`. */
   onRipple(point: Point): void;
   onStatus(status: RoomStatus): void;
@@ -233,7 +235,10 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   };
 
   const setHistory = (next: History) => {
+    const before = [history.undo.length > 0, history.redo.length > 0];
     history = next;
+    const after = [history.undo.length > 0, history.redo.length > 0];
+    if (before[0] !== after[0] || before[1] !== after[1]) events.onHistory(after[0], after[1]);
   };
 
   // Undo and redo are for the scene they were made on.

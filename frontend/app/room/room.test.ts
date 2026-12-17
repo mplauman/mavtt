@@ -198,6 +198,7 @@ beforeEach(() => {
     onTokens: vi.fn<RoomEvents["onTokens"]>(),
     onPlaced: vi.fn<RoomEvents["onPlaced"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
+    onHistory: vi.fn<RoomEvents["onHistory"]>(),
     onRipple: vi.fn<RoomEvents["onRipple"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
     onIncompatible: vi.fn<RoomEvents["onIncompatible"]>(),
@@ -758,3 +759,21 @@ test("a fresh snapshot of the same scene keeps what can be undone", () => {
   expect(latest().moves).toEqual([{ sceneId: BigInt(1), placedId: BigInt(1), x: 10, y: 20 }]);
 });
 
+test("reports whether there is anything to undo or redo", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  expect(events.onHistory).not.toHaveBeenCalled();
+
+  drag(room, { x: 30, y: 40 });
+  expect(events.onHistory).toHaveBeenLastCalledWith(true, false);
+  drag(room, { x: 50, y: 60 });
+  room.undo();
+  expect(events.onHistory).toHaveBeenLastCalledWith(true, true);
+  room.undo();
+  expect(events.onHistory).toHaveBeenLastCalledWith(false, true);
+
+  latest().receive(sceneChanged(BigInt(2)));
+  expect(events.onHistory).toHaveBeenLastCalledWith(false, false);
+  expect(events.onHistory).toHaveBeenCalledTimes(4);
+});

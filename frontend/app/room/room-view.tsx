@@ -70,6 +70,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [outdated, setOutdated] = useState(false);
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const tool = useTool();
 
   const addRipple = useCallback((point: Point) => {
@@ -94,6 +95,7 @@ export function RoomView({ reload = reloadPage }: Props) {
       onTokens: setTokens,
       onPlaced: setPlaced,
       onPlayers: setPlayers,
+      onHistory: (canUndo, canRedo) => setHistory({ canUndo, canRedo }),
       onRipple: addRipple,
       onStatus: setStatus,
       onIncompatible: (serverVersion) => {
@@ -131,6 +133,9 @@ export function RoomView({ reload = reloadPage }: Props) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  const undo = useCallback(() => room.current?.undo(), []);
+  const redo = useCallback(() => room.current?.redo(), []);
 
   const join = useCallback((name: string) => room.current?.join(name), []);
 
@@ -187,7 +192,14 @@ export function RoomView({ reload = reloadPage }: Props) {
       <div className="pointer-events-none fixed inset-0">
         <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
           <PartyPill players={players} />
-          <ToolDock active={tool.active} onChoose={tool.choose} />
+          <ToolDock
+            active={tool.active}
+            onChoose={tool.choose}
+            canUndo={history.canUndo}
+            canRedo={history.canRedo}
+            onUndo={undo}
+            onRedo={redo}
+          />
         </div>
         <AssetRail scenes={scenes.all} current={scenes.current} tokens={tokens} onCreateToken={createToken} />
         {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}

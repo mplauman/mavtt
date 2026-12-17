@@ -356,3 +356,12 @@ test("Ctrl or Cmd+Z undoes, and with Shift redoes", () => {
   expect(room.redo).toHaveBeenCalledTimes(1);
 });
 
+test("the Tool Dock's undo follows what the room says can be undone", () => {
+  render(<RoomView />);
+  const undo = screen.getByRole("button", { name: "Undo", hidden: true });
+  expect(undo).toHaveAttribute("aria-disabled", "true");
+
+  roomSays((r) => r.onHistory(true, false));
+  fireEvent.click(undo);
+  expect(room.undo).toHaveBeenCalledTimes(1);
+});
