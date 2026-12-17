@@ -9,7 +9,7 @@ package mavtt.v1;
 // different number in `Hello` reload the page to pick up the new frontend.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 8;
+  PROTOCOL_VERSION_CURRENT = 9;
 }
 
 // Everything the server sends.
@@ -26,6 +26,7 @@ message ServerMessage {
     TokenAdded token_added = 9;
     TokenPlaced token_placed = 10;
     TokenMoved token_moved = 11;
+    TokenRemoved token_removed = 12;
   }
 }
 
@@ -110,6 +111,16 @@ message PlacedToken {
 message TokenPlaced {
   uint64 scene_id = 1;
   PlacedToken placed = 2;
+  // The `PlaceToken`'s `request_id`, so the client that placed it can tell
+  // its own placement apart.
+  uint64 request_id = 3;
+}
+
+// Placed token `placed_id` was taken off scene `scene_id`. Sent to every
+// connection, including the one that removed it.
+message TokenRemoved {
+  uint64 scene_id = 1;
+  uint64 placed_id = 2;
 }
 
 // A placed token on scene `scene_id` moved, with the middle of its footprint
@@ -189,6 +200,7 @@ message ClientMessage {
     CreateToken create_token = 6;
     PlaceToken place_token = 7;
     MoveToken move_token = 8;
+    RemoveToken remove_token = 9;
   }
 }
 
@@ -237,12 +249,19 @@ message CreateToken {
 // Places token `token_id` with the middle of its footprint at (`x`, `y`) in
 // map pixels. Ignored unless `scene_id` is the current scene, so a drop aimed
 // at a scene that was just replaced can't land on the new one, the room holds
-// the token, and the coordinates are finite.
+// the token, the coordinates are finite, and `restore_id`, if set, can be
+// reused.
 message PlaceToken {
   uint64 scene_id = 1;
   uint64 token_id = 2;
   double x = 3;
   double y = 4;
+  // Chosen by the client, at random, and echoed in `TokenPlaced`.
+  uint64 request_id = 5;
+  // The id of a removed placed token to put back with the same id, such as
+  // when redoing; 0 for a new id. Only ids the room has given out before and
+  // that no scene uses can be reused.
+  uint64 restore_id = 6;
 }
 
 // Moves placed token `placed_id` so the middle of its footprint is at
@@ -254,6 +273,14 @@ message MoveToken {
   uint64 placed_id = 2;
   double x = 3;
   double y = 4;
+}
+
+// Takes placed token `placed_id` off scene `scene_id`; the token stays in the
+// library. Ignored unless `scene_id` is the current scene and it holds that
+// placed token.
+message RemoveToken {
+  uint64 scene_id = 1;
+  uint64 placed_id = 2;
 }
 
 // Switches everyone to scene `scene_id`. Ignored unless the room holds it.

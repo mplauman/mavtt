@@ -4,6 +4,7 @@ import {
   ClientMessageSchema,
   type Grid as ProtoGrid,
   type PlacedToken,
+  PlacedTokenSchema,
   type Player as ProtoPlayer,
   ProtocolVersion,
   type Scene,
@@ -12,7 +13,7 @@ import {
 } from "../../gen/mavtt/v1/room_pb";
 import type { Point } from "../map/camera";
 import { DEFAULT_GRID, type Grid, type Matrix, toMatrix } from "../map/grid";
-import { EMPTY, type History, type Outcome, record, redo, undo } from "./undo";
+import { EMPTY, type History, type Outcome, type Spot, record, redo, undo } from "./undo";
 
 /** See docs/decisions/2026-12-12-websocket-protocol.md. */
 export type RoomStatus = "connecting" | "connected" | "reconnecting";
@@ -62,7 +63,7 @@ export type RoomEvents = {
   onPlaced(placed: Placed[]): void;
   /** Everyone who has joined, in the order they joined. */
   onPlayers(players: Player[]): void;
-  /** Whether this page has a token move to undo, and one to redo. Starts with neither. */
+  /** Whether this page has a change to undo, and one to redo. Starts with neither. */
   onHistory(canUndo: boolean, canRedo: boolean): void;
   /** Another player triggered a "look here" ripple at `point`. */
   onRipple(point: Point): void;
@@ -98,12 +99,12 @@ export type Room = {
    */
   moveToken(placedId: string, at: Point, done: boolean): void;
   /**
-   * Takes back this page's latest token move, for everyone, unless someone
-   * else has moved that token since; then this page's older moves can't be
-   * undone either. Changing scenes forgets every move.
+   * Takes back this page's latest token placement or move, for everyone,
+   * unless someone else has moved that token since; then this page's older
+   * changes can't be undone either. Changing scenes forgets every change.
    */
   undo(): void;
-  /** Puts back the latest move undone, like `undo`. A new move forgets what could be redone. */
+  /** Puts back the latest change undone, like `undo`. A new change forgets what could be redone. */
   redo(): void;
   /** Disconnects for good. */
   stop(): void;
@@ -195,8 +196,10 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   let held: bigint | null = null;
   // Where the held token was when its drag began.
   let dragStart: Point | null = null;
-  // This page's own moves on the current scene, to undo and redo.
+  // This page's own changes to the current scene, to undo and redo.
   let history: History = EMPTY;
+  // The `request_id`s of this page's placements the server hasn't announced yet.
+  const requests = new Set<bigint>();
   // The active scene's map id, as the server sent it.
   let currentMap: Uint8Array | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -228,10 +231,12 @@ export function connectRoom(url: string, events: RoomEvents): Room {
 
   const reportPlaced = () => events.onPlaced(current()?.placed.map(toPlaced) ?? []);
 
-  // Where placed token `placedId` is on the current scene, if it is there.
-  const spot = (placedId: bigint): Point | undefined => {
-    const placed = current()?.placed.find((p) => p.id === placedId);
-    return placed && { x: placed.x, y: placed.y };
+  const placedOf = (placedId: bigint) => current()?.placed.find((p) => p.id === placedId);
+
+  // Where placed token `placedId` is on the current scene, or `null` if it isn't there.
+  const spot = (placedId: bigint): Spot => {
+    const placed = placedOf(placedId);
+    return placed ? { x: placed.x, y: placed.y } : null;
   };
 
   const setHistory = (next: History) => {
@@ -252,6 +257,20 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     scenes = scenes.map((s) =>
       s.id === sceneId ? { ...s, placed: s.placed.map((p) => (p.id === placedId ? { ...p, x, y } : p)) } : s,
     );
+    if (sceneId === currentScene) reportPlaced();
+  };
+
+  // Adds `placed` to scene `sceneId` unless it is there already, reporting it if that scene is current.
+  const addPlaced = (sceneId: bigint, placed: PlacedToken) => {
+    scenes = scenes.map((s) =>
+      s.id === sceneId && !s.placed.some((p) => p.id === placed.id) ? { ...s, placed: [...s.placed, placed] } : s,
+    );
+    if (sceneId === currentScene) reportPlaced();
+  };
+
+  // Takes placed token `placedId` off scene `sceneId`, reporting it if that scene is current.
+  const removePlaced = (sceneId: bigint, placedId: bigint) => {
+    scenes = scenes.map((s) => (s.id === sceneId ? { ...s, placed: s.placed.filter((p) => p.id !== placedId) } : s));
     if (sceneId === currentScene) reportPlaced();
   };
 
@@ -308,12 +327,25 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           break;
         }
         case "tokenPlaced": {
-          const { sceneId, placed } = message.body.value;
+          const { sceneId, placed, requestId } = message.body.value;
           if (!placed) break;
-          scenes = scenes.map((s) =>
-            s.id === sceneId && !s.placed.some((p) => p.id === placed.id) ? { ...s, placed: [...s.placed, placed] } : s,
-          );
-          if (sceneId === currentScene) reportPlaced();
+          addPlaced(sceneId, placed);
+          // This page's own placement, now that it has an id to undo it by.
+          if (requests.delete(requestId) && sceneId === currentScene) {
+            setHistory(
+              record(history, {
+                placedId: String(placed.id),
+                tokenId: String(placed.tokenId),
+                before: null,
+                after: { x: placed.x, y: placed.y },
+              }),
+            );
+          }
+          break;
+        }
+        case "tokenRemoved": {
+          const { sceneId, placedId } = message.body.value;
+          removePlaced(sceneId, placedId);
           break;
         }
         case "tokenMoved": {
@@ -365,16 +397,31 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     };
   };
 
-  // Sends a move from undo or redo, here at once and for everyone.
-  const replay = ({ history: next, move }: Outcome) => {
+  // Makes a change from undo or redo, here at once and for everyone.
+  const replay = ({ history: next, change }: Outcome) => {
     setHistory(next);
-    if (!move || !currentScene) return;
-    const id = BigInt(move.placedId);
-    movePlaced(currentScene, id, move.to.x, move.to.y);
-    send({ body: { case: "moveToken", value: { sceneId: currentScene, placedId: id, x: move.to.x, y: move.to.y } } });
+    if (!change || !currentScene) return;
+    const sceneId = currentScene;
+    const placedId = BigInt(change.placedId);
+    const { from, to } = change;
+    if (!to) {
+      removePlaced(sceneId, placedId);
+      send({ body: { case: "removeToken", value: { sceneId, placedId } } });
+    } else if (!from) {
+      // Back with the id it had, so older steps naming it still work.
+      const tokenId = BigInt(change.tokenId);
+      addPlaced(sceneId, create(PlacedTokenSchema, { id: placedId, tokenId, x: to.x, y: to.y }));
+      send({ body: { case: "placeToken", value: { sceneId, tokenId, x: to.x, y: to.y, restoreId: placedId } } });
+    } else {
+      movePlaced(sceneId, placedId, to.x, to.y);
+      send({ body: { case: "moveToken", value: { sceneId, placedId, x: to.x, y: to.y } } });
+    }
   };
 
   const spotOf = (placedId: string) => spot(BigInt(placedId));
+
+  // A random, non-zero id for a placement request, unlikely to match another page's.
+  const requestId = (): bigint => crypto.getRandomValues(new BigUint64Array(1))[0] || BigInt(1);
 
   events.onStatus("connecting");
   open();
@@ -409,23 +456,26 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       send({ body: { case: "createToken", value: { ...token, transform: [...token.transform] } } }),
     placeToken: (tokenId, at) => {
       if (!currentScene) return;
+      const request = requestId();
+      requests.add(request);
       send({
         body: {
           case: "placeToken",
-          value: { sceneId: currentScene, tokenId: BigInt(tokenId), x: at.x, y: at.y },
+          value: { sceneId: currentScene, tokenId: BigInt(tokenId), x: at.x, y: at.y, requestId: request },
         },
       });
     },
     moveToken: (placedId, at, done) => {
       if (!currentScene) return;
       const id = BigInt(placedId);
-      if (held !== id) dragStart = spot(id) ?? null;
+      if (held !== id) dragStart = spot(id);
       held = done ? null : id;
+      const tokenId = placedOf(id)?.tokenId;
       movePlaced(currentScene, id, at.x, at.y);
-      if (done && dragStart) {
-        setHistory(record(history, { placedId, before: dragStart, after: at }));
-        dragStart = null;
+      if (done && dragStart && tokenId !== undefined) {
+        setHistory(record(history, { placedId, tokenId: String(tokenId), before: dragStart, after: at }));
       }
+      if (done) dragStart = null;
       send({ body: { case: "moveToken", value: { sceneId: currentScene, placedId: id, x: at.x, y: at.y } } });
     },
     // Not while a token is held: its drag isn't a step yet.

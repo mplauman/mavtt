@@ -60,16 +60,20 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
    with `CreateScene` or `SetCurrentScene`; always after that scene's
    `SceneAdded`
 5. `TokenAdded` whenever someone makes a new token, with `CreateToken`
-6. `TokenPlaced` with the scene's id and the placement whenever someone
-   places a token, with `PlaceToken`, to every connection including theirs
+6. `TokenPlaced` with the scene's id, the placement and the `PlaceToken`'s
+   request id whenever someone places a token, with `PlaceToken`, to every
+   connection including theirs
 7. `TokenMoved` with the scene's id, the placement's id and its new spot
    whenever someone moves a placed token, with `MoveToken`, to every
    connection including theirs
-8. `PlayerJoined` whenever someone joins or renames themselves (to every other
+8. `TokenRemoved` with the scene's id and the placement's id whenever someone
+   removes a placed token, with `RemoveToken`, to every connection including
+   theirs
+9. `PlayerJoined` whenever someone joins or renames themselves (to every other
    connection)
-9. `PlayerLeft` when a disconnected player's 1-second grace period expires
-10. `Ripple` whenever another player double-clicks the map or empty void
-11. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
+10. `PlayerLeft` when a disconnected player's 1-second grace period expires
+11. `Ripple` whenever another player double-clicks the map or empty void
+12. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
     `CreateScene`, to every connection including theirs
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
@@ -107,16 +111,24 @@ transform is usable as a grid's is.
 The client sends `SetCurrentScene` with a scene's id when a scene is dragged
 from the Asset Rail onto the canvas. The server ignores ids it doesn't hold.
 
-The client sends `PlaceToken` with the current scene's id, a token's id and
-where it was dropped in map pixels when a token is dragged from the Asset Rail
-onto the canvas. The server ignores it unless that scene is current, it holds
-the token, and the coordinates are finite.
+The client sends `PlaceToken` with the current scene's id, a token's id,
+where it was dropped in map pixels and a random request id when a token is
+dragged from the Asset Rail onto the canvas; the request id comes back in
+`TokenPlaced`, so the client learns its placement's id to undo it by. To redo
+a placement it sends `PlaceToken` with the removed placement's id to restore
+([decision](decisions/2026-12-17-undo-placements.md)). The server ignores it
+unless that scene is current, it holds the token, the coordinates are finite,
+and an id to restore was given out before and no scene uses it.
 
 The client sends `MoveToken` with the current scene's id, a placement's id and
 its new spot in map pixels on every pointer move while a placed token is
 dragged. The server ignores it unless that scene is current, it holds the
 placement, and the coordinates are finite. The dragging client moves the token
 at once and ignores `TokenMoved` for it until the drag ends.
+
+The client sends `RemoveToken` with the current scene's id and a placement's
+id when undoing that placement; there is no other way to remove one yet. The
+server ignores it unless that scene is current and it holds the placement.
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
@@ -131,18 +143,20 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes, scene switches, new tokens,
-  placements and moves, undoes and redoes this page's own token moves, and
+  placements and moves, undoes and redoes this page's own token placements
+  and moves, and
   reports the scenes, tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. `G` shows or
   hides the grid for everyone. `Ctrl`/`Cmd`+`Z` undoes this page's last token
-  move and `Shift`+`Ctrl`/`Cmd`+`Z` redoes it, as the Tool Dock's buttons do
+  placement or move and `Shift`+`Ctrl`/`Cmd`+`Z` redoes it, as the Tool Dock's buttons do
   ([decision](decisions/2026-12-17-undo.md)). It shows
   "Reconnecting…" while disconnected; if the server speaks a different
   protocol version it reloads the page once, then asks for a manual refresh
 - [`undo.ts`](../frontend/app/room/undo.ts) holds the undo and redo stacks,
-  one step per drag, each stopping at a token someone else has moved since
+  one step per placement or drag, each stopping at a token someone else has
+  changed since
 - [`NamePrompt`](../frontend/app/name/name-prompt.tsx) asks for a name on
   every visit, filled in from `localStorage`
   ([decision](decisions/2026-12-12-player-names.md))

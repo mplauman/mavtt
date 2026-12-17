@@ -122,12 +122,11 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             None
                         }
                         Ok(Some(client_message::Body::PlaceToken(place))) => {
-                            connection.room.place_token(
-                                place.scene_id,
-                                place.token_id,
-                                place.x,
-                                place.y,
-                            );
+                            connection.room.place_token(&place);
+                            None
+                        }
+                        Ok(Some(client_message::Body::RemoveToken(remove))) => {
+                            connection.room.remove_token(remove.scene_id, remove.placed_id);
                             None
                         }
                         Ok(Some(client_message::Body::MoveToken(request))) => {

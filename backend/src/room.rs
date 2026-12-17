@@ -13,9 +13,9 @@ use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    self, GridChanged, MapRef, PlacedToken, Player, PlayerJoined, PlayerLeft, Ripple, Scene,
-    SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, TokenMoved, TokenPlaced,
-    server_message::Body,
+    self, GridChanged, MapRef, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, Ripple,
+    Scene, SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, TokenMoved,
+    TokenPlaced, TokenRemoved, server_message::Body,
 };
 
 /// How many changes a slow client may fall behind before it is sent a fresh
@@ -394,11 +394,19 @@ impl Room {
         self.broadcast(Body::TokenAdded(TokenAdded { token: Some(added) }));
     }
 
-    /// Places token `token_id` on scene `scene_id` with the middle of its
-    /// footprint at (`x`, `y`) in map pixels, and tells every subscriber.
-    /// Ignored unless that is the current scene, the room holds the token, and
-    /// the coordinates are finite.
-    pub fn place_token(&self, scene_id: u64, token_id: u64, x: f64, y: f64) {
+    /// Places a token as `place` asks, with a new id or the removed one it
+    /// restores, and tells every subscriber. Ignored unless its scene is
+    /// current, the room holds the token, the coordinates are finite, and the
+    /// id to restore, if any, was given out before and no scene uses it.
+    pub fn place_token(&self, place: &PlaceToken) {
+        let PlaceToken {
+            scene_id,
+            token_id,
+            x,
+            y,
+            request_id,
+            restore_id,
+        } = *place;
         if !x.is_finite() || !y.is_finite() {
             return;
         }
@@ -406,8 +414,22 @@ impl Room {
         if state.current != Some(scene_id) || !state.tokens.iter().any(|t| t.id == token_id) {
             return;
         }
+        let restoring = restore_id != 0;
+        if restoring
+            && (restore_id >= state.next_placed
+                || state
+                    .scenes
+                    .iter()
+                    .any(|s| s.placed.iter().any(|p| p.id == restore_id)))
+        {
+            return;
+        }
         let placed = PlacedToken {
-            id: state.next_placed,
+            id: if restoring {
+                restore_id
+            } else {
+                state.next_placed
+            },
             token_id,
             x,
             y,
@@ -416,10 +438,35 @@ impl Room {
             return;
         };
         scene.placed.push(placed);
-        state.next_placed += 1;
+        if !restoring {
+            state.next_placed += 1;
+        }
         self.broadcast(Body::TokenPlaced(TokenPlaced {
             scene_id,
             placed: Some(placed),
+            request_id,
+        }));
+    }
+
+    /// Takes placed token `placed_id` off scene `scene_id`, and tells every
+    /// subscriber. Ignored unless that is the current scene and it holds that
+    /// placed token.
+    pub fn remove_token(&self, scene_id: u64, placed_id: u64) {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        if state.current != Some(scene_id) {
+            return;
+        }
+        let Some(scene) = state.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return;
+        };
+        let count = scene.placed.len();
+        scene.placed.retain(|p| p.id != placed_id);
+        if scene.placed.len() == count {
+            return;
+        }
+        self.broadcast(Body::TokenRemoved(TokenRemoved {
+            scene_id,
+            placed_id,
         }));
     }
 

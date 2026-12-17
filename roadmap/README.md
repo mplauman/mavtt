@@ -9,10 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Move tokens**
-  - Outcome: dragging a placed token moves it, and everyone sees it move
-  - Work: telling token drags from panning; syncing moves
-  - Decisions: [Token moves](../docs/decisions/2026-12-17-token-moves.md)
 - [x] **Ruler**
   - Outcome: drag to measure a straight-line distance in the current map's
     units. The ruler is local: nobody else sees it. No snapping, so it works
@@ -26,6 +22,12 @@ decisions it needs before the work starts.
   - Work: undo and redo stacks in the client, one step per drag, cleared on
     scene changes; `Ctrl`/`Cmd`+`Z` and `Shift`+`Ctrl`/`Cmd`+`Z`
   - Decisions: [Undo](../docs/decisions/2026-12-17-undo.md)
+- [x] **Undo token placements**
+  - Outcome: undo takes back your last placement too, removing the token for
+    everyone, and redo puts it back
+  - Work: removing placed tokens; telling the placing client its placement's
+    id; restoring a placement with its old id on redo
+  - Decisions: [Undo placements](../docs/decisions/2026-12-17-undo-placements.md)
 - [ ] **Measure token moves**
   - Outcome: dragging a placed token always shows a ruler from where it
     started to where it is, so you see how far it moved. No separate
@@ -42,9 +44,10 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders. Fuller designs live in [proposals](proposals/).
 
-- Undo placing tokens: needs a way to remove a placed token, and the placing
-  client to learn the new placement's id, which `TokenPlaced` doesn't say
-  ([decision](../docs/decisions/2026-12-17-undo.md))
+- Removing placed tokens by hand (e.g. `Delete` on a token, or dragging it
+  back to the Asset Rail). The server already supports it for undo
+  ([decision](../docs/decisions/2026-12-17-undo-placements.md)); needs a way
+  to pick the token, and must be undoable too
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)

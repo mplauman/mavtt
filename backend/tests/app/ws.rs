@@ -5,9 +5,10 @@ use std::{net::TcpStream, time::Duration};
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
     ClientMessage, CreateScene, CreateToken, Grid, GridChanged, Hello, Join, MapRef, MapUploaded,
-    MoveToken, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple,
-    Scene, SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid, Snapshot, Token,
-    TokenAdded, TokenMoved, TokenPlaced, TokenUploaded, client_message, server_message::Body,
+    MoveToken, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion,
+    RemoveToken, Ripple, Scene, SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid,
+    Snapshot, Token, TokenAdded, TokenMoved, TokenPlaced, TokenRemoved, TokenUploaded,
+    client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -187,16 +188,33 @@ impl Client {
     }
 
     fn place_token(&mut self, scene_id: u64, token_id: u64, x: f64, y: f64) {
+        self.place(PlaceToken {
+            scene_id,
+            token_id,
+            x,
+            y,
+            ..PlaceToken::default()
+        });
+    }
+
+    fn place(&mut self, place: PlaceToken) {
         let place = ClientMessage {
-            body: Some(client_message::Body::PlaceToken(PlaceToken {
-                scene_id,
-                token_id,
-                x,
-                y,
-            })),
+            body: Some(client_message::Body::PlaceToken(place)),
         };
         self.0
             .send(Message::Binary(place.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    fn remove_token(&mut self, scene_id: u64, placed_id: u64) {
+        let request = ClientMessage {
+            body: Some(client_message::Body::RemoveToken(RemoveToken {
+                scene_id,
+                placed_id,
+            })),
+        };
+        self.0
+            .send(Message::Binary(request.encode_to_vec().into()))
             .unwrap();
     }
 
@@ -1157,6 +1175,7 @@ fn token_placed(scene_id: u64, placed: PlacedToken) -> ServerMessage {
     body(Body::TokenPlaced(TokenPlaced {
         scene_id,
         placed: Some(placed),
+        request_id: 0,
     }))
 }
 
@@ -1267,4 +1286,90 @@ fn moves_on_another_scene_of_unknown_tokens_or_to_non_finite_spots_are_ignored()
     client.move_token(2, 1, 9.0, 9.0);
     client.place_token(1, 1, 1.0, 1.0);
     assert_eq!(client.next(), token_placed(1, placed(2, 1, 1.0, 1.0)));
+}
+
+fn token_removed(scene_id: u64, placed_id: u64) -> ServerMessage {
+    body(Body::TokenRemoved(TokenRemoved {
+        scene_id,
+        placed_id,
+    }))
+}
+
+#[test]
+fn removing_a_placed_token_tells_everyone_and_leaves_its_scene() {
+    let server = room_with_a_token();
+    let mut remover = server.connect();
+    let mut observer = server.connect();
+    remover.next();
+    observer.next();
+    remover.place_token(2, 1, 0.0, 0.0);
+    remover.place_token(2, 1, 5.0, 5.0);
+    for _ in 0..2 {
+        remover.next();
+        observer.next();
+    }
+
+    remover.remove_token(2, 1);
+
+    assert_eq!(remover.next(), token_removed(2, 1));
+    assert_eq!(observer.next(), token_removed(2, 1));
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.scenes[1].placed, [placed(2, 1, 5.0, 5.0)]);
+}
+
+#[test]
+fn removals_on_another_scene_or_of_unknown_tokens_are_ignored() {
+    let server = room_with_a_token();
+    let mut client = server.connect();
+    client.next();
+    client.place_token(2, 1, 0.0, 0.0);
+    client.next();
+
+    client.remove_token(1, 1);
+    client.remove_token(2, 9);
+    client.remove_token(2, 1);
+    client.remove_token(2, 1);
+    client.place_token(2, 1, 3.0, 4.0);
+
+    assert_eq!(client.next(), token_removed(2, 1));
+    assert_eq!(client.next(), token_placed(2, placed(2, 1, 3.0, 4.0)));
+}
+
+#[test]
+fn placing_echoes_the_request_and_can_restore_a_removed_id() {
+    let server = room_with_a_token();
+    let mut client = server.connect();
+    client.next();
+    client.place_token(2, 1, 0.0, 0.0);
+    client.next();
+    client.remove_token(2, 1);
+    client.next();
+
+    let restore = |restore_id, request_id| PlaceToken {
+        scene_id: 2,
+        token_id: 1,
+        x: 7.0,
+        y: 8.0,
+        request_id,
+        restore_id,
+    };
+    // Never given out, so not restorable.
+    client.place(restore(5, 10));
+    client.place(restore(1, 11));
+    // In use again, so not restorable twice.
+    client.place(restore(1, 12));
+    client.place_token(2, 1, 0.0, 0.0);
+
+    assert_eq!(
+        client.next(),
+        body(Body::TokenPlaced(TokenPlaced {
+            scene_id: 2,
+            placed: Some(placed(1, 1, 7.0, 8.0)),
+            request_id: 11,
+        }))
+    );
+    // New ids carry on from the last one given out.
+    assert_eq!(client.next(), token_placed(2, placed(2, 1, 0.0, 0.0)));
 }

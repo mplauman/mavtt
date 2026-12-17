@@ -33,8 +33,12 @@ class FakeSocket {
   scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean; name: string }[] = [];
   /** Scene ids sent in `SetCurrentScene` messages, in order. */
   shown: bigint[] = [];
-  /** `PlaceToken` messages, in order. */
-  placements: { sceneId: bigint; tokenId: bigint; x: number; y: number }[] = [];
+  /** `PlaceToken` messages, in order, without their random `requestId`s. */
+  placements: { sceneId: bigint; tokenId: bigint; x: number; y: number; restoreId: bigint }[] = [];
+  /** The `requestId`s of `PlaceToken` messages, in order. */
+  requests: bigint[] = [];
+  /** `RemoveToken` messages, in order. */
+  removals: { sceneId: bigint; placedId: bigint }[] = [];
   /** `MoveToken` messages, in order. */
   moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
   /** `CreateToken` messages, in order. */
@@ -62,8 +66,12 @@ class FakeSocket {
       const { mapId, grid, current, name } = message.body.value;
       this.scenes.push({ mapId, grid, current, name });
     } else if (message.body.case === "placeToken") {
-      const { sceneId, tokenId, x, y } = message.body.value;
-      this.placements.push({ sceneId, tokenId, x, y });
+      const { sceneId, tokenId, x, y, restoreId, requestId } = message.body.value;
+      this.placements.push({ sceneId, tokenId, x, y, restoreId });
+      this.requests.push(requestId);
+    } else if (message.body.case === "removeToken") {
+      const { sceneId, placedId } = message.body.value;
+      this.removals.push({ sceneId, placedId });
     } else if (message.body.case === "moveToken") {
       const { sceneId, placedId, x, y } = message.body.value;
       this.moves.push({ sceneId, placedId, x, y });
@@ -119,9 +127,14 @@ const placedToken = (id: bigint, tokenId: bigint, x: number, y: number): PlacedT
   x,
   y,
 });
-const tokenPlaced = (sceneId: bigint, placed: PlacedToken): ServerMessage["body"] => ({
+const tokenPlaced = (sceneId: bigint, placed: PlacedToken, requestId = BigInt(0)): ServerMessage["body"] => ({
   case: "tokenPlaced",
-  value: { $typeName: "mavtt.v1.TokenPlaced", sceneId, placed },
+  value: { $typeName: "mavtt.v1.TokenPlaced", sceneId, placed, requestId },
+});
+
+const tokenRemoved = (sceneId: bigint, placedId: bigint): ServerMessage["body"] => ({
+  case: "tokenRemoved",
+  value: { $typeName: "mavtt.v1.TokenRemoved", sceneId, placedId },
 });
 const tokenMoved = (sceneId: bigint, placedId: bigint, x: number, y: number): ServerMessage["body"] => ({
   case: "tokenMoved",
@@ -605,7 +618,8 @@ test("places tokens on the current scene once there is one", () => {
   latest().receive(snapshot(ID));
   room.placeToken("7", { x: 12.5, y: -3 });
 
-  expect(latest().placements).toEqual([{ sceneId: BigInt(1), tokenId: BigInt(7), x: 12.5, y: -3 }]);
+  expect(latest().placements).toEqual([{ sceneId: BigInt(1), tokenId: BigInt(7), x: 12.5, y: -3, restoreId: BigInt(0) }]);
+  expect(latest().requests[0]).not.toBe(BigInt(0));
 });
 
 /** A snapshot whose current scene (1) has placed token 1 at (10, 20), beside scene 2. */
@@ -776,4 +790,88 @@ test("reports whether there is anything to undo or redo", () => {
   latest().receive(sceneChanged(BigInt(2)));
   expect(events.onHistory).toHaveBeenLastCalledWith(false, false);
   expect(events.onHistory).toHaveBeenCalledTimes(4);
+});
+
+/** Places token 7 at `at` as placed token `id`, as the server announces it back to this page. */
+const placeOwn = (room: ReturnType<typeof connectRoom>, id: bigint, at: { x: number; y: number }) => {
+  room.placeToken("7", at);
+  latest().receive(tokenPlaced(BigInt(1), placedToken(id, BigInt(7), at.x, at.y), latest().requests.at(-1)));
+};
+
+test("follows placed tokens as they are removed", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+
+  latest().receive(tokenRemoved(BigInt(1), BigInt(1)));
+  expect(events.onPlaced).toHaveBeenLastCalledWith([]);
+});
+
+test("undoing a placement removes it for everyone, and redoing puts it back with its id", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  placeOwn(room, BigInt(2), { x: 30, y: 40 });
+  expect(events.onHistory).toHaveBeenLastCalledWith(true, false);
+
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
+  expect(latest().removals).toEqual([{ sceneId: BigInt(1), placedId: BigInt(2) }]);
+
+  room.redo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([
+    { id: "1", tokenId: "7", x: 10, y: 20 },
+    { id: "2", tokenId: "7", x: 30, y: 40 },
+  ]);
+  expect(latest().placements.at(-1)).toEqual({ sceneId: BigInt(1), tokenId: BigInt(7), x: 30, y: 40, restoreId: BigInt(2) });
+  // The server's echo of the restored placement changes nothing.
+  latest().receive(tokenPlaced(BigInt(1), placedToken(BigInt(2), BigInt(7), 30, 40)));
+  expect(events.onPlaced).toHaveBeenLastCalledWith([
+    { id: "1", tokenId: "7", x: 10, y: 20 },
+    { id: "2", tokenId: "7", x: 30, y: 40 },
+  ]);
+});
+
+test("moves of a placement still undo after it is put back", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  placeOwn(room, BigInt(2), { x: 30, y: 40 });
+  room.moveToken("2", { x: 50, y: 60 }, false);
+  room.moveToken("2", { x: 50, y: 60 }, true);
+
+  room.undo();
+  room.undo();
+  room.redo();
+  room.redo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([
+    { id: "1", tokenId: "7", x: 10, y: 20 },
+    { id: "2", tokenId: "7", x: 50, y: 60 },
+  ]);
+  room.undo();
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
+});
+
+test("someone else's placements aren't this page's to undo", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  room.placeToken("7", { x: 30, y: 40 });
+  latest().receive(tokenPlaced(BigInt(1), placedToken(BigInt(2), BigInt(7), 5, 5), BigInt(12345)));
+
+  room.undo();
+  expect(latest().removals).toEqual([]);
+  expect(events.onHistory).not.toHaveBeenCalled();
+});
+
+test("a placement someone has moved since isn't removed", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  placeOwn(room, BigInt(2), { x: 30, y: 40 });
+  latest().receive(tokenMoved(BigInt(1), BigInt(2), 0, 0));
+
+  room.undo();
+  expect(latest().removals).toEqual([]);
 });
