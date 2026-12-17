@@ -1,21 +1,35 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { type Alignment } from "./align";
+import { AlignDialog } from "./align-dialog";
 import { type Point } from "./camera";
 import { type Grid } from "./grid";
 import { MapCanvas } from "./map-canvas";
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
-import { type UploadResult, fetchMap, uploadMap } from "./upload";
+import { MAX_MAP_BYTES, type UploadError, fetchMap, uploadMap } from "./upload";
 
-const uploadMessages: Record<Exclude<UploadResult, "ok">, string> = {
+/** Image types the backend accepts as maps. */
+const MAP_TYPES = ["image/png", "image/jpeg", "image/webp"];
+
+const uploadMessages: Record<UploadError, string> = {
   "too-large": "That image is larger than 50 MiB.",
   unsupported: "Only PNG, JPEG and WebP images can be used as maps.",
   error: "Could not upload the map.",
 };
 
 const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+
+/**
+ * An uploaded map to make (or reuse) a scene for, with its aligned grid, or
+ * `null` to keep the grid it has.
+ */
+export type NewScene = { mapId: Uint8Array; grid: Grid | null; current: boolean };
+
+/** New images being aligned, and the ids the room gave them. */
+type Dropped = { images: Blob[]; ids: Map<Blob, Uint8Array> };
 
 type Props = {
   /** The room's map id, `null` if it has none, `undefined` until known. */
@@ -25,18 +39,30 @@ type Props = {
   ripples?: Ripple[];
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
+  /** Called with the scenes to make or switch to once a drop is handled. */
+  onCreateScenes?: (scenes: NewScene[]) => void;
 };
 
 /**
- * The room's map, filling the page. Dropping an image anywhere replaces it
- * for everyone.
+ * The room's map, filling the page. Images dropped anywhere are uploaded; a
+ * map the room already has switches everyone to its scene, and new ones open
+ * the alignment dialog, becoming scenes once it is confirmed.
  */
-export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples }: Props) {
+export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples, onCreateScenes }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [dropped, setDropped] = useState<Dropped | null>(null);
+  // Read by the window's drop listener, which is registered once: whether a
+  // drop is still being uploaded or aligned.
+  const busy = useRef(false);
+  const createScenes = useRef(onCreateScenes);
+
+  useEffect(() => {
+    createScenes.current = onCreateScenes;
+  }, [onCreateScenes]);
 
   useEffect(() => {
     if (!mapId) return;
@@ -73,16 +99,44 @@ export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples
       event.preventDefault();
       depth = 0;
       setDragging(false);
-      const file = event.dataTransfer?.files[0];
-      if (!file) return;
+      if (busy.current) return;
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      const images = files.filter((f) => MAP_TYPES.includes(f.type) && f.size <= MAX_MAP_BYTES);
+      if (images.length === 0) {
+        if (files.length > 0) {
+          const tooLarge = files.some((f) => MAP_TYPES.includes(f.type));
+          setUploadError(uploadMessages[tooLarge ? "too-large" : "unsupported"]);
+        }
+        return;
+      }
 
-      setUploading(true);
+      busy.current = true;
       setUploadError(null);
-      const result = await uploadMap(file);
+      setUploading(true);
+      const ids = new Map<Blob, Uint8Array>();
+      const known: Uint8Array[] = [];
+      for (const image of images) {
+        const result = await uploadMap(image);
+        if (!result.ok) {
+          busy.current = false;
+          setUploading(false);
+          setUploadError(uploadMessages[result.error]);
+          return;
+        }
+        if (result.hasScene) known.push(result.id);
+        else ids.set(image, result.id);
+      }
       setUploading(false);
-      // On success the room announces the new map to everyone, this page too.
-      if (result !== "ok") {
-        setUploadError(uploadMessages[result]);
+
+      const fresh = images.filter((image) => ids.has(image));
+      if (fresh.length > 0) {
+        // Maps the room already has stay as they are; only new ones are aligned.
+        setDropped({ images: fresh, ids });
+      } else {
+        busy.current = false;
+        // Switch to the first map's existing scene, keeping its grid. The
+        // room announces it, to this page too.
+        createScenes.current?.([{ mapId: known[0], grid: null, current: true }]);
       }
     };
 
@@ -97,6 +151,24 @@ export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples
       window.removeEventListener("drop", onDrop);
     };
   }, []);
+
+  const finishAligning = () => {
+    busy.current = false;
+    setDropped(null);
+  };
+
+  const confirm = (aligned: Alignment<Blob>[]) => {
+    const ids = dropped?.ids;
+    finishAligning();
+    if (!ids || aligned.length === 0) return;
+    // The room announces whichever scene became current, to this page too.
+    createScenes.current?.(
+      aligned.flatMap(({ image, grid: alignedGrid, current }) => {
+        const id = ids.get(image);
+        return id ? [{ mapId: id, grid: alignedGrid, current }] : [];
+      }),
+    );
+  };
 
   return (
     <div className="fixed inset-0 bg-background text-foreground">
@@ -113,9 +185,10 @@ export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples
       )}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}
       {mapId && failedId === mapId && <Notice alert>Could not load the map.</Notice>}
-      {dragging && <Notice>Drop to replace the map</Notice>}
+      {dragging && !dropped && <Notice>Drop to add a map</Notice>}
       {uploading && <Notice>Uploading…</Notice>}
       {uploadError && <Notice alert>{uploadError}</Notice>}
+      {dropped && <AlignDialog images={dropped.images} onConfirm={confirm} onCancel={finishAligning} />}
     </div>
   );
 }

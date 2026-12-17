@@ -38,6 +38,7 @@ const room = vi.hoisted(() => ({
   join: (() => {}) as (name: string) => void,
   ripple: (() => {}) as (point: Point) => void,
   setGrid: (() => {}) as (grid: Grid) => void,
+  createScene: (() => {}) as (mapId: Uint8Array, grid: Grid | null, current: boolean) => void,
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -47,8 +48,9 @@ vi.mock("./room", async (importOriginal) => ({
     room.join = vi.fn();
     room.ripple = vi.fn();
     room.setGrid = vi.fn();
+    room.createScene = vi.fn();
     room.stop = vi.fn();
-    return { join: room.join, ripple: room.ripple, setGrid: room.setGrid, stop: room.stop };
+    return { join: room.join, ripple: room.ripple, setGrid: room.setGrid, createScene: room.createScene, stop: room.stop };
   },
 }));
 

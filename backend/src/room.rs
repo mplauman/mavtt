@@ -183,34 +183,63 @@ impl Room {
         state.maps.get(id).map(|stored| stored.map.clone())
     }
 
-    /// Makes the scene showing `map` current, and tells every subscriber
-    /// unless it already was. A map the room doesn't hold yet is kept with a
-    /// default grid and gets a new scene; one it holds keeps its grid and
-    /// scene.
-    pub fn set_map(&self, map: Map) {
+    /// Keeps `map` unless the room holds it already, and returns whether it
+    /// has a scene. Nobody is told: a map is only shown once a scene for it is
+    /// made with `create_scene`.
+    pub fn add_map(&self, map: Map) -> bool {
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         let id = map.id;
         state.maps.entry(id).or_insert_with(|| StoredMap {
             map,
             grid: Grid::default(),
         });
-        let scene_id = state.scene_for(id);
-        if state.current == Some(scene_id) {
-            return;
-        }
-        state.current = Some(scene_id);
-        let Some((current, stored)) = state.current_scene() else {
+        state.scenes.iter().any(|s| s.map_id == id)
+    }
+
+    /// Gives map `map_id` a scene (its existing one, if any) and `grid`, if
+    /// set, and makes that scene current if `current`. Tells every subscriber
+    /// about a newly current scene, or about a new grid on the current one.
+    /// Ignored unless the room holds the map and `grid`, if set, is usable.
+    pub fn create_scene(&self, map_id: &[u8], grid: Option<&proto::Grid>, current: bool) {
+        let grid = match grid.map(Grid::from_proto) {
+            Some(None) => return,
+            Some(Some(grid)) => Some(grid),
+            None => None,
+        };
+        let Ok(id) = <[u8; 32]>::try_from(map_id) else {
             return;
         };
-        let change = Change {
-            except: None,
-            message: message(Body::SceneChanged(SceneChanged {
-                scene: Some(scene(current, stored)),
-            })),
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let Some(stored) = state.maps.get_mut(&id) else {
+            return;
+        };
+        let grid = grid.unwrap_or(stored.grid);
+        let grid_changed = stored.grid != grid;
+        stored.grid = grid;
+        let scene_id = state.scene_for(id);
+        let was_current = state.current == Some(scene_id);
+        let body = if current && !was_current {
+            state.current = Some(scene_id);
+            let Some((scene_entry, stored)) = state.current_scene() else {
+                return;
+            };
+            Body::SceneChanged(SceneChanged {
+                scene: Some(scene(scene_entry, stored)),
+            })
+        } else if was_current && grid_changed {
+            Body::GridChanged(GridChanged {
+                map_id: id.to_vec(),
+                grid: Some(grid.to_proto()),
+            })
+        } else {
+            return;
         };
         // Sent under the lock, so it can't overtake a snapshot taken in
         // `subscribe`. An error only means nobody is listening.
-        let _ = self.changes.send(change);
+        let _ = self.changes.send(Change {
+            except: None,
+            message: message(body),
+        });
     }
 
     /// The current state, and every change after it.

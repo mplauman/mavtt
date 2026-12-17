@@ -1,22 +1,25 @@
 # Map upload (revised)
 
 Date: 2026-12-12
-Status: Accepted
+Status: Accepted (Refined)
 
 Replaces [map upload](2026-12-12-map-upload.md), which served the map from a
 single, uncacheable URL.
 
 ## Context
 
-A map image dropped from the desktop is sent to the backend, which hands it to
-everyone in the room. Exported battle maps can be large detailed PNGs. Remote
-players download each map through the host's upload, so a map should never
-be sent to the same browser twice.
+A map image dropped from the desktop is sent to the backend, which serves it
+to everyone in the room. Exported battle maps can be large detailed PNGs.
+Remote players download each map through the host's upload, so a map should
+never be sent to the same browser twice.
 
 ## Decision
 
-- **`PUT /api/map` with the raw image as the body.** There is one current
-  map; a new upload replaces it.
+- **`PUT /api/map` with the raw image as the body.** The backend only keeps
+  the image, and answers `200` with a protobuf `MapUploaded`: its id, and
+  whether the room already has a scene for it. Nobody else is told; scenes
+  are made from uploaded maps over the
+  [WebSocket](2026-12-12-websocket-protocol.md) (`CreateScene`).
 - **At most 50 MiB.** Larger bodies get `413 Payload Too Large`.
 - **PNG, JPEG and WebP only**, recognised by the file's leading bytes rather
   than the `Content-Type` header. Anything else gets
@@ -29,6 +32,9 @@ be sent to the same browser twice.
 
 ## Alternatives considered
 
+- **Hashing on the client** to learn a map's id without the server. Browsers
+  only offer `crypto.subtle` in a secure context, which a self-hosted server
+  on plain HTTP doesn't give.
 - **Multipart form `POST`.** Needs an extra axum feature and gains nothing for
   a single file.
 - **Numbered versions (`/api/map/1`, `/api/map/2`, …).** Numbers restart with
@@ -43,5 +49,4 @@ be sent to the same browser twice.
   to it, costs nothing to browsers that already have it.
 - Hashing a 50 MiB upload takes a fraction of a second; it runs off the async
   threads.
-- Only the current map is kept, so an old id gets `404` until a map library
-  exists. Storing images on disk under their hash fits that later.
+- Storing images on disk under their hash fits persistence later.

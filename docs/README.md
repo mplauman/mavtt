@@ -25,8 +25,8 @@ for all records, including superseded and narrower feature decisions.
 - [Map rendering](decisions/2026-12-12-map-rendering.md): PixiJS, with the
   camera kept in our own code; maps up to about 4096 px, tiling later
 - [Map upload (revised)](decisions/2026-12-12-map-upload-revised.md):
-  raw-body `PUT /api/map`, 50 MiB, PNG/JPEG/WebP checked by leading bytes;
-  maps served at their SHA-256, cacheable forever
+  raw-body `PUT /api/map` that only stores the map, 50 MiB, PNG/JPEG/WebP
+  checked by leading bytes; maps served at their SHA-256, cacheable forever
 - [WebSocket protocol](decisions/2026-12-12-websocket-protocol.md): protobuf
   in binary frames, hello and snapshot on connect, reconnect with backoff
 - [UI components](decisions/2026-12-12-ui-components.md): shadcn/ui on Radix,

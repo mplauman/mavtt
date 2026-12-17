@@ -35,6 +35,8 @@ follows from that.
   the canvas to use it.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
+- **Alignment dialog**: opens after dropping new maps, to line each one's grid
+  up before anyone sees it, and closes on confirm or cancel.
 
 ## States and actions
 
@@ -59,6 +61,7 @@ components where one fits:
   which gives auto-collapse
 - Tool Dock: single-select `ToggleGroup`, with a `Tooltip` naming the hotkey
 - Peek: `HoverCard`
+- Alignment dialog: `Dialog`
 - Asset Rail: built by hand from smaller components. `Sheet` traps focus and
   `Sidebar` pushes the page aside; neither fits a rail that sits over the map
 

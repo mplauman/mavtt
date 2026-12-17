@@ -1,19 +1,46 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
+import { type Camera } from "./camera";
 import { type Grid } from "./grid";
 import { MapView } from "./map-view";
 
+// The camera the alignment preview reports: map squares of 96 px line up
+// with the dialog's 48 px squares at half zoom.
+const PREVIEW_CAMERA: Camera = { x: 0.5, y: 0.5, scale: 0.5 };
+
 // PixiJS needs WebGL, which jsdom lacks; show which image would be drawn.
 vi.mock("./map-canvas", () => ({
-  MapCanvas: ({ image, grid }: { image: Blob | null; grid?: Grid | null }) => (
-    <div
-      data-testid="canvas"
-      data-size={image ? String(image.size) : "none"}
-      data-grid={grid ? String(grid.transform[0]) : "none"}
-    />
-  ),
+  MapCanvas: ({
+    image,
+    grid,
+    onCameraChange,
+  }: {
+    image: Blob | null;
+    grid?: Grid | null;
+    onCameraChange?: (camera: Camera) => void;
+  }) => {
+    useEffect(() => onCameraChange?.(PREVIEW_CAMERA), [onCameraChange]);
+    return (
+      <div
+        data-testid={onCameraChange ? "preview" : "canvas"}
+        data-size={image ? String(image.size) : "none"}
+        data-grid={grid ? String(grid.transform[0]) : "none"}
+      />
+    );
+  },
 }));
+
+const ALIGNED: Grid = { transform: [96, 0, 0, 0, 96, 0, 0, 0, 1], show: true };
+
+const uploaded = (byte: number, hasScene = false) =>
+  new Response(
+    toBinary(MapUploadedSchema, create(MapUploadedSchema, { map: { id: new Uint8Array([byte]) }, hasScene })).slice(),
+    { status: 200 },
+  );
 
 const png = (contents: string) => new File([contents], "map.png", { type: "image/png" });
 
@@ -88,34 +115,139 @@ test("reports a map that cannot be loaded", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the map.");
 });
 
-test("uploads a dropped image and leaves the announcement to the room", async () => {
-  fetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
-  render(<MapView mapId={null} />);
-
+test("uploads a drop and opens the alignment dialog without sharing a scene", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
   const file = png("new map");
+
   await act(async () => drop([file]));
 
   expect(fetch).toHaveBeenCalledWith("/api/map", { method: "PUT", body: file });
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Align map")).toBeInTheDocument();
+  expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-size", "7");
+  expect(within(dialog).getByLabelText("Make current")).toBeChecked();
+  expect(within(dialog).getByLabelText("Show grid")).toBeChecked();
+  expect(within(dialog).queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
+  expect(onCreateScenes).not.toHaveBeenCalled();
+});
+
+test("the preview shows the grid only while show grid is ticked", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1));
+  render(<MapView mapId={null} />);
+  await act(async () => drop([png("new map")]));
+  expect(screen.getByTestId("alignment-grid")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByLabelText("Show grid"));
+
+  expect(screen.queryByTestId("alignment-grid")).not.toBeInTheDocument();
+});
+
+test("confirming makes the scene with the aligned grid", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+  await act(async () => drop([png("new map")]));
+
+  fireEvent.click(screen.getByLabelText("Show grid"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateScenes).toHaveBeenCalledWith([
+    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, show: false }, current: true },
+  ]);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("cancelling makes no scenes, and the next drop works again", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(uploaded(2));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+  await act(async () => drop([png("new map")]));
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(onCreateScenes).not.toHaveBeenCalled();
+  await act(async () => drop([png("another")]));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+});
+
+test("a map that already has a scene switches to it without the dialog", async () => {
+  fetch.mockResolvedValueOnce(uploaded(4, true));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+
+  await act(async () => drop([png("old map")]));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([4]), grid: null, current: true }]);
+});
+
+test("only new maps in a drop are aligned", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1, true)).mockResolvedValueOnce(uploaded(2));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+
+  await act(async () => drop([png("old"), png("brand new")]));
+
+  expect(screen.getByText("Align map")).toBeInTheDocument();
+  expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "9");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([2]), grid: ALIGNED, current: true }]);
+});
+
+test("steps through several images, leaving skipped ones out", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(uploaded(2)).mockResolvedValueOnce(uploaded(3));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+  await act(async () => drop([png("a"), png("bb"), png("ccc")]));
+
+  expect(screen.getByText("Align map 1 of 3")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+  expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "3");
+  // Making the last image current takes it away from the first.
+  fireEvent.click(screen.getByLabelText("Make current"));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateScenes).toHaveBeenCalledWith([
+    { mapId: new Uint8Array([1]), grid: ALIGNED, current: false },
+    { mapId: new Uint8Array([3]), grid: ALIGNED, current: true },
+  ]);
+});
+
+test("a failed upload explains itself and opens no dialog", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(new Response(null, { status: 413 }));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+
+  await act(async () => drop([png("a"), png("b")]));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(/larger than 50 mib/i);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(onCreateScenes).not.toHaveBeenCalled();
 });
 
 test("shows a drop overlay while dragging files over the page", async () => {
   render(<MapView mapId={null} />);
 
   fireEvent.dragEnter(window, { dataTransfer: dataTransfer([]) });
-  expect(await screen.findByText("Drop to replace the map")).toBeInTheDocument();
+  expect(await screen.findByText("Drop to add a map")).toBeInTheDocument();
 
   fireEvent.dragLeave(window, { dataTransfer: dataTransfer([]) });
-  expect(screen.queryByText("Drop to replace the map")).not.toBeInTheDocument();
+  expect(screen.queryByText("Drop to add a map")).not.toBeInTheDocument();
 });
 
-test("explains a rejected upload and keeps the old map", async () => {
-  fetch.mockResolvedValueOnce(new Response("old")).mockResolvedValueOnce(new Response(null, { status: 415 }));
+test("explains a file that can't be a map and keeps the old map", async () => {
+  fetch.mockResolvedValueOnce(new Response("old"));
   render(<MapView mapId="aa" />);
   await screen.findByTestId("canvas");
 
   await act(async () => drop([new File(["gif"], "a.gif", { type: "image/gif" })]));
 
   expect(await screen.findByRole("alert")).toHaveTextContent(/only png, jpeg and webp/i);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "3");
 });

@@ -1,0 +1,57 @@
+import { expect, test } from "vitest";
+
+import { advance, alignedTransform, isDone, isLast, kept, setCurrent, setShow, startDrop } from "./align";
+import { apply, gridToScreen } from "./grid";
+
+test("the aligned transform puts grid lines where the dialog draws them", () => {
+  const camera = { x: 30, y: -12, scale: 0.4 };
+  const toScreen = gridToScreen(camera, alignedTransform(camera, 48));
+
+  expect(apply(toScreen, { x: 0, y: 0 })).toEqual({ x: 0.5, y: 0.5 });
+  const corner = apply(toScreen, { x: 3, y: 2 });
+  expect(corner?.x).toBeCloseTo(3 * 48 + 0.5);
+  expect(corner?.y).toBeCloseTo(2 * 48 + 0.5);
+});
+
+test("a closer zoom means smaller squares on the map", () => {
+  expect(alignedTransform({ x: 0, y: 0, scale: 2 }, 48)[0]).toBe(24);
+  expect(alignedTransform({ x: 0, y: 0, scale: 0.5 }, 48)[0]).toBe(96);
+});
+
+test("a drop starts at its first image, which becomes current, grids shown", () => {
+  const drop = startDrop(["a", "b"]);
+  expect(drop.index).toBe(0);
+  expect(drop.items.map((i) => i.current)).toEqual([true, false]);
+  expect(drop.items.every((i) => i.grid.show && !i.skipped)).toBe(true);
+});
+
+test("show grid applies to the image being aligned", () => {
+  const drop = setShow(advance(startDrop(["a", "b"]), [2, 0, 0, 0, 2, 0, 0, 0, 1]), false);
+  expect(drop.items.map((i) => i.grid.show)).toEqual([true, false]);
+});
+
+test("at most one image is made current", () => {
+  let drop = advance(startDrop(["a", "b", "c"]), [2, 0, 0, 0, 2, 0, 0, 0, 1]);
+  drop = setCurrent(drop, true);
+  expect(drop.items.map((i) => i.current)).toEqual([false, true, false]);
+
+  drop = setCurrent(drop, false);
+  expect(drop.items.map((i) => i.current)).toEqual([false, false, false]);
+});
+
+test("stepping keeps each image's transform, leaves skipped ones out, and ends after the last", () => {
+  const first = [2, 0, 0, 0, 2, 0, 0, 0, 1] as const;
+  const second = [3, 0, 0, 0, 3, 0, 0, 0, 1] as const;
+  let drop = startDrop(["a", "b", "c"]);
+  drop = advance(drop, first);
+  drop = advance(drop, second, true);
+  expect(isLast(drop)).toBe(true);
+  expect(isDone(drop)).toBe(false);
+  drop = advance(drop, second);
+
+  expect(isDone(drop)).toBe(true);
+  expect(kept(drop).map((i) => [i.image, i.grid.transform])).toEqual([
+    ["a", first],
+    ["c", second],
+  ]);
+});

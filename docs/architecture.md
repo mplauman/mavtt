@@ -11,9 +11,10 @@ and the frontend's static files for every other path.
 The [room](../backend/src/room.rs) holds maps and scenes in memory, lost on
 restart ([decision](decisions/2026-12-16-many-scenes.md)). Each map keeps its
 grid; each scene has a server-assigned id and refers to a map. One scene is
-current: uploading a map makes its scene current, creating the map and scene
-if the room doesn't hold them yet. Every change is broadcast
-to the room's WebSocket connections. It also lists the players: connections
+current. Uploading a map only stores it, reporting whether it has a scene; a
+client then makes (or reuses) a scene for it, optionally current
+([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is
+broadcast to the room's WebSocket connections. It also lists the players: connections
 that have joined with a name, told apart by a server-assigned id and matched
 across reconnects by a per-tab `session_id`
 ([party pill](decisions/2026-12-13-party-pill.md),
@@ -21,10 +22,11 @@ across reconnects by a per-tab `session_id`
 
 ### API
 
-- `PUT /api/map` - make the scene for the raw image in the body current:
+- `PUT /api/map` - store the raw image in the body without showing it:
   PNG, JPEG or WebP, at most 50 MiB
   ([decision](decisions/2026-12-12-map-upload-revised.md));
-  `204` on success, `413` if too large, `415` if not a supported image
+  `200` with a protobuf `MapUploaded` (its id, and whether it has a scene) on
+  success, `413` if too large, `415` if not a supported image
 - `GET /api/map/<id>` - the map whose SHA-256 is `<id>` (64 lowercase hex
   digits), cacheable forever; `404` unless the room holds it
 - `GET /api/ws` - the room [WebSocket](#real-time)
@@ -38,15 +40,15 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 1. `Hello` with the protocol version
 2. `Snapshot` of the room: the current scene, if any, and the players
 3. `SceneChanged` whenever another scene becomes current; for now, when
-   someone uploads a map other than the current one. Scenes carry their id
+   someone makes a scene current with `CreateScene`. Scenes carry their id
    and their map's grid
    ([decision](decisions/2026-12-16-grid-transform.md))
 4. `PlayerJoined` whenever someone joins or renames themselves (to every other
    connection)
 5. `PlayerLeft` when a disconnected player's 1-second grace period expires
 6. `Ripple` whenever another player double-clicks the map or empty void
-7. `GridChanged` whenever someone sets the current map's grid, to every
-   connection including theirs
+7. `GridChanged` whenever someone sets the current map's grid, with `SetGrid`
+   or `CreateScene`, to every connection including theirs
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -63,6 +65,12 @@ The client sends `SetGrid` with a map id and the whole grid. The server
 ignores it unless that is the current map and the transform is 9 finite
 numbers with a non-zero determinant (empty means identity).
 
+The client sends `CreateScene` with an uploaded map's id, its grid (unset
+keeps the map's own) and whether to make it current: once the alignment dialog
+is confirmed, or to switch to a dropped map that already has a scene. The
+server ignores it unless it holds the map and the grid, if set, is usable. A
+map that already has a scene keeps it.
+
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
 
@@ -74,9 +82,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 ([decision](decisions/2026-12-12-ui-components.md)).
 
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
-  room, reconnecting with backoff, joins with the player's name, sends ripples
-  and grid changes, and reports the current map id and grid, players, ripples
-  and connection status
+  room, reconnecting with backoff, joins with the player's name, sends
+  ripples, grid changes and new scenes, and reports the current map id and
+  grid, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. `G` shows or
   hides the grid for everyone. It shows
@@ -89,7 +97,16 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   Stack for now, shows how many players are here and lists them alphabetically in a
   flyout
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id
-  and uploads any image dropped onto the page
+  and uploads images dropped onto the page. A map that already has a scene
+  switches to it; new ones open the alignment dialog, and become scenes on
+  confirm
+- [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
+  dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
+  previewed as the scene will load. Show grid (ticked by default) draws a
+  fixed screen-space grid to align against; make current is ticked on the
+  first map, and on at most one
+- [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
+  grid transform and holds the dialog's steps, independent of React
 - [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map (or centered
   void when none is loaded), its grid when shown, and active ripples with PixiJS
   ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan, wheel or

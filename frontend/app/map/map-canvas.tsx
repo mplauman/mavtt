@@ -2,7 +2,7 @@
 
 import { Application, extend } from "@pixi/react";
 import { cn } from "cn";
-import { Container, Graphics, ImageSource, Sprite, Texture } from "pixi.js";
+import { type Application as PixiApplication, Container, Graphics, ImageSource, Sprite, Texture } from "pixi.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -34,6 +34,8 @@ type Props = {
   ripples?: Ripple[];
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
+  /** Called with the view whenever it changes while a map is shown. */
+  onCameraChange?: (camera: Camera) => void;
 };
 
 /**
@@ -42,8 +44,16 @@ type Props = {
  * double-click to trigger a ripple; press `RESET_VIEW_KEY` to fit the map
  * again.
  */
-export function MapCanvas({ image, grid = null, ripples = [], onRipple, onExpireRipples }: Props) {
+export function MapCanvas({
+  image,
+  grid = null,
+  ripples = [],
+  onRipple,
+  onExpireRipples,
+  onCameraChange,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const appRef = useRef<PixiApplication | null>(null);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<{ image: Blob; texture: Texture } | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
@@ -54,6 +64,10 @@ export function MapCanvas({ image, grid = null, ripples = [], onRipple, onExpire
 
   const texture = image && loaded?.image === image ? loaded.texture : null;
   const activeCamera = texture ? camera : centerVoid(viewSize);
+
+  useEffect(() => {
+    if (texture) onCameraChange?.(camera);
+  }, [texture, camera, onCameraChange]);
 
   const resetView = useCallback((tex: Texture) => {
     const el = containerRef.current;
@@ -91,6 +105,11 @@ export function MapCanvas({ image, grid = null, ripples = [], onRipple, onExpire
       cancelled = true;
     };
   }, [image, resetView]);
+
+  // On unmount, stop drawing before the texture below is destroyed: the app
+  // may otherwise draw one more frame with it before it is torn down.
+  // Cleanups run in order, so this one must stay first.
+  useEffect(() => () => appRef.current?.ticker?.stop(), []);
 
   // Destroy a texture only once the sprite has moved on to the next one (or
   // the canvas is gone), so it is never drawn after being destroyed.
@@ -138,7 +157,8 @@ export function MapCanvas({ image, grid = null, ripples = [], onRipple, onExpire
     return () => cancelAnimationFrame(frame);
   }, [ripples, onExpireRipples]);
 
-  const onInit = useCallback(() => {
+  const onInit = useCallback((app: PixiApplication) => {
+    appRef.current = app;
     const el = containerRef.current;
     if (el) setViewSize({ width: el.clientWidth, height: el.clientHeight });
     setReady(true);

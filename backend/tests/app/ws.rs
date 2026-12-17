@@ -4,9 +4,9 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    ClientMessage, Grid, GridChanged, Hello, Join, MapRef, Player, PlayerJoined, PlayerLeft,
-    ProtocolVersion, Ripple, Scene, SceneChanged, ServerMessage, SetGrid, Snapshot, client_message,
-    server_message::Body,
+    ClientMessage, CreateScene, Grid, GridChanged, Hello, Join, MapRef, MapUploaded, Player,
+    PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene, SceneChanged, ServerMessage, SetGrid,
+    Snapshot, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -65,11 +65,31 @@ impl Server {
         client
     }
 
-    fn upload(&self, bytes: &[u8]) {
+    /// Uploads `bytes` without showing them to anyone, and returns whether
+    /// they already have a scene.
+    fn upload(&self, bytes: &[u8]) -> bool {
         let reply = self
             .runtime
             .block_on(send(&self.router, put_map(bytes.to_vec())));
-        assert_eq!(reply.status, StatusCode::NO_CONTENT);
+        assert_eq!(reply.status, StatusCode::OK);
+        MapUploaded::decode(&reply.body[..]).unwrap().has_scene
+    }
+
+    /// Uploads `bytes` and makes a scene for them, as confirming the
+    /// alignment dialog does, from a connection of its own.
+    fn drop_map(&self, bytes: &[u8], transform: &[f64], show: bool, current: bool) {
+        self.upload(bytes);
+        let mut client = self.connect();
+        client.next();
+        client.create_scene(bytes, Some(grid_of(transform, show)), current);
+        // The server handles a connection's messages in order, so the scene
+        // exists once it has seen this one close.
+        client.leave();
+    }
+
+    /// Uploads `bytes` and makes its scene current with the default grid.
+    fn show(&self, bytes: &[u8]) {
+        self.drop_map(bytes, &IDENTITY, false, true);
     }
 }
 
@@ -123,6 +143,19 @@ impl Client {
             .unwrap();
     }
 
+    fn create_scene(&mut self, map: &[u8], grid: Option<Grid>, current: bool) {
+        let create = ClientMessage {
+            body: Some(client_message::Body::CreateScene(CreateScene {
+                map_id: map_id(map),
+                grid,
+                current,
+            })),
+        };
+        self.0
+            .send(Message::Binary(create.encode_to_vec().into()))
+            .unwrap();
+    }
+
     /// The names in the next message, which must be a snapshot.
     fn next_players(&mut self) -> Vec<String> {
         match self.next().body {
@@ -164,6 +197,13 @@ const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 
 /// Squares 50 px wide, starting 10 px right and 20 px down.
 const SQUARES: [f64; 9] = [50.0, 0.0, 10.0, 0.0, 50.0, 20.0, 0.0, 0.0, 1.0];
+
+fn grid_of(transform: &[f64], show: bool) -> Grid {
+    Grid {
+        transform: transform.to_vec(),
+        show,
+    }
+}
 
 fn grid(transform: [f64; 9], show: bool) -> Grid {
     Grid {
@@ -215,7 +255,7 @@ fn new_connection_gets_hello_then_an_empty_snapshot() {
 #[test]
 fn snapshot_includes_the_current_map() {
     let server = Server::start();
-    server.upload(PNG);
+    server.show(PNG);
     assert_eq!(server.connect().next(), snapshot(Some(scene(1, PNG))));
 }
 
@@ -227,7 +267,7 @@ fn new_map_starts_a_scene_for_every_connection() {
     first.next();
     second.next();
 
-    server.upload(PNG);
+    server.show(PNG);
 
     assert_eq!(first.next(), scene_changed(1, PNG));
     assert_eq!(second.next(), scene_changed(1, PNG));
@@ -239,9 +279,9 @@ fn uploading_the_current_map_again_changes_nothing() {
     let mut client = server.connect();
     client.next();
 
-    server.upload(PNG);
-    server.upload(PNG);
-    server.upload(JPEG);
+    server.show(PNG);
+    server.show(PNG);
+    server.show(JPEG);
 
     assert_eq!(client.next(), scene_changed(1, PNG));
     assert_eq!(client.next(), scene_changed(2, JPEG));
@@ -261,7 +301,7 @@ fn shutdown_closes_connections() {
 #[test]
 fn join_is_answered_with_a_snapshot_that_lists_you() {
     let server = Server::start();
-    server.upload(PNG);
+    server.show(PNG);
     let mut client = server.connect();
     client.next();
 
@@ -382,7 +422,7 @@ fn unjoined_disconnect_never_broadcasts_leave() {
 
     unjoined.leave();
     std::thread::sleep(Duration::from_millis(50));
-    server.upload(PNG);
+    server.show(PNG);
 
     assert_eq!(observer.next(), scene_changed(1, PNG));
 }
@@ -414,7 +454,7 @@ fn reconnecting_within_grace_keeps_the_player_without_flicker() {
 
     // Wait past the original connection's grace period; no leave or join is sent.
     std::thread::sleep(Duration::from_millis(250));
-    server.upload(PNG);
+    server.show(PNG);
     assert_eq!(observer.next(), scene_changed(1, PNG));
 }
 
@@ -460,7 +500,7 @@ fn ripple_broadcasts_to_other_connections_without_echo() {
         }))
     );
     // Confirm the sender wasn't echoed its own ripple.
-    server.upload(PNG);
+    server.show(PNG);
     assert_eq!(sender.next(), scene_changed(1, PNG));
 }
 
@@ -485,7 +525,7 @@ fn non_finite_ripples_are_ignored() {
 #[test]
 fn setting_the_grid_tells_every_connection_including_the_sender() {
     let server = Server::start();
-    server.upload(PNG);
+    server.show(PNG);
     let mut sender = server.connect();
     let mut observer = server.connect();
     sender.next();
@@ -507,28 +547,17 @@ fn setting_the_grid_tells_every_connection_including_the_sender() {
 #[test]
 fn the_grid_stays_with_its_map() {
     let server = Server::start();
-    server.upload(PNG);
+    server.drop_map(PNG, &SQUARES, true, true);
     let mut client = server.connect();
     client.next();
-    client.set_grid(PNG, &SQUARES, true);
-    client.next();
 
-    // Dropping the current map again keeps its grid.
-    server.upload(PNG);
-    assert_eq!(
-        server.connect().next(),
-        body(Body::Snapshot(Snapshot {
-            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
-            players: Vec::new(),
-        }))
-    );
-
-    // A new map starts at identity, hidden.
-    server.upload(JPEG);
+    // A new map starts with the grid it was made with.
+    server.show(JPEG);
     assert_eq!(client.next(), scene_changed(2, JPEG));
 
-    // Going back to the first map brings back its grid.
-    server.upload(PNG);
+    // Making the first map's scene current again without realigning it
+    // brings its grid back.
+    server.drop_map(PNG, &SQUARES, true, true);
     assert_eq!(
         client.next(),
         body(Body::SceneChanged(SceneChanged {
@@ -538,9 +567,99 @@ fn the_grid_stays_with_its_map() {
 }
 
 #[test]
-fn grids_for_another_map_are_ignored() {
+fn uploading_alone_shows_nothing() {
+    let server = Server::start();
+    let mut client = server.connect();
+    let mut other = server.connect();
+    client.next();
+    other.next();
+
+    server.upload(PNG);
+    other.ripple(1.0, 2.0);
+
+    // The ripple sent after the upload is the first thing to arrive.
+    assert_eq!(client.next(), body(Body::Ripple(Ripple { x: 1.0, y: 2.0 })));
+    assert_eq!(server.connect().next(), snapshot(None));
+}
+
+#[test]
+fn a_new_scene_arrives_with_its_grid() {
+    let server = Server::start();
+    let mut client = server.connect();
+    client.next();
+
+    server.drop_map(PNG, &SQUARES, true, true);
+
+    assert_eq!(
+        client.next(),
+        body(Body::SceneChanged(SceneChanged {
+            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
+        }))
+    );
+}
+
+#[test]
+fn scenes_that_are_not_made_current_are_kept_quietly() {
+    let server = Server::start();
+    server.show(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    server.drop_map(JPEG, &SQUARES, true, false);
+    assert_eq!(server.connect().next(), snapshot(Some(scene(1, PNG))));
+
+    // Its scene and grid are there once it is made current.
+    server.drop_map(JPEG, &SQUARES, true, true);
+    assert_eq!(
+        client.next(),
+        body(Body::SceneChanged(SceneChanged {
+            scene: Some(scene_with(2, JPEG, grid(SQUARES, true))),
+        }))
+    );
+}
+
+#[test]
+fn realigning_the_current_map_changes_its_grid() {
+    let server = Server::start();
+    server.show(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    server.drop_map(PNG, &SQUARES, true, false);
+
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
+}
+
+#[test]
+fn scenes_for_maps_the_room_does_not_hold_or_unusable_grids_are_ignored() {
     let server = Server::start();
     server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_scene(JPEG, Some(grid(IDENTITY, false)), true);
+    client.create_scene(
+        PNG,
+        Some(grid_of(
+            &[1.0, 2.0, 0.0, 2.0, 4.0, 0.0, 0.0, 0.0, 1.0],
+            false,
+        )),
+        true,
+    );
+    client.create_scene(PNG, Some(grid(SQUARES, false)), true);
+
+    assert_eq!(
+        client.next(),
+        body(Body::SceneChanged(SceneChanged {
+            scene: Some(scene_with(1, PNG, grid(SQUARES, false))),
+        }))
+    );
+}
+
+#[test]
+fn grids_for_another_map_are_ignored() {
+    let server = Server::start();
+    server.show(PNG);
     let mut client = server.connect();
     client.next();
 
@@ -553,7 +672,7 @@ fn grids_for_another_map_are_ignored() {
 #[test]
 fn unusable_transforms_are_ignored() {
     let server = Server::start();
-    server.upload(PNG);
+    server.show(PNG);
     let mut client = server.connect();
     client.next();
 
@@ -572,7 +691,7 @@ fn unusable_transforms_are_ignored() {
 #[test]
 fn an_empty_transform_means_identity() {
     let server = Server::start();
-    server.upload(PNG);
+    server.show(PNG);
     let mut client = server.connect();
     client.next();
     client.set_grid(PNG, &SQUARES, false);
@@ -586,7 +705,7 @@ fn an_empty_transform_means_identity() {
 #[test]
 fn an_unchanged_grid_is_not_sent_again() {
     let server = Server::start();
-    server.upload(PNG);
+    server.show(PNG);
     let mut client = server.connect();
     client.next();
 
@@ -602,9 +721,9 @@ fn dropping_a_map_that_has_a_scene_brings_that_scene_back() {
     let mut client = server.connect();
     client.next();
 
-    server.upload(PNG);
-    server.upload(JPEG);
-    server.upload(PNG);
+    server.show(PNG);
+    server.show(JPEG);
+    server.show(PNG);
 
     assert_eq!(client.next(), scene_changed(1, PNG));
     assert_eq!(client.next(), scene_changed(2, JPEG));
@@ -616,8 +735,8 @@ fn dropping_a_map_that_has_a_scene_brings_that_scene_back() {
 #[test]
 fn grids_of_maps_that_are_not_current_are_ignored() {
     let server = Server::start();
-    server.upload(PNG);
-    server.upload(JPEG);
+    server.show(PNG);
+    server.show(JPEG);
     let mut client = server.connect();
     client.next();
 
@@ -625,6 +744,33 @@ fn grids_of_maps_that_are_not_current_are_ignored() {
     client.set_grid(JPEG, &SQUARES, true);
 
     assert_eq!(client.next(), grid_changed(JPEG, grid(SQUARES, true)));
-    server.upload(PNG);
+    server.show(PNG);
     assert_eq!(client.next(), scene_changed(1, PNG));
+}
+
+#[test]
+fn uploads_say_whether_the_map_has_a_scene() {
+    let server = Server::start();
+    assert!(!server.upload(PNG));
+    assert!(!server.upload(PNG));
+    server.show(PNG);
+    assert!(server.upload(PNG));
+}
+
+#[test]
+fn a_scene_made_without_a_grid_keeps_the_maps_grid() {
+    let server = Server::start();
+    server.drop_map(PNG, &SQUARES, true, true);
+    server.show(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_scene(PNG, None, true);
+
+    assert_eq!(
+        client.next(),
+        body(Body::SceneChanged(SceneChanged {
+            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
+        }))
+    );
 }

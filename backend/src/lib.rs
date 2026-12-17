@@ -8,6 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, put},
 };
+use prost::Message as _;
 use sha2::{Digest, Sha256};
 use tower_http::services::ServeDir;
 
@@ -74,21 +75,30 @@ async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) ->
     }
 }
 
-async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> StatusCode {
+/// Keeps the image in the body and answers with a protobuf `MapUploaded`.
+/// Shows it to nobody until a scene is made for it.
+async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
     let Some(content_type) = image_type(&bytes) else {
-        return StatusCode::UNSUPPORTED_MEDIA_TYPE;
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
     };
     // Hashing 50 MiB takes long enough to stall other requests on this thread.
     let hashed = bytes.clone();
-    let Ok(id) = tokio::task::spawn_blocking(move || Sha256::digest(&hashed).into()).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR;
+    let Ok(id) =
+        tokio::task::spawn_blocking(move || -> [u8; 32] { Sha256::digest(&hashed).into() }).await
+    else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    room.set_map(Map {
+    let has_scene = room.add_map(Map {
         id,
         bytes,
         content_type,
     });
-    StatusCode::NO_CONTENT
+    let body = proto::MapUploaded {
+        map: Some(proto::MapRef { id: id.to_vec() }),
+        has_scene,
+    }
+    .encode_to_vec();
+    ([(header::CONTENT_TYPE, "application/x-protobuf")], body).into_response()
 }
 
 /// Recognises PNG, JPEG and WebP by their leading bytes.

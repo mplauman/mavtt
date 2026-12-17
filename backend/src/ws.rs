@@ -102,6 +102,14 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                                 .set_grid(&set.map_id, &set.grid.unwrap_or_default());
                             None
                         }
+                        Ok(Some(client_message::Body::CreateScene(create))) => {
+                            connection.room.create_scene(
+                                &create.map_id,
+                                create.grid.as_ref(),
+                                create.current,
+                            );
+                            None
+                        }
                         // Garbage, or a message from a newer client: ignore it.
                         Ok(None) | Err(_) => None,
                     };

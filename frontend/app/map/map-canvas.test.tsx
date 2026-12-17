@@ -137,3 +137,31 @@ test("draws the grid only while it is shown", async () => {
   await act(async () => rerender(<MapCanvas image={image} grid={{ ...squares, show: true }} />));
   expect(hasGraphics()).toBe(true);
 });
+
+test("reports the view once a map is shown", async () => {
+  const onCameraChange = vi.fn();
+  const { container, rerender } = await act(async () =>
+    render(<MapCanvas image={null} onCameraChange={onCameraChange} />),
+  );
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  expect(onCameraChange).not.toHaveBeenCalled();
+
+  await act(async () => rerender(<MapCanvas image={new Blob(["a"])} onCameraChange={onCameraChange} />));
+
+  // The 100 px fake texture, fitted at its natural size and centred.
+  expect(onCameraChange).toHaveBeenLastCalledWith({ x: 450, y: 250, scale: 1 });
+});
+
+test("stops drawing before destroying the texture when unmounted", async () => {
+  const order: string[] = [];
+  const pixiApp = { ticker: { stop: vi.fn(() => order.push("stop")) } };
+  const { unmount } = await act(async () => render(<MapCanvas image={new Blob(["a"])} />));
+  await act(async () => (latest().onInit as unknown as (a: unknown) => void)?.(pixiApp));
+  drawnTexture()!.destroy.mockImplementation(() => order.push("destroy"));
+
+  unmount();
+
+  expect(order).toEqual(["stop", "destroy"]);
+});

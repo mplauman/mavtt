@@ -28,6 +28,7 @@ class FakeSocket {
   ripples: { x: number; y: number }[] = [];
   /** `SetGrid` messages, in order. */
   grids: { mapId: Uint8Array; transform: number[]; show: boolean }[] = [];
+  scenes: { mapId: Uint8Array; transform?: number[]; show?: boolean; current: boolean }[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -47,6 +48,9 @@ class FakeSocket {
     } else if (message.body.case === "setGrid") {
       const { mapId, grid } = message.body.value;
       this.grids.push({ mapId, transform: grid?.transform ?? [], show: grid?.show ?? false });
+    } else if (message.body.case === "createScene") {
+      const { mapId, grid, current } = message.body.value;
+      this.scenes.push(grid ? { mapId, transform: grid.transform, show: grid.show, current } : { mapId, current });
     }
   }
 
@@ -366,4 +370,19 @@ test("sets the current map's grid once greeted", () => {
   room.setGrid({ transform: SQUARES, show: true });
 
   expect(latest().grids).toEqual([{ mapId: ID, transform: [...SQUARES], show: true }]);
+});
+
+test("creates scenes for uploaded maps once greeted", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.createScene(ID, { transform: SQUARES, show: true }, true);
+  latest().receive(hello());
+  latest().receive(snapshot());
+
+  room.createScene(OTHER_ID, { transform: SQUARES, show: false }, false);
+  room.createScene(ID, null, true);
+
+  expect(latest().scenes).toEqual([
+    { mapId: OTHER_ID, transform: [...SQUARES], show: false, current: false },
+    { mapId: ID, current: true },
+  ]);
 });

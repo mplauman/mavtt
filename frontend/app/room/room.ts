@@ -39,6 +39,12 @@ export type Room = {
   ripple(point: Point): void;
   /** Sets the grid of the map last reported by `onMap`, for everyone. */
   setGrid(grid: Grid): void;
+  /**
+   * Makes a scene for the uploaded map `mapId` (or reuses the one it has)
+   * with `grid`, or the map's own grid if `null`, switching everyone to it if
+   * `current`.
+   */
+  createScene(mapId: Uint8Array, grid: Grid | null, current: boolean): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -198,6 +204,17 @@ export function connectRoom(url: string, events: RoomEvents): Room {
         },
       });
     },
+    createScene: (mapId, grid, current) =>
+      send({
+        body: {
+          case: "createScene",
+          value: {
+            mapId,
+            grid: grid ? { transform: [...grid.transform], show: grid.show } : undefined,
+            current,
+          },
+        },
+      }),
     stop,
   };
 }

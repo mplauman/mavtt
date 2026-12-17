@@ -1,7 +1,7 @@
 # Grid transform
 
 Date: 2026-12-16
-Status: Accepted
+Status: Accepted (Refined)
 
 ## Context
 
@@ -20,7 +20,8 @@ and need one drawn.
 - **A show/hide flag sits beside it.** Both are shared room state, like the
   map itself: hiding the grid hides it for everyone.
 - **The grid belongs to its map, not the scene.** Dropping the current map
-  again keeps its grid; a new image starts at identity, hidden.
+  again keeps its grid; a new map starts with the grid it is given when its
+  scene is made (`CreateScene`), or at identity, hidden.
 - **Clients set the whole grid with `SetGrid`, naming the map.** The server
   ignores it unless that is the current map, so a change aimed at a map that
   was just replaced can't land on the new one. It also ignores transforms that

@@ -1,5 +1,7 @@
-use crate::common::{JPEG, PNG, WEBP, app, get, map_path, put_map, send};
+use crate::common::{JPEG, PNG, WEBP, app, get, map_id, map_path, put_map, send};
 use axum::{body::Body, http::StatusCode};
+use mavtt::proto::MapUploaded;
+use prost::Message as _;
 
 #[tokio::test]
 async fn root_serves_index_html() {
@@ -30,7 +32,11 @@ async fn uploaded_map_is_served_at_its_hash_with_its_type() {
     ] {
         let (app, _) = app();
         let reply = send(&app, put_map(bytes)).await;
-        assert_eq!(reply.status, StatusCode::NO_CONTENT, "upload of {expected}");
+        assert_eq!(reply.status, StatusCode::OK, "upload of {expected}");
+        assert_eq!(reply.headers["content-type"], "application/x-protobuf");
+        let uploaded = MapUploaded::decode(&reply.body[..]).unwrap();
+        assert_eq!(uploaded.map.unwrap().id, map_id(bytes));
+        assert!(!uploaded.has_scene);
 
         let reply = send(&app, get(&map_path(bytes))).await;
         assert_eq!(reply.status, StatusCode::OK);
@@ -106,5 +112,5 @@ async fn upload_at_the_limit_is_accepted() {
     let mut bytes = PNG.to_vec();
     bytes.resize(mavtt::MAX_MAP_BYTES, 0);
     let reply = send(&app().0, put_map(bytes)).await;
-    assert_eq!(reply.status, StatusCode::NO_CONTENT);
+    assert_eq!(reply.status, StatusCode::OK);
 }

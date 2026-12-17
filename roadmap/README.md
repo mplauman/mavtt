@@ -9,11 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **"Look here" ripple**
-  - Outcome: double-clicking the map shows a ripple at that spot for everyone
-  - Work: ripple message over the WebSocket (map coordinates, so it lands in
-    the same place at any pan/zoom); ripple animation on the canvas
-  - Decisions: [Look here ripple](../docs/decisions/2026-12-13-look-here-ripple.md)
 - [x] **Grid transform**
   - Outcome: every map carries a transform from grid space to map pixels, and
     everyone sees the same grid drawn from it
@@ -32,7 +27,7 @@ decisions it needs before the work starts.
     keeps maps (with their transforms) and scenes apart, scenes referencing
     maps; `Snapshot` and the scene messages carry the current scene id
   - Decisions: [Many scenes in memory](../docs/decisions/2026-12-16-many-scenes.md)
-- [ ] **Align a dropped map**
+- [x] **Align a dropped map**
   - Outcome: dropping one or more new maps opens a modal alignment dialog
     with a preview of each image under a fixed-size grid (in screen pixels);
     the user pans and zooms the preview as usual to line it up. Per map, a
@@ -61,6 +56,10 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
+- Removing maps: images are uploaded on drop, so cancelling the alignment
+  dialog (or closing the page mid-dialog) leaves new maps on the server with
+  no scene, in memory until restart. Needs deleting, or cleanup of maps no
+  scene uses, especially once maps persist
 - Persistence: save scenes, maps and tokens on the server so they survive a
   restart; replaces the in-memory map. Encoded as binary protobuf
   ([decision](../docs/decisions/2026-12-13-serialization-format.md)); how it's

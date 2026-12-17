@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type Point } from "../map/camera";
 import { type Grid } from "../map/grid";
-import { MapView } from "../map/map-view";
+import { MapView, type NewScene } from "../map/map-view";
 import { Notice } from "../map/notice";
 import { type Ripple, activeRipples } from "../map/ripple";
 import { NamePrompt } from "../name/name-prompt";
@@ -113,6 +113,12 @@ export function RoomView({ reload = reloadPage }: Props) {
     [mapId, addRipple],
   );
 
+  const createScenes = useCallback((scenes: NewScene[]) => {
+    for (const { mapId: id, grid: sceneGrid, current } of scenes) {
+      room.current?.createScene(id, sceneGrid, current);
+    }
+  }, []);
+
   const pruneRipples = useCallback((now: number) => {
     setRipples((prev) => {
       const next = activeRipples(prev, now);
@@ -128,6 +134,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         ripples={ripples}
         onRipple={sendRipple}
         onExpireRipples={pruneRipples}
+        onCreateScenes={createScenes}
       />
       {/* Clicks fall through to the map except on the surfaces themselves. */}
       <div className="pointer-events-none fixed inset-0">
