@@ -1,18 +1,12 @@
-// Messages on the room WebSocket (`/api/ws`), one per binary frame.
-// See docs/decisions/2026-12-12-websocket-protocol.md.
 syntax = "proto3";
 
 package mavtt.v1;
 
-// The protocol spoken by this build. Change CURRENT's number whenever a
-// change would break a client built from older code; clients that see a
-// different number in `Hello` reload the page to pick up the new frontend.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
   PROTOCOL_VERSION_CURRENT = 9;
 }
 
-// Everything the server sends.
 message ServerMessage {
   oneof body {
     Hello hello = 1;
@@ -30,102 +24,66 @@ message ServerMessage {
   }
 }
 
-// First message on every connection.
 message Hello {
   uint32 protocol_version = 1;
 }
 
-// The room state. Sent after `Hello`, after the client's `Join`, and
-// whenever the server can't guarantee the client has seen every change.
 message Snapshot {
   reserved 1;
-  // Everyone who has joined, in the order they joined.
   repeated Player players = 2;
-  // Every scene, in the order they were made.
   repeated Scene scenes = 3;
-  // The id of the scene everyone sees, 0 until someone makes one current.
   uint64 current_scene = 4;
-  // Every token, in the order they were made.
   repeated Token tokens = 5;
 }
 
-// Someone connected who has said who they are.
 message Player {
-  // Unique per player session; names can repeat.
   uint64 id = 1;
   string name = 2;
 }
 
-// Someone joined the room, or changed their name.
 message PlayerJoined {
   Player player = 1;
 }
 
-// A player left the room.
 message PlayerLeft {
   uint64 id = 1;
 }
 
-// Another scene became current: a new one made current, or an existing one
-// dragged onto the canvas. Always sent after the scene's `SceneAdded`.
 message SceneChanged {
   reserved 1;
   uint64 scene_id = 2;
 }
 
-// Someone made a new scene. Sent to every connection, before the scene can
-// become current.
 message SceneAdded {
   Scene scene = 1;
 }
 
-// A map with everything placed on it.
 message Scene {
-  // Assigned by the server, unique within the room, never 0. Separate from
-  // the map's id: a scene refers to its map.
   uint64 id = 3;
   MapRef map = 1;
-  // The map's grid. It belongs to the map rather than the scene, so it stays
-  // with the map whichever scene shows it; `GridChanged` keeps it up to date.
   Grid grid = 2;
-  // Shown in the Asset Rail, e.g. the dropped file's name. May be empty.
   string name = 4;
-  // The tokens placed on the scene, in the order they were placed.
   repeated PlacedToken placed = 5;
 }
 
-// A token placed on a scene. Its size comes from the map's grid when it is
-// drawn, so it follows the squares if the grid is realigned.
 message PlacedToken {
-  // Assigned by the server, unique within the room, never 0.
   uint64 id = 1;
-  // The token placed (see `Token.id`).
   uint64 token_id = 2;
-  // Where the middle of its footprint is, in map pixels.
   double x = 3;
   double y = 4;
 }
 
-// Someone placed a token on scene `scene_id`. Sent to every connection,
-// including the one that placed it.
 message TokenPlaced {
   uint64 scene_id = 1;
   PlacedToken placed = 2;
-  // The `PlaceToken`'s `request_id`, so the client that placed it can tell
-  // its own placement apart.
   uint64 request_id = 3;
 }
 
-// Placed token `placed_id` was taken off scene `scene_id`. Sent to every
-// connection, including the one that removed it.
 message TokenRemoved {
   uint64 scene_id = 1;
   uint64 placed_id = 2;
 }
 
-// A placed token on scene `scene_id` moved, with the middle of its footprint
-// now at (`x`, `y`) in map pixels. Sent to every connection, including the
-// one moving it.
 message TokenMoved {
   uint64 scene_id = 1;
   uint64 placed_id = 2;
@@ -133,63 +91,35 @@ message TokenMoved {
   double y = 4;
 }
 
-// How a map's grid lies over its image. Grid space has one unit per square,
-// with grid lines at whole numbers.
 message Grid {
-  // Row-major 3×3 homogeneous matrix M taking grid points to map pixels:
-  // (x', y', w') = M · (x, y, 1), drawn at (x' / w', y' / w'). The server
-  // always sends 9 numbers. From a client, empty means identity; anything
-  // other than 9 finite numbers with a non-zero determinant is ignored.
   repeated double transform = 1;
-  // Whether to draw the grid lines.
   bool show = 2;
-  // What one square measures, e.g. 5 "ft": `distance` in `unit`. The unit is
-  // free text so any scale works (e.g. 10 "leagues"). From a client, a
-  // distance that isn't a finite number above 0, or a unit longer than 16
-  // characters, is ignored.
   double distance = 3;
   string unit = 4;
 }
 
-// Someone set a map's grid. Sent to every connection, including the one that
-// set it.
 message GridChanged {
-  // The map the grid belongs to (see `MapRef.id`).
   bytes map_id = 1;
   Grid grid = 2;
 }
 
-// A token in the asset library: an image to place on scenes, covering
-// `width` × `height` squares.
 message Token {
-  // Assigned by the server, unique within the room, never 0. Separate from
-  // the image's id.
   uint64 id = 1;
-  // SHA-256 of the image bytes; served at `/api/token/<lowercase hex>`.
   bytes image_id = 2;
-  // Shown in the Asset Rail, e.g. the dropped file's name. May be empty.
   string name = 3;
-  // The token's footprint, in squares; e.g. 2 × 2 for a large creature.
   double width = 4;
   double height = 5;
-  // How the image fits its footprint: a row-major 3×3 matrix taking
-  // footprint points to image pixels, as `Grid.transform` takes grid points
-  // to map pixels. The footprint spans (0, 0) to (width, height).
   repeated double transform = 6;
 }
 
-// Someone made a new token. Sent to every connection.
 message TokenAdded {
   Token token = 1;
 }
 
-// A map image, served at `/api/map/<lowercase hex of id>`.
 message MapRef {
-  // SHA-256 of the image bytes.
   bytes id = 1;
 }
 
-// Everything the client sends.
 message ClientMessage {
   oneof body {
     Join join = 1;
@@ -204,70 +134,40 @@ message ClientMessage {
   }
 }
 
-// The body of `PUT /api/map`'s response.
 message MapUploaded {
   MapRef map = 1;
-  // Whether the room already has a scene for the map.
   bool has_scene = 2;
 }
 
-// Makes a scene for map `map_id`, uploaded beforehand with `PUT /api/map`. A
-// map that already has a scene keeps it, with its name. Ignored unless the
-// room holds the map, `grid`, if set, is usable (see `Grid`), and `name` fits.
 message CreateScene {
   bytes map_id = 1;
-  // The map's new grid; unset keeps the one it has.
   Grid grid = 2;
-  // Whether everyone switches to the scene.
   bool current = 3;
-  // The new scene's name: trimmed, at most 64 characters, may be empty.
   string name = 4;
 }
 
-// The body of `PUT /api/token`'s response.
 message TokenUploaded {
-  // SHA-256 of the image bytes.
   bytes image_id = 1;
-  // Whether the room already has a token for the image.
   bool has_token = 2;
 }
 
-// Makes a token for image `image_id`, uploaded beforehand with
-// `PUT /api/token`. An image that already has a token keeps it as it is.
-// Ignored unless the room holds the image, `name` fits, `width` and `height`
-// are finite numbers above 0, and `transform` is usable (see `Grid`).
 message CreateToken {
   bytes image_id = 1;
-  // The new token's name: trimmed, at most 64 characters, may be empty.
   string name = 2;
-  // See `Token`.
   double width = 3;
   double height = 4;
   repeated double transform = 5;
 }
 
-// Places token `token_id` with the middle of its footprint at (`x`, `y`) in
-// map pixels. Ignored unless `scene_id` is the current scene, so a drop aimed
-// at a scene that was just replaced can't land on the new one, the room holds
-// the token, the coordinates are finite, and `restore_id`, if set, can be
-// reused.
 message PlaceToken {
   uint64 scene_id = 1;
   uint64 token_id = 2;
   double x = 3;
   double y = 4;
-  // Chosen by the client, at random, and echoed in `TokenPlaced`.
   uint64 request_id = 5;
-  // The id of a removed placed token to put back with the same id, such as
-  // when redoing; 0 for a new id. Only ids the room has given out before and
-  // that no scene uses can be reused.
   uint64 restore_id = 6;
 }
 
-// Moves placed token `placed_id` so the middle of its footprint is at
-// (`x`, `y`) in map pixels. Sent as it is dragged, so everyone sees it move.
-// Ignored unless `scene_id` is the current scene, it holds that placed token,
-// and the coordinates are finite.
 message MoveToken {
   uint64 scene_id = 1;
   uint64 placed_id = 2;
@@ -275,38 +175,26 @@ message MoveToken {
   double y = 4;
 }
 
-// Takes placed token `placed_id` off scene `scene_id`; the token stays in the
-// library. Ignored unless `scene_id` is the current scene and it holds that
-// placed token.
 message RemoveToken {
   uint64 scene_id = 1;
   uint64 placed_id = 2;
 }
 
-// Switches everyone to scene `scene_id`. Ignored unless the room holds it.
 message SetCurrentScene {
   uint64 scene_id = 1;
 }
 
-// Replaces the grid of map `map_id`. Ignored unless that is the current map,
-// so a change aimed at a map that was just replaced can't land on the new one.
 message SetGrid {
   bytes map_id = 1;
   Grid grid = 2;
 }
 
-// A transient "look here" marker at a spot in map coordinates (or centered void).
 message Ripple {
   double x = 1;
   double y = 2;
 }
 
-// Says who is on this connection. Sent once the name is chosen, and again on
-// every new connection. The server answers with a `Snapshot`.
 message Join {
-  // Trimmed, not blank, at most 32 characters; otherwise ignored.
   string name = 1;
-  // Random per-tab id so a quick reconnect keeps the same player instead of
-  // flickering out and back in. Empty starts a fresh player every time.
   bytes session_id = 2;
 }
