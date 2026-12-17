@@ -1,4 +1,4 @@
-# VTT Persistence, State Synchronization & Undo/Redo Specification
+# VTT Persistence & State Synchronization Specification
 
 ## 1. Architecture Overview & Invariants
 * **Deployment Target:** Single-pod Kubernetes `StatefulSet` backed by an `RWO` PersistentVolumeClaim (`/data`), designed for a single active room with a small group of players sharing one active scene at a time.
@@ -32,39 +32,23 @@
 
 ---
 
-## 3. Client-Only Undo/Redo Specification
-* **Zero Server/Disk Persistence:** Undo and redo stacks live exclusively in client memory. Neither `redb` nor the WebSocket protocol persists or syncs history stacks.
-* **Room-Scoped Shared Timeline:**
-  * Because all connected clients view the same `active_scene_id`, each client maintains a single global (room-scoped) undo/redo stack covering both scene-level actions (token move, variant switch, create/delete) and room-level actions (`SetActiveScene`).
-  * Executing undo or redo emits a standard mutation command over WebSocket, flowing through the normal server validation, version-increment, broadcast, and dirty-flush pipeline.
-* **Version Preconditions & Truncation-on-Conflict:**
-  * Each local undo entry records `(target_id, expected_post_version, inverse_mutation)` (checking `room.version` for scene switches, `scene.version` for scene-wide changes, or `entity.version` for individual tokens).
-  * **Self-Echo Handling:** When the server broadcasts a delta originating from the local client, update the entry's expected version watermark rather than treating the echo as a peer conflict.
-  * **Conflict Invalidation:** When an incoming delta from another peer mutates an entity/room referenced in the local undo stack (raising its version past `expected_post_version`), truncate the undo stack from that conflicting entry upward (and clear the redo stack) rather than punching holes in the middle of the stack.
-  * **Precondition Check on Undo:** Before dispatching an undo inverse mutation, verify the target still exists and matches `expected_post_version` (or `!exists` when undoing a deletion). Clear the redo stack whenever a new local mutation is pushed.
-
----
-
-## 4. Rejected Approaches
+## 3. Rejected Approaches
 * **External Relational Database (PostgreSQL) & SQL Migrations:** Rejected to avoid multi-container operational overhead, schema migration tooling, and connection pooling for a single-pod personal deployment.
 * **Hand-Rolled Multi-File Protobuf Snapshots (`room.pb` + `scenes/*.pb` + `.bak` rotation):** Rejected because maintaining cross-file consistency, temp-file atomic renames, and orphan cleanup reimplements database journaling poorly compared to `redb` transactions.
 * **Single Monolithic `runtime.pb` Including Blobs:** Rejected because embedding multi-megabyte battlemaps inside a single Protobuf file causes severe serialization and write amplification on minor metadata/token updates.
 * **Mounting S3 FUSE/CSI Across All of `/data`:** Rejected for `redb` / mutable state files because object storage lacks true POSIX atomic `rename()` semantics and turns periodic state flushes into high-latency HTTP calls. Only `/data/blobs/` is S3-mount compatible.
-* **Server-Persisted Global Undo/Redo Log:** Rejected due to high write churn on minor token nudges, schema bloat, and unpredictable `Ctrl+Z` behavior when multiple players edit concurrently.
-* **Silent Step-Skipping on Conflicting Undo Entries:** Rejected because removing middle entries silently shifts the user's mental count of recent actions; truncating from the conflict point upward keeps remaining undo history contiguous and bounded.
 
 ---
 
-## 5. Implementation Latitude
+## 4. Implementation Latitude
 * **Schema & Protobuf Definitions:** Exact `.proto` package layout, message field numbers, `oneof` mutation variants, and `redb` table key/value encodings (e.g., UUID strings vs. 16-byte raw UUIDs).
 * **Concurrency Primitives:** Choice between a dedicated persistence worker channel (`mpsc` / `watch`) or `Arc<Database>` with `tokio::task::spawn_blocking` for debounced flushes and on-demand scans.
-* **Client State & UI Plumbing:** Frontend state container structure, WebSocket reconnect/resync backoff strategy, and optional non-intrusive toast/feedback when an undo step is invalidated by a peer edit.
+* **Client State & UI Plumbing:** Frontend state container structure and WebSocket reconnect/resync backoff strategy.
 * **Blob Serving & Caching:** HTTP cache headers (`Cache-Control: immutable`), MIME/extension validation, and client-side texture/URL caching implementation.
 
 ---
 
-## 6. Verify Against Codebase
+## 5. Verify Against Codebase
 * **Existing Crate & Build Setup:** Check `Cargo.toml`, `build.rs`, and existing `.proto` files to align with current `prost`/`tonic`, `tokio`, `redb`, and WebSocket framework versions (e.g., `axum`, `actix-web`, or `warp`).
 * **Existing Asset & Scene Types:** Inspect any existing `Scene`, `Map`, `Token`, or `Room` structs/messages to ensure `version` fields, `map_id` references, and `TokenAsset` variant arrays map cleanly onto existing code.
-* **Authentication / Client Identity:** Verify how connected clients are identified on WebSocket sessions (needed so clients can distinguish their own mutation echoes from peer mutations during undo conflict checks).
 * **Data Directory & K8s Manifests:** Confirm the configured mount path (assumed `/data`) and existing `SIGTERM` shutdown hooks in the server entrypoint and Kubernetes deployment manifests.

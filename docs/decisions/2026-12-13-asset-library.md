@@ -54,8 +54,9 @@ right edge. Scenes need a home too.
 
 ## Consequences
 
-- Switching scenes by accident affects everyone, so it needs to be easy to
-  undo.
+- Switching scenes by accident affects everyone. Dragging the previous scene
+  back from the Asset Rail puts it right, so scene switches aren't
+  [undoable](2026-12-17-undo.md).
 - Assets carry tags. How tags, variants and their order are stored is part of
   persistence, which is undecided.
 - How tags are added and removed, and whether an image dropped into an open

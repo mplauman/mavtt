@@ -34,6 +34,12 @@ decisions it needs before the work starts.
   - Work: the Tool Dock, starting with ruler mode for newcomers to discover;
     holding `r` measures too, for keyboard users
   - Decisions: none open
+- [ ] **Undo token moves**
+  - Outcome: undo takes back your last token move, and redo puts it back,
+    for everyone; undo stops at a token someone else has moved since
+  - Work: undo and redo stacks in the client, one step per drag, cleared on
+    scene changes; `Ctrl`/`Cmd`+`Z` and `Shift`+`Ctrl`/`Cmd`+`Z`
+  - Decisions: [Undo](../docs/decisions/2026-12-17-undo.md)
 
 ## Inbox
 
@@ -79,15 +85,6 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   gridded-square image to spin up fresh scenes to draw on)
 - Keyboard shortcuts so I can work it like a lot of TUIs (`/` opens asset
   search)
-- undo/redo functionality
-  - Likely tied to a scene; model scene edits as operations (move token, add
-    token, set scale...) so undo and WebSocket sync share one mechanism
-  - Undo only your own changes, or anyone's? (Per-user implies ops record an
-    author; ties into picking a name)
-  - What's undoable? Token moves/placement yes; switching scenes yes (it's a
-    drag that affects everyone); camera pan/zoom probably not (local view
-    state)
-  - History lifetime: session only, or persisted with the scene?
 - More Tool Dock tools after the ruler: select (rectangle, lasso), move
   (ruler, no ruler), pointer
   - If we keep this list small enough we won't need sub-menues
