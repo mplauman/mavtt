@@ -37,6 +37,38 @@ decisions it needs before the work starts.
     reusing the ruler's measuring
   - Decisions: whether other players see the ruler while someone moves a
     token, or only the mover does
+- [ ] **Select tokens**
+  - Outcome: click a placed token to select it, and add or take away more to
+    select several. The selection is yours alone, like the ruler, and isn't
+    an undo step; it clears on scene changes
+  - Work: drawing the selection; telling a click that selects from a drag
+    that moves or pans
+  - Decisions: the gestures, e.g. `Shift`+click to add, a rectangle in a
+    select tool from the Tool Dock, clicking empty map to clear
+- [ ] **Delete selected tokens**
+  - Outcome: `Delete` or `Backspace` removes the selected tokens for
+    everyone, as one undo step; redo puts them all back
+  - Work: undo steps covering several placements at once, on top of
+    `RemoveToken` and restoring ids
+  - Decisions: none open
+- [ ] **Move selected tokens**
+  - Outcome: dragging any selected token moves them all together, for
+    everyone, as one undo step
+  - Work: grouped moves and their undo
+  - Decisions: one `MoveToken` per token per pointer move, or a message
+    moving several at once (a big group could overflow the room's change
+    buffer); how it fits with measuring token moves
+- [ ] **Edit and delete assets**
+  - Outcome: scenes and tokens in the Asset Rail get edit and delete
+    buttons. Edit reopens the alignment dialog for a scene's map, or the
+    sizing dialog for a token. Delete asks to confirm first. Neither is
+    undoable: the library sits outside play. Deleting the current scene
+    leaves everyone with no scene
+  - Work: messages to change a token's size and to delete scenes and tokens;
+    the buttons and the confirmation
+  - Decisions: what deleting a token does to its placements on scenes (e.g.
+    counting where it's used, and showing that in the confirmation or
+    refusing until it's unused); whether a scene's map is deleted with it
 
 ## Inbox
 
@@ -44,18 +76,14 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders. Fuller designs live in [proposals](proposals/).
 
-- Removing placed tokens by hand (e.g. `Delete` on a token, or dragging it
-  back to the Asset Rail). The server already supports it for undo
-  ([decision](../docs/decisions/2026-12-17-undo-placements.md)); needs a way
-  to pick the token, and must be undoable too
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
 - Removing maps: images are uploaded on drop, so cancelling the alignment
   dialog (or closing the page mid-dialog) leaves new maps on the server with
   no scene, in memory until restart. Needs deleting, or cleanup of maps no
-  scene uses, especially once maps persist. Removing scenes (e.g. from the
-  Asset Rail) too. Waits while everything is in memory
+  scene uses, especially once maps persist. Waits while everything is in
+  memory
 - Persistence: save scenes, maps and tokens on the server so they survive a
   restart; replaces the in-memory map. Encoded as binary protobuf
   ([decision](../docs/decisions/2026-12-13-serialization-format.md)); how it's
