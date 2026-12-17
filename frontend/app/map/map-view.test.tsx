@@ -506,3 +506,21 @@ test("the ruler needs a shown map to measure on", () => {
   render(<MapView mapId={null} tool="ruler" />);
   expect(grabs.onGrab!({ x: 0, y: 0 })).toBe(false);
 });
+
+test("dragging a token measures how far it has moved, until it is dropped", async () => {
+  await goblinOnTheMap();
+  expect(rulerOf()).toBeNull();
+
+  act(() => {
+    grabs.onGrab!({ x: 150, y: 60 });
+  });
+  expect(rulerOf()).toBeNull();
+
+  // Two 96 px squares right: the ruler runs from the token's middle, not the pointer.
+  act(() => grabs.onGrabMove!({ x: 342, y: 60 }));
+  expect(rulerOf()).toEqual({ from: { x: 144, y: 48 }, to: { x: 336, y: 48 }, label: "10 ft" });
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "false");
+
+  act(() => grabs.onGrabEnd!());
+  expect(rulerOf()).toBeNull();
+});

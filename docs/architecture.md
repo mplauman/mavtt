@@ -196,7 +196,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   switches to it; new ones open the alignment dialog, and become scenes on
   confirm. A scene dragged from the Asset Rail onto it becomes current; a
   token dragged onto a shown map is placed where it lands. Dragging a placed
-  token by its footprint moves it for everyone; dragging elsewhere pans. With
+  token by its footprint moves it for everyone, showing only the mover a
+  ruler from where it started; dragging elsewhere pans. With
   the ruler, dragging measures instead, seen only on this page and gone on
   release
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new

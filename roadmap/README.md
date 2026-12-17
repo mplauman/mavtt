@@ -9,13 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Ruler**
-  - Outcome: drag to measure a straight-line distance in the current map's
-    units. The ruler is local: nobody else sees it. No snapping, so it works
-    the same on maps with and without a grid
-  - Work: the Tool Dock, starting with ruler mode for newcomers to discover;
-    holding `r` measures too, for keyboard users
-  - Decisions: none open
 - [x] **Undo token moves**
   - Outcome: undo takes back your last token move, and redo puts it back,
     for everyone; undo stops at a token someone else has moved since
@@ -28,15 +21,14 @@ decisions it needs before the work starts.
   - Work: removing placed tokens; telling the placing client its placement's
     id; restoring a placement with its old id on redo
   - Decisions: [Undo placements](../docs/decisions/2026-12-17-undo-placements.md)
-- [ ] **Measure token moves**
+- [x] **Measure token moves**
   - Outcome: dragging a placed token always shows a ruler from where it
     started to where it is, so you see how far it moved. No separate
     measuring move mode; moves still don't snap, and the ruler is easy to
-    ignore
+    ignore. Only the mover sees it
   - Work: the ruler drawn during token drags, from the token's starting spot,
     reusing the ruler's measuring
-  - Decisions: whether other players see the ruler while someone moves a
-    token, or only the mover does
+  - Decisions: none open
 - [ ] **Select tokens**
   - Outcome: click a placed token to select it, and add or take away more to
     select several. The selection is yours alone, like the ruler, and isn't

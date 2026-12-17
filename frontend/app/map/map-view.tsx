@@ -72,7 +72,7 @@ export function MapView({
   }, []);
   const shown = !!mapId && image?.id === mapId;
 
-  const held = useRef<{ id: string; offset: Point; last: Point | null } | null>(null);
+  const held = useRef<{ id: string; start: Point; offset: Point; last: Point | null } | null>(null);
 
   const [ruler, setRuler] = useState<Ruler | null>(null);
 
@@ -84,8 +84,8 @@ export function MapView({
   };
 
   const drag = (at: Point) => {
-    dragToken(at);
-    setRuler((r) => r && { from: r.from, to: at });
+    if (held.current) dragToken(at);
+    else setRuler((r) => r && { from: r.from, to: at });
   };
 
   const release = () => {
@@ -100,7 +100,7 @@ export function MapView({
       return token && placedMatrix(grid.transform, token, p) && onFootprint(grid.transform, token, p, at);
     });
     if (!hit) return false;
-    held.current = { id: hit.id, offset: { x: hit.x - at.x, y: hit.y - at.y }, last: null };
+    held.current = { id: hit.id, start: { x: hit.x, y: hit.y }, offset: { x: hit.x - at.x, y: hit.y - at.y }, last: null };
     return true;
   };
 
@@ -108,6 +108,7 @@ export function MapView({
     const token = held.current;
     if (!token) return;
     token.last = { x: at.x + token.offset.x, y: at.y + token.offset.y };
+    setRuler({ from: token.start, to: token.last });
     onMoveToken?.(token.id, token.last, false);
   };
 
