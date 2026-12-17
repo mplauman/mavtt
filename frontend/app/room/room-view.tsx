@@ -122,6 +122,8 @@ export function RoomView({ reload = reloadPage }: Props) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const removeTokens = useCallback((placedIds: string[]) => room.current?.removeTokens(placedIds), []);
+
   const undo = useCallback(() => room.current?.undo(), []);
   const redo = useCallback(() => room.current?.redo(), []);
 
@@ -174,6 +176,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         placed={placed}
         onPlaceToken={placeToken}
         onMoveToken={moveToken}
+        onRemoveTokens={removeTokens}
         tool={tool.active}
       />
       <div className="pointer-events-none fixed inset-0">

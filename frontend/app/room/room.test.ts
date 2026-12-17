@@ -846,3 +846,27 @@ test("a placement someone has moved since isn't removed", () => {
   room.undo();
   expect(latest().removals).toEqual([]);
 });
+
+test("removes several tokens for everyone as one undo step", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  placeOwn(room, BigInt(2), { x: 30, y: 40 });
+
+  room.removeTokens(["1", "2", "9"]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([]);
+  expect(latest().removals).toEqual([
+    { sceneId: BigInt(1), placedId: BigInt(1) },
+    { sceneId: BigInt(1), placedId: BigInt(2) },
+  ]);
+
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([
+    { id: "1", tokenId: "7", x: 10, y: 20 },
+    { id: "2", tokenId: "7", x: 30, y: 40 },
+  ]);
+  expect(latest().placements.slice(-2).map((p) => p.restoreId)).toEqual([BigInt(1), BigInt(2)]);
+
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
+});

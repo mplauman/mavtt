@@ -13,7 +13,7 @@ import {
 } from "../../gen/mavtt/v1/room_pb";
 import type { Point } from "../map/camera";
 import { DEFAULT_GRID, type Grid, type Matrix, toMatrix } from "../map/grid";
-import { EMPTY, type History, type Outcome, type Spot, record, redo, undo } from "./undo";
+import { type Change, EMPTY, type History, type Outcome, type Spot, record, redo, undo } from "./undo";
 
 export type RoomStatus = "connecting" | "connected" | "reconnecting";
 
@@ -56,6 +56,7 @@ export type Room = {
   createToken(token: NewToken): void;
   placeToken(tokenId: string, at: Point): void;
   moveToken(placedId: string, at: Point, done: boolean): void;
+  removeTokens(placedIds: string[]): void;
   undo(): void;
   redo(): void;
   stop(): void;
@@ -262,12 +263,14 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           addPlaced(sceneId, placed);
           if (requests.delete(requestId) && sceneId === currentScene) {
             setHistory(
-              record(history, {
-                placedId: String(placed.id),
-                tokenId: String(placed.tokenId),
-                before: null,
-                after: { x: placed.x, y: placed.y },
-              }),
+              record(history, [
+                {
+                  placedId: String(placed.id),
+                  tokenId: String(placed.tokenId),
+                  before: null,
+                  after: { x: placed.x, y: placed.y },
+                },
+              ]),
             );
           }
           break;
@@ -324,9 +327,8 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     };
   };
 
-  const replay = ({ history: next, change }: Outcome) => {
-    setHistory(next);
-    if (!change || !currentScene) return;
+  const apply = (change: Change) => {
+    if (!currentScene) return;
     const sceneId = currentScene;
     const placedId = BigInt(change.placedId);
     const { from, to } = change;
@@ -341,6 +343,11 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       movePlaced(sceneId, placedId, to.x, to.y);
       send({ body: { case: "moveToken", value: { sceneId, placedId, x: to.x, y: to.y } } });
     }
+  };
+
+  const replay = ({ history: next, changes }: Outcome) => {
+    setHistory(next);
+    changes.forEach(apply);
   };
 
   const spotOf = (placedId: string) => spot(BigInt(placedId));
@@ -397,10 +404,19 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       const tokenId = placedOf(id)?.tokenId;
       movePlaced(currentScene, id, at.x, at.y);
       if (done && dragStart && tokenId !== undefined) {
-        setHistory(record(history, { placedId, tokenId: String(tokenId), before: dragStart, after: at }));
+        setHistory(record(history, [{ placedId, tokenId: String(tokenId), before: dragStart, after: at }]));
       }
       if (done) dragStart = null;
       send({ body: { case: "moveToken", value: { sceneId: currentScene, placedId: id, x: at.x, y: at.y } } });
+    },
+    removeTokens: (placedIds) => {
+      if (!currentScene || held !== null) return;
+      const edits = placedIds.flatMap((placedId) => {
+        const placed = placedOf(BigInt(placedId));
+        return placed ? [{ placedId, tokenId: String(placed.tokenId), before: { x: placed.x, y: placed.y }, after: null }] : [];
+      });
+      setHistory(record(history, edits));
+      for (const { placedId, tokenId, before } of edits) apply({ placedId, tokenId, from: before, to: null });
     },
     undo: () => {
       if (held === null) replay(undo(history, spotOf));

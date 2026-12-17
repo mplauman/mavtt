@@ -9,12 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Undo token placements**
-  - Outcome: undo takes back your last placement too, removing the token for
-    everyone, and redo puts it back
-  - Work: removing placed tokens; telling the placing client its placement's
-    id; restoring a placement with its old id on redo
-  - Decisions: [Undo placements](../docs/decisions/2026-12-17-undo-placements.md)
 - [x] **Measure token moves**
   - Outcome: dragging a placed token always shows a ruler from where it
     started to where it is, so you see how far it moved. No separate
@@ -32,7 +26,7 @@ decisions it needs before the work starts.
   - Decisions: none open. Click selects one token, `Shift`+click adds or
     takes away, `Shift`+drag on empty map adds what a rectangle touches, and
     a click on empty map clears
-- [ ] **Delete selected tokens**
+- [x] **Delete selected tokens**
   - Outcome: `Delete` or `Backspace` removes the selected tokens for
     everyone, as one undo step; redo puts them all back
   - Work: undo steps covering several placements at once, on top of

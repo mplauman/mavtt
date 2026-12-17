@@ -14,7 +14,7 @@ import { footprintCorners, onFootprint, placedMatrix, touchesRect } from "./plac
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
 import { type Ruler, rulerLabel } from "./ruler";
-import { DEFAULT_TOOL, type Tool } from "../tools/tools";
+import { DEFAULT_TOOL, type Tool, typing } from "../tools/tools";
 import { IMAGE_TYPES, MAX_MAP_BYTES, type UploadError, fetchMap, uploadMap } from "./upload";
 
 const uploadMessages: Record<UploadError, string> = {
@@ -24,6 +24,8 @@ const uploadMessages: Record<UploadError, string> = {
 };
 
 export type NewScene = { mapId: Uint8Array; grid: Grid | null; current: boolean; name: string };
+
+export const DELETE_KEYS = ["Delete", "Backspace"];
 
 const nameOf = (image: Blob) => (image instanceof File ? assetName(image.name) : "");
 
@@ -41,6 +43,7 @@ type Props = {
   placed?: Placed[];
   onPlaceToken?: (tokenId: string, at: Point) => void;
   onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
+  onRemoveTokens?: (placedIds: string[]) => void;
   tool?: Tool;
 };
 
@@ -56,6 +59,7 @@ export function MapView({
   placed = [],
   onPlaceToken,
   onMoveToken,
+  onRemoveTokens,
   tool = DEFAULT_TOOL,
 }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
@@ -150,6 +154,17 @@ export function MapView({
     setMarquee(null);
     setRuler(null);
   };
+
+  useEffect(() => {
+    if (selected.length === 0) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!DELETE_KEYS.includes(event.key) || typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      onRemoveTokens?.(selected);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selected, onRemoveTokens]);
 
   const tap = (_at: Point, keys: Keys) => {
     if (!keys.shift) select([]);

@@ -543,13 +543,15 @@ test("dragging a token measures how far it has moved, until it is dropped", asyn
 const SHIFT = { shift: true };
 
 /** The room's map with goblins placed as tokens 7 (on the square from (96, 0)) and 8 (on the square from (288, 0)). */
-async function goblinsOnTheMap() {
+async function goblinsOnTheMap(onRemoveTokens = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   const placed = [
     { id: "7", tokenId: "1", x: 144, y: 48 },
     { id: "8", tokenId: "1", x: 336, y: 48 },
   ];
-  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} onMoveToken={vi.fn()} />);
+  render(
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} onMoveToken={vi.fn()} onRemoveTokens={onRemoveTokens} />,
+  );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
 }
 
@@ -653,4 +655,21 @@ test("the selection is forgotten on another scene, and drops tokens no longer pl
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
   rerender(<MapView mapId="cd34" grid={ALIGNED} tokens={[GOBLIN]} placed={placed.slice(1)} />);
   expect(outlined()).toEqual([]);
+});
+
+test("Delete or Backspace removes the selected tokens", async () => {
+  const onRemoveTokens = vi.fn();
+  await goblinsOnTheMap(onRemoveTokens);
+  fireEvent.keyDown(window, { key: "Delete" });
+  expect(onRemoveTokens).not.toHaveBeenCalled();
+
+  click({ x: 150, y: 60 });
+  click({ x: 340, y: 60 }, SHIFT);
+  fireEvent.keyDown(window, { key: "Delete" });
+  expect(onRemoveTokens).toHaveBeenLastCalledWith(["7", "8"]);
+  fireEvent.keyDown(window, { key: "Backspace" });
+  expect(onRemoveTokens).toHaveBeenCalledTimes(2);
+
+  fireEvent.keyDown(window, { key: "Delete", metaKey: true });
+  expect(onRemoveTokens).toHaveBeenCalledTimes(2);
 });

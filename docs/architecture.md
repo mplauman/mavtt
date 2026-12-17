@@ -127,7 +127,7 @@ placement, and the coordinates are finite. The dragging client moves the token
 at once and ignores `TokenMoved` for it until the drag ends.
 
 The client sends `RemoveToken` with the current scene's id and a placement's
-id when undoing that placement; there is no other way to remove one yet. The
+id when someone deletes it, or undoes placing it. The
 server ignores it unless that scene is current and it holds the placement.
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
@@ -143,8 +143,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes, scene switches, new tokens,
-  placements and moves, undoes and redoes this page's own token placements
-  and moves, and
+  placements and moves, removes tokens, undoes and redoes this page's own token
+  placements, moves and deletes, and
   reports the scenes, tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
@@ -155,7 +155,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   "Reconnecting…" while disconnected; if the server speaks a different
   protocol version it reloads the page once, then asks for a manual refresh
 - [`undo.ts`](../frontend/app/room/undo.ts) holds the undo and redo stacks,
-  one step per placement or drag, each stopping at a token someone else has
+  one step per placement, drag or delete, each stopping at a token someone else has
   changed since
 - [`NamePrompt`](../frontend/app/name/name-prompt.tsx) asks for a name on
   every visit, filled in from `localStorage`
@@ -202,7 +202,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   release. Clicking a token selects it alone, `Shift`+click adds or takes it
   away, `Shift`+dragging on empty map adds the tokens a rectangle touches,
   and clicking empty map clears; the selection is this page's alone, and
-  outlined
+  outlined. `Delete` or `Backspace` removes the selected tokens for everyone
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn

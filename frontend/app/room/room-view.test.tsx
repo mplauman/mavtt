@@ -20,6 +20,7 @@ const map = vi.hoisted(() => ({
   placed: [] as Placed[],
   onPlaceToken: null as ((tokenId: string, at: Point) => void) | null,
   onMoveToken: null as ((placedId: string, at: Point, done: boolean) => void) | null,
+  onRemoveTokens: null as ((placedIds: string[]) => void) | null,
   tool: undefined as string | undefined,
 }));
 vi.mock("../map/map-view", () => ({
@@ -34,6 +35,7 @@ vi.mock("../map/map-view", () => ({
     placed = [],
     onPlaceToken,
     onMoveToken,
+    onRemoveTokens,
     tool,
   }: {
     mapId: string | null | undefined;
@@ -46,8 +48,10 @@ vi.mock("../map/map-view", () => ({
     placed?: Placed[];
     onPlaceToken?: (tokenId: string, at: Point) => void;
     onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
+    onRemoveTokens?: (placedIds: string[]) => void;
     tool?: string;
   }) => {
+    map.onRemoveTokens = onRemoveTokens ?? null;
     map.tool = tool;
     map.grid = grid;
     map.ripples = ripples;
@@ -74,6 +78,7 @@ const room = vi.hoisted(() => ({
   createToken: (() => {}) as (token: NewToken) => void,
   placeToken: (() => {}) as (tokenId: string, at: Point) => void,
   moveToken: (() => {}) as (placedId: string, at: Point, done: boolean) => void,
+  removeTokens: (() => {}) as (placedIds: string[]) => void,
   undo: () => {},
   redo: () => {},
   stop: () => {},
@@ -90,6 +95,7 @@ vi.mock("./room", async (importOriginal) => ({
     room.createToken = vi.fn();
     room.placeToken = vi.fn();
     room.moveToken = vi.fn();
+    room.removeTokens = vi.fn();
     room.undo = vi.fn();
     room.redo = vi.fn();
     room.stop = vi.fn();
@@ -102,6 +108,7 @@ vi.mock("./room", async (importOriginal) => ({
       createToken: room.createToken,
       placeToken: room.placeToken,
       moveToken: room.moveToken,
+      removeTokens: room.removeTokens,
       undo: room.undo,
       redo: room.redo,
       stop: room.stop,
@@ -353,4 +360,10 @@ test("the Tool Dock's undo follows what the room says can be undone", () => {
   roomSays((r) => r.onHistory(true, false));
   fireEvent.click(undo);
   expect(room.undo).toHaveBeenCalledTimes(1);
+});
+
+test("the map's deletes reach the room", () => {
+  render(<RoomView />);
+  act(() => map.onRemoveTokens?.(["7", "8"]));
+  expect(room.removeTokens).toHaveBeenCalledWith(["7", "8"]);
 });
