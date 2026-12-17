@@ -131,13 +131,18 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes, scene switches, new tokens,
-  placements and moves, and reports the scenes, tokens, the current map id and grid,
-  the current scene's placed tokens, players, ripples and connection status
+  placements and moves, undoes and redoes this page's own token moves, and
+  reports the scenes, tokens, the current map id and grid, the current
+  scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. `G` shows or
-  hides the grid for everyone. It shows
+  hides the grid for everyone. `Ctrl`/`Cmd`+`Z` undoes this page's last token
+  move and `Shift`+`Ctrl`/`Cmd`+`Z` redoes it
+  ([decision](decisions/2026-12-17-undo.md)). It shows
   "Reconnecting…" while disconnected; if the server speaks a different
   protocol version it reloads the page once, then asks for a manual refresh
+- [`undo.ts`](../frontend/app/room/undo.ts) holds the undo and redo stacks,
+  one step per drag, each stopping at a token someone else has moved since
 - [`NamePrompt`](../frontend/app/name/name-prompt.tsx) asks for a name on
   every visit, filled in from `localStorage`
   ([decision](decisions/2026-12-12-player-names.md))

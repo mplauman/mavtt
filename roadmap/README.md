@@ -9,12 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Place tokens**
-  - Outcome: dragging a token from the rail onto the canvas places it on the
-    current scene where it's dropped, for everyone
-  - Work: placed tokens held by their scene and included when it's sent;
-    drawn through the map's grid transform
-  - Decisions: [Placed tokens](../docs/decisions/2026-12-17-placed-tokens.md)
 - [x] **Move tokens**
   - Outcome: dragging a placed token moves it, and everyone sees it move
   - Work: telling token drags from panning; syncing moves
@@ -26,7 +20,7 @@ decisions it needs before the work starts.
   - Work: the Tool Dock, starting with ruler mode for newcomers to discover;
     holding `r` measures too, for keyboard users
   - Decisions: none open
-- [ ] **Undo token moves**
+- [x] **Undo token moves**
   - Outcome: undo takes back your last token move, and redo puts it back,
     for everyone; undo stops at a token someone else has moved since
   - Work: undo and redo stacks in the client, one step per drag, cleared on
@@ -48,6 +42,9 @@ An untriaged, free-form list of incoming requests that serve as input to the
 list of milestones. These can be badly formatted, poorly thought through, or
 simple placeholders. Fuller designs live in [proposals](proposals/).
 
+- Undo placing tokens: needs a way to remove a placed token, and the placing
+  client to learn the new placement's id, which `TokenPlaced` doesn't say
+  ([decision](../docs/decisions/2026-12-17-undo.md))
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)

@@ -78,6 +78,8 @@ const room = vi.hoisted(() => ({
   createToken: (() => {}) as (token: NewToken) => void,
   placeToken: (() => {}) as (tokenId: string, at: Point) => void,
   moveToken: (() => {}) as (placedId: string, at: Point, done: boolean) => void,
+  undo: () => {},
+  redo: () => {},
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -92,6 +94,8 @@ vi.mock("./room", async (importOriginal) => ({
     room.createToken = vi.fn();
     room.placeToken = vi.fn();
     room.moveToken = vi.fn();
+    room.undo = vi.fn();
+    room.redo = vi.fn();
     room.stop = vi.fn();
     return {
       join: room.join,
@@ -102,6 +106,8 @@ vi.mock("./room", async (importOriginal) => ({
       createToken: room.createToken,
       placeToken: room.placeToken,
       moveToken: room.moveToken,
+      undo: room.undo,
+      redo: room.redo,
       stop: room.stop,
     };
   },
@@ -332,3 +338,21 @@ test("holding R measures until it is released", () => {
   fireEvent.keyDown(screen.getByLabelText("Name"), { key: "r" });
   expect(map.tool).toBe("move");
 });
+
+test("Ctrl or Cmd+Z undoes, and with Shift redoes", () => {
+  render(<RoomView />);
+  expect(fireEvent.keyDown(window, { key: "z", ctrlKey: true })).toBe(false);
+  fireEvent.keyDown(window, { key: "z", metaKey: true });
+  expect(room.undo).toHaveBeenCalledTimes(2);
+
+  fireEvent.keyDown(window, { key: "Z", metaKey: true, shiftKey: true });
+  expect(room.redo).toHaveBeenCalledTimes(1);
+
+  // Plain Z, Alt, and text fields' own undo are left alone.
+  fireEvent.keyDown(window, { key: "z" });
+  fireEvent.keyDown(window, { key: "z", ctrlKey: true, altKey: true });
+  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "z", ctrlKey: true });
+  expect(room.undo).toHaveBeenCalledTimes(2);
+  expect(room.redo).toHaveBeenCalledTimes(1);
+});
+

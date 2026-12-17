@@ -29,6 +29,9 @@ const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 /** Key that shows or hides the map's grid for everyone. */
 export const TOGGLE_GRID_KEY = "g";
 
+/** With `Ctrl` or `Cmd`, undoes this page's last token move; with `Shift` too, redoes it. */
+export const UNDO_KEY = "z";
+
 /**
  * Reloads to pick up a frontend that speaks `serverVersion`, unless this tab
  * already tried that once (a reload that changes nothing would loop forever).
@@ -116,6 +119,18 @@ export function RoomView({ reload = reloadPage }: Props) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [grid]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== UNDO_KEY || typing(event)) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      event.preventDefault();
+      if (event.shiftKey) room.current?.redo();
+      else room.current?.undo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const join = useCallback((name: string) => room.current?.join(name), []);
 

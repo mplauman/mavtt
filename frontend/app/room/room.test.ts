@@ -657,3 +657,104 @@ test("moves nothing before there is a current scene", () => {
   room.moveToken("1", { x: 1, y: 2 }, true);
   expect(latest().moves).toEqual([]);
 });
+
+/** Drags placed token 1 from wherever it is to `to`, as the map does. */
+const drag = (room: ReturnType<typeof connectRoom>, to: { x: number; y: number }) => {
+  room.moveToken("1", { x: to.x - 1, y: to.y - 1 }, false);
+  room.moveToken("1", to, false);
+  room.moveToken("1", to, true);
+};
+
+test("undoes and redoes whole drags, for everyone", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  drag(room, { x: 30, y: 40 });
+  drag(room, { x: 50, y: 60 });
+  latest().moves = [];
+
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 30, y: 40 }]);
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
+  // Nothing older to undo.
+  room.undo();
+  room.redo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 30, y: 40 }]);
+
+  expect(latest().moves).toEqual([
+    { sceneId: BigInt(1), placedId: BigInt(1), x: 30, y: 40 },
+    { sceneId: BigInt(1), placedId: BigInt(1), x: 10, y: 20 },
+    { sceneId: BigInt(1), placedId: BigInt(1), x: 30, y: 40 },
+  ]);
+});
+
+test("undo stops at a token someone else has moved since", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  drag(room, { x: 30, y: 40 });
+  drag(room, { x: 50, y: 60 });
+  latest().receive(tokenMoved(BigInt(1), BigInt(1), 0, 0));
+  latest().moves = [];
+
+  room.undo();
+  // The older drag went with it: someone has moved the token since that too.
+  latest().receive(tokenMoved(BigInt(1), BigInt(1), 50, 60));
+  room.undo();
+
+  expect(latest().moves).toEqual([]);
+});
+
+test("a new drag forgets what could be redone", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  drag(room, { x: 30, y: 40 });
+  room.undo();
+  drag(room, { x: 70, y: 80 });
+  latest().moves = [];
+
+  room.redo();
+  expect(latest().moves).toEqual([]);
+});
+
+test("nothing is undone while a token is held", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  drag(room, { x: 30, y: 40 });
+  room.moveToken("1", { x: 31, y: 41 }, false);
+  latest().moves = [];
+
+  room.undo();
+  expect(latest().moves).toEqual([]);
+});
+
+test("changing scenes forgets every move", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  drag(room, { x: 30, y: 40 });
+  latest().receive(sceneChanged(BigInt(2)));
+  latest().receive(sceneChanged(BigInt(1)));
+  latest().moves = [];
+
+  room.undo();
+  expect(latest().moves).toEqual([]);
+});
+
+test("a fresh snapshot of the same scene keeps what can be undone", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  drag(room, { x: 30, y: 40 });
+  latest().receive(
+    snapshotOf([scene(ID, undefined, BigInt(1), "", [placedToken(BigInt(1), BigInt(7), 30, 40)])], BigInt(1)),
+  );
+  latest().moves = [];
+
+  room.undo();
+  expect(latest().moves).toEqual([{ sceneId: BigInt(1), placedId: BigInt(1), x: 10, y: 20 }]);
+});
+
