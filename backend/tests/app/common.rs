@@ -45,12 +45,23 @@ pub fn put_map(body: impl Into<Body>) -> Request<Body> {
     Request::put("/api/map").body(body.into()).unwrap()
 }
 
+pub fn put_token(body: impl Into<Body>) -> Request<Body> {
+    Request::put("/api/token").body(body.into()).unwrap()
+}
+
 /// The map id the server gives `bytes`.
 pub fn map_id(bytes: &[u8]) -> Vec<u8> {
     Sha256::digest(bytes).to_vec()
 }
 
 pub fn map_path(bytes: &[u8]) -> String {
-    let hex: String = map_id(bytes).iter().map(|b| format!("{b:02x}")).collect();
-    format!("/api/map/{hex}")
+    format!("/api/map/{}", hex(bytes))
+}
+
+pub fn token_path(bytes: &[u8]) -> String {
+    format!("/api/token/{}", hex(bytes))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    map_id(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }

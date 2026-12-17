@@ -9,20 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Align a dropped map**
-  - Outcome: dropping one or more new maps opens a modal alignment dialog
-    with a preview of each image under a fixed-size grid (in screen pixels);
-    the user pans and zooms the preview as usual to line it up. Per map, a
-    show grid checkbox covers maps with no grid in the image, and a make
-    current checkbox (checked by default on the first map, and on at most
-    one map in the drop) picks the scene everyone switches to. Nothing is
-    shared until the dialog is confirmed, when the scenes are created and
-    broadcast with their transforms; closing or cancelling changes nothing
-  - Work: the alignment dialog; turning its pan and zoom into the map's
-    transform; deferring scene changes until confirmation; multi-image drops
-    step through each image with Next or Skip (leave that image out),
-    confirming on the last, and cancelling anywhere aborts the whole drop
-  - Decisions: none open
 - [x] **Grid units**
   - Outcome: each map's grid has a unit per square (e.g. 5 ft) that everyone
     sees, ready for measuring
@@ -41,13 +27,13 @@ decisions it needs before the work starts.
     scene current; internal drags kept apart from desktop file drops
   - Decisions: [Many scenes in memory (revised)](../docs/decisions/2026-12-17-many-scenes-revised.md)
     (`Snapshot` lists every scene)
-- [ ] **Tokens in the Asset Rail**
+- [x] **Tokens in the Asset Rail**
   - Outcome: dropping one or more images on the rail adds them as tokens that
     everyone sees in their rail
   - Work: a token upload endpoint, separate from `PUT /api/map` so each
     response can suit its use; tokens held by the room and synced like scenes;
     every token is 1×1 square until sizing lands
-  - Decisions: none open
+  - Decisions: [Token upload](../docs/decisions/2026-12-17-token-upload.md)
 - [ ] **Token sizing**
   - Outcome: dropping a new token opens a dialog, loosely like map alignment,
     that fits its image to the grid so it sits properly in its squares; the

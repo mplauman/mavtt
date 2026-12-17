@@ -111,6 +111,10 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             );
                             None
                         }
+                        Ok(Some(client_message::Body::CreateToken(create))) => {
+                            connection.room.create_token(&create.image_id, &create.name);
+                            None
+                        }
                         Ok(Some(client_message::Body::SetCurrentScene(set))) => {
                             connection.room.set_current_scene(set.scene_id);
                             None

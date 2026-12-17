@@ -2,7 +2,8 @@
 
 import { type DragEvent as ReactDragEvent, useEffect, useRef, useState } from "react";
 
-import { droppedScene, isSceneDrag, sceneName } from "../rail/scenes";
+import { hasFiles, useFileDrag } from "../drop/file-drag";
+import { droppedScene, isSceneDrag, assetName } from "../rail/scenes";
 import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
 import { type Point } from "./camera";
@@ -10,10 +11,7 @@ import { type Grid } from "./grid";
 import { MapCanvas } from "./map-canvas";
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
-import { MAX_MAP_BYTES, type UploadError, fetchMap, uploadMap } from "./upload";
-
-/** Image types the backend accepts as maps. */
-const MAP_TYPES = ["image/png", "image/jpeg", "image/webp"];
+import { IMAGE_TYPES, MAX_MAP_BYTES, type UploadError, fetchMap, uploadMap } from "./upload";
 
 const uploadMessages: Record<UploadError, string> = {
   "too-large": "That image is larger than 50 MiB.",
@@ -21,15 +19,13 @@ const uploadMessages: Record<UploadError, string> = {
   error: "Could not upload the map.",
 };
 
-const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
-
 /**
  * An uploaded map to make (or reuse) a scene for, with its aligned grid, or
  * `null` to keep the grid it has, and the name a new scene gets.
  */
 export type NewScene = { mapId: Uint8Array; grid: Grid | null; current: boolean; name: string };
 
-const nameOf = (image: Blob) => (image instanceof File ? sceneName(image.name) : "");
+const nameOf = (image: Blob) => (image instanceof File ? assetName(image.name) : "");
 
 /** New images being aligned, and the ids the room gave them. */
 type Dropped = { images: Blob[]; ids: Map<Blob, Uint8Array> };
@@ -51,7 +47,8 @@ type Props = {
 /**
  * The room's map, filling the page. Images dropped anywhere are uploaded; a
  * map the room already has switches everyone to its scene, and new ones open
- * the alignment dialog, becoming scenes once it is confirmed. A scene dragged
+ * the alignment dialog, becoming scenes once it is confirmed. Drops another
+ * surface has handled (e.g. the Asset Rail's) are left alone. A scene dragged
  * from the Asset Rail onto the map is shown to everyone.
  */
 export function MapView({
@@ -67,7 +64,7 @@ export function MapView({
   const [failedId, setFailedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const dragging = useFileDrag();
   const [dropped, setDropped] = useState<Dropped | null>(null);
   // Read by the window's drop listener, which is registered once: whether a
   // drop is still being uploaded or aligned.
@@ -92,33 +89,20 @@ export function MapView({
   }, [mapId]);
 
   useEffect(() => {
-    // dragenter/dragleave fire for every child element; count them so the
-    // overlay only hides when the drag leaves the window.
-    let depth = 0;
-    const onDragEnter = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
-      depth += 1;
-      setDragging(true);
-    };
-    const onDragLeave = (event: DragEvent) => {
-      if (!hasFiles(event)) return;
-      depth = Math.max(0, depth - 1);
-      if (depth === 0) setDragging(false);
-    };
     const onDragOver = (event: DragEvent) => {
       if (hasFiles(event)) event.preventDefault();
     };
     const onDrop = async (event: DragEvent) => {
       if (!hasFiles(event)) return;
+      // Already handled by a surface the files were dropped on.
+      const claimed = event.defaultPrevented;
       event.preventDefault();
-      depth = 0;
-      setDragging(false);
-      if (busy.current) return;
+      if (claimed || busy.current) return;
       const files = Array.from(event.dataTransfer?.files ?? []);
-      const images = files.filter((f) => MAP_TYPES.includes(f.type) && f.size <= MAX_MAP_BYTES);
+      const images = files.filter((f) => IMAGE_TYPES.includes(f.type) && f.size <= MAX_MAP_BYTES);
       if (images.length === 0) {
         if (files.length > 0) {
-          const tooLarge = files.some((f) => MAP_TYPES.includes(f.type));
+          const tooLarge = files.some((f) => IMAGE_TYPES.includes(f.type));
           setUploadError(uploadMessages[tooLarge ? "too-large" : "unsupported"]);
         }
         return;
@@ -154,13 +138,9 @@ export function MapView({
       }
     };
 
-    window.addEventListener("dragenter", onDragEnter);
-    window.addEventListener("dragleave", onDragLeave);
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("drop", onDrop);
     return () => {
-      window.removeEventListener("dragenter", onDragEnter);
-      window.removeEventListener("dragleave", onDragLeave);
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop);
     };

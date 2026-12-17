@@ -4,15 +4,16 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    ClientMessage, CreateScene, Grid, GridChanged, Hello, Join, MapRef, MapUploaded, Player,
-    PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene, SceneAdded, SceneChanged,
-    ServerMessage, SetCurrentScene, SetGrid, Snapshot, client_message, server_message::Body,
+    ClientMessage, CreateScene, CreateToken, Grid, GridChanged, Hello, Join, MapRef, MapUploaded,
+    Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene, SceneAdded, SceneChanged,
+    ServerMessage, SetCurrentScene, SetGrid, Snapshot, Token, TokenAdded, TokenUploaded,
+    client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket, stream::MaybeTlsStream};
 
-use crate::common::{JPEG, PNG, app, map_id, put_map, send};
+use crate::common::{JPEG, PNG, app, map_id, put_map, put_token, send};
 
 struct Server {
     runtime: Runtime,
@@ -73,6 +74,16 @@ impl Server {
             .block_on(send(&self.router, put_map(bytes.to_vec())));
         assert_eq!(reply.status, StatusCode::OK);
         MapUploaded::decode(&reply.body[..]).unwrap().has_scene
+    }
+
+    /// Uploads `bytes` as a token image, and returns whether it already has
+    /// a token.
+    fn upload_token(&self, bytes: &[u8]) -> bool {
+        let reply = self
+            .runtime
+            .block_on(send(&self.router, put_token(bytes.to_vec())));
+        assert_eq!(reply.status, StatusCode::OK);
+        TokenUploaded::decode(&reply.body[..]).unwrap().has_token
     }
 
     /// Uploads `bytes` and makes a scene for them, as confirming the
@@ -150,6 +161,18 @@ impl Client {
                 map_id: map_id(map),
                 grid,
                 current,
+                name: name.to_owned(),
+            })),
+        };
+        self.0
+            .send(Message::Binary(create.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    fn create_token(&mut self, image: &[u8], name: &str) {
+        let create = ClientMessage {
+            body: Some(client_message::Body::CreateToken(CreateToken {
+                image_id: map_id(image),
                 name: name.to_owned(),
             })),
         };
@@ -261,7 +284,20 @@ fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
         players: Vec::new(),
         scenes,
         current_scene: current,
+        tokens: Vec::new(),
     }))
+}
+
+fn token(id: u64, image: &[u8], name: &str) -> Token {
+    Token {
+        id,
+        image_id: map_id(image),
+        name: name.to_owned(),
+    }
+}
+
+fn token_added(token: Token) -> ServerMessage {
+    body(Body::TokenAdded(TokenAdded { token: Some(token) }))
 }
 
 fn scene_added(scene: Scene) -> ServerMessage {
@@ -927,4 +963,71 @@ fn realigning_a_map_that_is_not_current_tells_everyone() {
     server.drop_map(PNG, &SQUARES, true, false);
 
     assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
+}
+
+#[test]
+fn new_tokens_are_added_for_everyone() {
+    let server = Server::start();
+    server.upload_token(PNG);
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.create_token(PNG, "  Goblin  ");
+
+    assert_eq!(sender.next(), token_added(token(1, PNG, "Goblin")));
+    assert_eq!(observer.next(), token_added(token(1, PNG, "Goblin")));
+    assert_eq!(
+        server.connect().next(),
+        body(Body::Snapshot(Snapshot {
+            tokens: vec![token(1, PNG, "Goblin")],
+            ..Snapshot::default()
+        }))
+    );
+}
+
+#[test]
+fn uploading_a_token_image_alone_shows_nothing() {
+    let server = Server::start();
+    let mut client = server.connect();
+    client.next();
+
+    assert!(!server.upload_token(PNG));
+    client.ripple(0.0, 0.0);
+    let mut other = server.connect();
+    assert_eq!(other.next(), snapshot(Vec::new(), 0));
+}
+
+#[test]
+fn an_image_keeps_its_one_token() {
+    let server = Server::start();
+    server.upload_token(PNG);
+    server.upload_token(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_token(PNG, "Goblin");
+    client.create_token(PNG, "Another goblin");
+    client.create_token(JPEG, "Owlbear");
+
+    assert_eq!(client.next(), token_added(token(1, PNG, "Goblin")));
+    assert_eq!(client.next(), token_added(token(2, JPEG, "Owlbear")));
+    assert!(server.upload_token(PNG));
+}
+
+#[test]
+fn tokens_for_images_the_room_does_not_hold_or_long_names_are_ignored() {
+    let server = Server::start();
+    server.upload_token(PNG);
+    // A map is not a token image.
+    server.upload(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_token(JPEG, "Map");
+    client.create_token(PNG, &"x".repeat(65));
+    client.create_token(PNG, &"é".repeat(64));
+
+    assert_eq!(client.next(), token_added(token(1, PNG, &"é".repeat(64))));
 }

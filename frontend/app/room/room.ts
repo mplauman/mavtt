@@ -7,6 +7,7 @@ import {
   ProtocolVersion,
   type Scene,
   ServerMessageSchema,
+  type Token,
 } from "../../gen/mavtt/v1/room_pb";
 import type { Point } from "../map/camera";
 import { DEFAULT_GRID, type Grid, toMatrix } from "../map/grid";
@@ -20,6 +21,9 @@ export type Player = { id: string; name: string };
 /** A scene the room holds, as the Asset Rail lists it. `mapId` is lowercase hex. */
 export type SceneSummary = { id: string; name: string; mapId: string };
 
+/** A token in the asset library, as the Asset Rail lists it. `imageId` is lowercase hex. */
+export type TokenSummary = { id: string; name: string; imageId: string };
+
 export type RoomEvents = {
   /** The active scene's map id (lowercase hex), or `null` if there is none. */
   onMap(id: string | null): void;
@@ -30,6 +34,8 @@ export type RoomEvents = {
    * `null` if there is none.
    */
   onScenes(scenes: SceneSummary[], current: string | null): void;
+  /** Every token, in the order they were made. */
+  onTokens(tokens: TokenSummary[]): void;
   /** Everyone who has joined, in the order they joined. */
   onPlayers(players: Player[]): void;
   /** Another player triggered a "look here" ripple at `point`. */
@@ -54,6 +60,8 @@ export type Room = {
   createScene(mapId: Uint8Array, grid: Grid | null, current: boolean, name: string): void;
   /** Switches everyone to scene `id`, as reported by `onScenes`. */
   showScene(id: string): void;
+  /** Makes a token named `name` for the uploaded image `imageId`, unless it has one. */
+  createToken(imageId: Uint8Array, name: string): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -97,6 +105,12 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) =>
 
 const toPlayer = (p: ProtoPlayer): Player => ({ id: String(p.id), name: p.name });
 
+const toTokenSummary = (token: Token): TokenSummary => ({
+  id: String(token.id),
+  name: token.name,
+  imageId: toHex(token.imageId),
+});
+
 const toSummary = (scene: Scene): SceneSummary => ({
   id: String(scene.id),
   name: scene.name,
@@ -123,6 +137,7 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   // Every scene, as the server sent them, and the current one's id (0 for none).
   let scenes: Scene[] = [];
   let currentScene = BigInt(0);
+  let tokens: Token[] = [];
   // The active scene's map id, as the server sent it.
   let currentMap: Uint8Array | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -147,6 +162,8 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   const reportScenes = () => {
     events.onScenes(scenes.map(toSummary), currentScene ? String(currentScene) : null);
   };
+
+  const reportTokens = () => events.onTokens(tokens.map(toTokenSummary));
 
   const showCurrent = () => {
     const scene = scenes.find((s) => s.id === currentScene && s.map);
@@ -176,8 +193,10 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           currentPlayers = message.body.value.players.map(toPlayer);
           scenes = message.body.value.scenes;
           currentScene = message.body.value.currentScene;
+          tokens = message.body.value.tokens;
           events.onStatus("connected");
           reportScenes();
+          reportTokens();
           showCurrent();
           events.onPlayers(currentPlayers);
           break;
@@ -186,6 +205,14 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           if (added && !scenes.some((s) => s.id === added.id)) {
             scenes = [...scenes, added];
             reportScenes();
+          }
+          break;
+        }
+        case "tokenAdded": {
+          const added = message.body.value.token;
+          if (added && !tokens.some((t) => t.id === added.id)) {
+            tokens = [...tokens, added];
+            reportTokens();
           }
           break;
         }
@@ -260,6 +287,8 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           },
         },
       }),
+    createToken: (imageId, tokenName) =>
+      send({ body: { case: "createToken", value: { imageId, name: tokenName } } }),
     showScene: (id) => send({ body: { case: "setCurrentScene", value: { sceneId: BigInt(id) } } }),
     stop,
   };

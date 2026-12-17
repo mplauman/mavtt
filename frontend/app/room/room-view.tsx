@@ -10,7 +10,15 @@ import { type Ripple, activeRipples } from "../map/ripple";
 import { NamePrompt } from "../name/name-prompt";
 import { PartyPill } from "../party/party-pill";
 import { AssetRail } from "../rail/asset-rail";
-import { type Player, type Room, type RoomStatus, type SceneSummary, connectRoom, roomUrl } from "./room";
+import {
+  type Player,
+  type Room,
+  type RoomStatus,
+  type SceneSummary,
+  type TokenSummary,
+  connectRoom,
+  roomUrl,
+} from "./room";
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 
@@ -54,6 +62,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [mapId, setMapId] = useState<string | null>();
   const [grid, setGrid] = useState<Grid | null>(null);
   const [scenes, setScenes] = useState<{ all: SceneSummary[]; current: string | null }>({ all: [], current: null });
+  const [tokens, setTokens] = useState<TokenSummary[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [status, setStatus] = useState<RoomStatus>("connecting");
@@ -78,6 +87,7 @@ export function RoomView({ reload = reloadPage }: Props) {
       },
       onGrid: setGrid,
       onScenes: (all, current) => setScenes({ all, current }),
+      onTokens: setTokens,
       onPlayers: setPlayers,
       onRipple: addRipple,
       onStatus: setStatus,
@@ -124,6 +134,8 @@ export function RoomView({ reload = reloadPage }: Props) {
 
   const showScene = useCallback((id: string) => room.current?.showScene(id), []);
 
+  const createToken = useCallback((imageId: Uint8Array, name: string) => room.current?.createToken(imageId, name), []);
+
   const pruneRipples = useCallback((now: number) => {
     setRipples((prev) => {
       const next = activeRipples(prev, now);
@@ -147,7 +159,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
           <PartyPill players={players} />
         </div>
-        <AssetRail scenes={scenes.all} current={scenes.current} />
+        <AssetRail scenes={scenes.all} current={scenes.current} tokens={tokens} onCreateToken={createToken} />
         {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}
         {outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
       </div>

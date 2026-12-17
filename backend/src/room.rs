@@ -14,7 +14,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
     self, GridChanged, MapRef, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneAdded,
-    SceneChanged, ServerMessage, Snapshot, server_message::Body,
+    SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, server_message::Body,
 };
 
 /// How many changes a slow client may fall behind before it is sent a fresh
@@ -24,16 +24,16 @@ const CHANGE_BUFFER: usize = 64;
 /// Longest accepted name, in characters, matching the frontend's prompt.
 const MAX_NAME_CHARS: usize = 32;
 
-/// Longest accepted scene name, in characters, matching the frontend.
-const MAX_SCENE_NAME_CHARS: usize = 64;
+/// Longest accepted scene or token name, in characters, matching the frontend.
+const MAX_ASSET_NAME_CHARS: usize = 64;
 
 /// How long a disconnected player stays listed before leaving, so a quick
 /// reconnect doesn't flicker the Party Pill.
 pub const DEFAULT_LEAVE_GRACE: Duration = Duration::from_secs(1);
 
-/// A map image, named by the SHA-256 of its bytes.
+/// An uploaded image, named by the SHA-256 of its bytes.
 #[derive(Clone)]
-pub struct Map {
+pub struct Image {
     pub id: [u8; 32],
     pub bytes: Bytes,
     pub content_type: &'static str,
@@ -101,7 +101,7 @@ impl Default for Grid {
 
 /// A map the room holds, with what belongs to it.
 struct StoredMap {
-    map: Map,
+    map: Image,
     grid: Grid,
 }
 
@@ -110,6 +110,23 @@ struct SceneEntry {
     id: u64,
     map_id: [u8; 32],
     name: String,
+}
+
+/// An image to place on scenes.
+struct TokenEntry {
+    id: u64,
+    image_id: [u8; 32],
+    name: String,
+}
+
+impl TokenEntry {
+    fn to_proto(&self) -> Token {
+        Token {
+            id: self.id,
+            image_id: self.image_id.to_vec(),
+            name: self.name.clone(),
+        }
+    }
 }
 
 struct PlayerEntry {
@@ -129,6 +146,12 @@ struct State {
     current: Option<u64>,
     /// The id the next new scene gets.
     next_scene: u64,
+    /// Every token image the room holds, by id.
+    token_images: HashMap<[u8; 32], Image>,
+    /// Every token, in the order they were made.
+    tokens: Vec<TokenEntry>,
+    /// The id the next new token gets.
+    next_token: u64,
     /// Connections that have joined, in the order they joined.
     players: Vec<PlayerEntry>,
 }
@@ -154,6 +177,9 @@ impl Default for State {
             scenes: Vec::new(),
             current: None,
             next_scene: 1,
+            token_images: HashMap::new(),
+            tokens: Vec::new(),
+            next_token: 1,
             players: Vec::new(),
         }
     }
@@ -212,7 +238,7 @@ impl Room {
     }
 
     /// The map whose id is `id`, if the room holds it.
-    pub fn map(&self, id: &[u8; 32]) -> Option<Map> {
+    pub fn map(&self, id: &[u8; 32]) -> Option<Image> {
         let state = self.state.read().unwrap_or_else(|e| e.into_inner());
         state.maps.get(id).map(|stored| stored.map.clone())
     }
@@ -220,7 +246,7 @@ impl Room {
     /// Keeps `map` unless the room holds it already, and returns whether it
     /// has a scene. Nobody is told: a map is only shown once a scene for it is
     /// made with `create_scene`.
-    pub fn add_map(&self, map: Map) -> bool {
+    pub fn add_map(&self, map: Image) -> bool {
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
         let id = map.id;
         state.maps.entry(id).or_insert_with(|| StoredMap {
@@ -247,7 +273,7 @@ impl Room {
             Some(Some(grid)) => Some(grid),
             None => None,
         };
-        let Some(name) = clean_scene_name(name) else {
+        let Some(name) = clean_asset_name(name) else {
             return;
         };
         let Ok(id) = <[u8; 32]>::try_from(map_id) else {
@@ -281,6 +307,49 @@ impl Room {
         for body in bodies {
             self.broadcast(body);
         }
+    }
+
+    /// The token image whose id is `id`, if the room holds it.
+    pub fn token_image(&self, id: &[u8; 32]) -> Option<Image> {
+        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
+        state.token_images.get(id).cloned()
+    }
+
+    /// Keeps token image `image` unless the room holds it already, and
+    /// returns whether it has a token. Nobody is told: it only shows once a
+    /// token is made for it with `create_token`.
+    pub fn add_token_image(&self, image: Image) -> bool {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let id = image.id;
+        state.token_images.entry(id).or_insert(image);
+        state.tokens.iter().any(|t| t.image_id == id)
+    }
+
+    /// Makes a token named `name` for image `image_id` and tells every
+    /// subscriber. Ignored unless the room holds the image, it has no token
+    /// yet, and `name` fits.
+    pub fn create_token(&self, image_id: &[u8], name: &str) {
+        let Some(name) = clean_asset_name(name) else {
+            return;
+        };
+        let Ok(image_id) = <[u8; 32]>::try_from(image_id) else {
+            return;
+        };
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        if !state.token_images.contains_key(&image_id)
+            || state.tokens.iter().any(|t| t.image_id == image_id)
+        {
+            return;
+        }
+        let token = TokenEntry {
+            id: state.next_token,
+            image_id,
+            name,
+        };
+        state.next_token += 1;
+        let added = token.to_proto();
+        state.tokens.push(token);
+        self.broadcast(Body::TokenAdded(TokenAdded { token: Some(added) }));
     }
 
     /// Makes scene `scene_id` current and tells every subscriber. Ignored
@@ -451,9 +520,9 @@ fn clean_name(raw: &str) -> Option<String> {
 }
 
 /// `raw` trimmed, unless that leaves it too long. Blank is allowed.
-fn clean_scene_name(raw: &str) -> Option<String> {
+fn clean_asset_name(raw: &str) -> Option<String> {
     let name = raw.trim();
-    (name.chars().count() <= MAX_SCENE_NAME_CHARS).then(|| name.to_owned())
+    (name.chars().count() <= MAX_ASSET_NAME_CHARS).then(|| name.to_owned())
 }
 
 fn snapshot(state: &State) -> ServerMessage {
@@ -469,6 +538,7 @@ fn snapshot(state: &State) -> ServerMessage {
             .filter_map(|entry| state.scene(entry))
             .collect(),
         current_scene: state.current.unwrap_or(0),
+        tokens: state.tokens.iter().map(TokenEntry::to_proto).collect(),
     }))
 }
 

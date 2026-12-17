@@ -1,6 +1,8 @@
-use crate::common::{JPEG, PNG, WEBP, app, get, map_id, map_path, put_map, send};
+use crate::common::{
+    JPEG, PNG, WEBP, app, get, map_id, map_path, put_map, put_token, send, token_path,
+};
 use axum::{body::Body, http::StatusCode};
-use mavtt::proto::MapUploaded;
+use mavtt::proto::{MapUploaded, TokenUploaded};
 use prost::Message as _;
 
 #[tokio::test]
@@ -113,4 +115,68 @@ async fn upload_at_the_limit_is_accepted() {
     bytes.resize(mavtt::MAX_MAP_BYTES, 0);
     let reply = send(&app().0, put_map(bytes)).await;
     assert_eq!(reply.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn uploaded_token_image_is_served_at_its_hash_with_its_type() {
+    for (bytes, expected) in [
+        (PNG, "image/png"),
+        (JPEG, "image/jpeg"),
+        (WEBP, "image/webp"),
+    ] {
+        let (app, _) = app();
+        let reply = send(&app, put_token(bytes)).await;
+        assert_eq!(reply.status, StatusCode::OK, "upload of {expected}");
+        assert_eq!(reply.headers["content-type"], "application/x-protobuf");
+        let uploaded = TokenUploaded::decode(&reply.body[..]).unwrap();
+        assert_eq!(uploaded.image_id, map_id(bytes));
+        assert!(!uploaded.has_token);
+
+        let reply = send(&app, get(&token_path(bytes))).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.headers["content-type"], expected);
+        assert_eq!(
+            reply.headers["cache-control"],
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(reply.body, bytes);
+    }
+}
+
+#[tokio::test]
+async fn maps_and_token_images_are_kept_apart() {
+    let (app, _) = app();
+    send(&app, put_map(PNG)).await;
+    send(&app, put_token(JPEG)).await;
+
+    assert_eq!(
+        send(&app, get(&token_path(PNG))).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, get(&map_path(JPEG))).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn non_image_token_upload_is_rejected() {
+    let reply = send(&app().0, put_token("GIF89a not supported")).await;
+    assert_eq!(reply.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
+
+#[tokio::test]
+async fn token_uploads_have_their_own_limit() {
+    let mut bytes = PNG.to_vec();
+    bytes.resize(mavtt::MAX_TOKEN_BYTES, 0);
+    assert_eq!(
+        send(&app().0, put_token(bytes.clone())).await.status,
+        StatusCode::OK
+    );
+
+    bytes.push(0);
+    assert_eq!(
+        send(&app().0, put_token(bytes)).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
 }

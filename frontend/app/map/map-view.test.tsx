@@ -320,3 +320,20 @@ test("drags that aren't scenes or files are left alone", () => {
 
   expect(onShowScene).not.toHaveBeenCalled();
 });
+
+test("files another surface has already taken are left alone", async () => {
+  const onCreateScenes = vi.fn();
+  render(
+    <>
+      <MapView mapId={null} onCreateScenes={onCreateScenes} />
+      <div data-testid="rail" />
+    </>,
+  );
+  const rail = screen.getByTestId("rail");
+  rail.addEventListener("drop", (event) => event.preventDefault());
+
+  await act(async () => fireEvent.drop(rail, { dataTransfer: dataTransfer([png("token")]) }));
+
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});

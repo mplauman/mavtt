@@ -9,7 +9,7 @@ package mavtt.v1;
 // different number in `Hello` reload the page to pick up the new frontend.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 4;
+  PROTOCOL_VERSION_CURRENT = 5;
 }
 
 // Everything the server sends.
@@ -23,6 +23,7 @@ message ServerMessage {
     Ripple ripple = 6;
     GridChanged grid_changed = 7;
     SceneAdded scene_added = 8;
+    TokenAdded token_added = 9;
   }
 }
 
@@ -41,6 +42,8 @@ message Snapshot {
   repeated Scene scenes = 3;
   // The id of the scene everyone sees, 0 until someone makes one current.
   uint64 current_scene = 4;
+  // Every token, in the order they were made.
+  repeated Token tokens = 5;
 }
 
 // Someone connected who has said who they are.
@@ -112,6 +115,23 @@ message GridChanged {
   Grid grid = 2;
 }
 
+// A token in the asset library: an image to place on scenes. Every token is
+// one square for now.
+message Token {
+  // Assigned by the server, unique within the room, never 0. Separate from
+  // the image's id.
+  uint64 id = 1;
+  // SHA-256 of the image bytes; served at `/api/token/<lowercase hex>`.
+  bytes image_id = 2;
+  // Shown in the Asset Rail, e.g. the dropped file's name. May be empty.
+  string name = 3;
+}
+
+// Someone made a new token. Sent to every connection.
+message TokenAdded {
+  Token token = 1;
+}
+
 // A map image, served at `/api/map/<lowercase hex of id>`.
 message MapRef {
   // SHA-256 of the image bytes.
@@ -126,6 +146,7 @@ message ClientMessage {
     SetGrid set_grid = 3;
     CreateScene create_scene = 4;
     SetCurrentScene set_current_scene = 5;
+    CreateToken create_token = 6;
   }
 }
 
@@ -147,6 +168,23 @@ message CreateScene {
   bool current = 3;
   // The new scene's name: trimmed, at most 64 characters, may be empty.
   string name = 4;
+}
+
+// The body of `PUT /api/token`'s response.
+message TokenUploaded {
+  // SHA-256 of the image bytes.
+  bytes image_id = 1;
+  // Whether the room already has a token for the image.
+  bool has_token = 2;
+}
+
+// Makes a token for image `image_id`, uploaded beforehand with
+// `PUT /api/token`. An image that already has a token keeps it, with its name.
+// Ignored unless the room holds the image and `name` fits.
+message CreateToken {
+  bytes image_id = 1;
+  // The new token's name: trimmed, at most 64 characters, may be empty.
+  string name = 2;
 }
 
 // Switches everyone to scene `scene_id`. Ignored unless the room holds it.

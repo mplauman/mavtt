@@ -49,6 +49,7 @@ const room = vi.hoisted(() => ({
   setGrid: (() => {}) as (grid: Grid) => void,
   createScene: (() => {}) as (mapId: Uint8Array, grid: Grid | null, current: boolean, name: string) => void,
   showScene: (() => {}) as (id: string) => void,
+  createToken: (() => {}) as (imageId: Uint8Array, name: string) => void,
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -60,6 +61,7 @@ vi.mock("./room", async (importOriginal) => ({
     room.setGrid = vi.fn();
     room.createScene = vi.fn();
     room.showScene = vi.fn();
+    room.createToken = vi.fn();
     room.stop = vi.fn();
     return {
       join: room.join,
@@ -67,6 +69,7 @@ vi.mock("./room", async (importOriginal) => ({
       setGrid: room.setGrid,
       createScene: room.createScene,
       showScene: room.showScene,
+      createToken: room.createToken,
       stop: room.stop,
     };
   },
@@ -233,4 +236,11 @@ test("new scenes are made with their names", () => {
   const id = new Uint8Array([1]);
   act(() => map.onCreateScenes?.([{ mapId: id, grid: null, current: true, name: "Town" }]));
   expect(room.createScene).toHaveBeenCalledWith(id, null, true, "Town");
+});
+
+test("the Asset Rail lists the room's tokens", () => {
+  render(<RoomView />);
+  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", imageId: "aa" }]));
+  const tokens = screen.getByRole("list", { name: "Tokens", hidden: true });
+  expect(within(tokens).getByRole("listitem", { name: "Goblin", hidden: true })).toBeInTheDocument();
 });

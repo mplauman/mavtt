@@ -7,6 +7,7 @@ import {
   type Player,
   type Scene,
   type ServerMessage,
+  type Token,
   ProtocolVersion,
   ServerMessageSchema,
 } from "../../gen/mavtt/v1/room_pb";
@@ -31,6 +32,8 @@ class FakeSocket {
   scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean; name: string }[] = [];
   /** Scene ids sent in `SetCurrentScene` messages, in order. */
   shown: bigint[] = [];
+  /** `CreateToken` messages, in order. */
+  tokens: { imageId: Uint8Array; name: string }[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -53,6 +56,9 @@ class FakeSocket {
     } else if (message.body.case === "createScene") {
       const { mapId, grid, current, name } = message.body.value;
       this.scenes.push({ mapId, grid, current, name });
+    } else if (message.body.case === "createToken") {
+      const { imageId, name } = message.body.value;
+      this.tokens.push({ imageId, name });
     } else if (message.body.case === "setCurrentScene") {
       this.shown.push(message.body.value.sceneId);
     }
@@ -98,9 +104,24 @@ const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Pla
 /** A snapshot whose only scene, if any, is on map `id` and current. */
 const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"] =>
   snapshotOf(id ? [scene(id)] : [], BigInt(id ? 1 : 0), players);
-const snapshotOf = (scenes: Scene[], currentScene: bigint, players: Player[] = []): ServerMessage["body"] => ({
+const snapshotOf = (
+  scenes: Scene[],
+  currentScene: bigint,
+  players: Player[] = [],
+  tokens: Token[] = [],
+): ServerMessage["body"] => ({
   case: "snapshot",
-  value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players },
+  value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players, tokens },
+});
+const token = (id: bigint, imageId: Uint8Array, name: string): Token => ({
+  $typeName: "mavtt.v1.Token",
+  id,
+  imageId,
+  name,
+});
+const tokenAdded = (added: Token): ServerMessage["body"] => ({
+  case: "tokenAdded",
+  value: { $typeName: "mavtt.v1.TokenAdded", token: added },
 });
 const sceneAdded = (added: Scene): ServerMessage["body"] => ({
   case: "sceneAdded",
@@ -144,6 +165,7 @@ beforeEach(() => {
     onMap: vi.fn<RoomEvents["onMap"]>(),
     onGrid: vi.fn<RoomEvents["onGrid"]>(),
     onScenes: vi.fn<RoomEvents["onScenes"]>(),
+    onTokens: vi.fn<RoomEvents["onTokens"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onRipple: vi.fn<RoomEvents["onRipple"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
@@ -487,4 +509,31 @@ test("shows scenes once greeted", () => {
   room.showScene("2");
 
   expect(latest().shown).toEqual([BigInt(2)]);
+});
+
+test("reports the snapshot's tokens, and adds new ones", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshotOf([], BigInt(0), [], [token(BigInt(1), ID, "Goblin")]));
+  expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", imageId: HEX }]);
+
+  latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear")));
+  // A token already listed isn't listed twice.
+  latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear")));
+
+  expect(events.onTokens).toHaveBeenCalledTimes(2);
+  expect(events.onTokens).toHaveBeenLastCalledWith([
+    { id: "1", name: "Goblin", imageId: HEX },
+    { id: "2", name: "Owlbear", imageId: "cd".repeat(32) },
+  ]);
+});
+
+test("creates tokens once greeted", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.createToken(ID, "Early");
+  latest().receive(hello());
+
+  room.createToken(OTHER_ID, "Owlbear");
+
+  expect(latest().tokens).toEqual([{ imageId: OTHER_ID, name: "Owlbear" }]);
 });

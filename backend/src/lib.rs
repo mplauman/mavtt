@@ -8,14 +8,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, put},
 };
-use prost::Message as _;
 use sha2::{Digest, Sha256};
 use tower_http::services::ServeDir;
 
 mod room;
 mod ws;
 
-use room::{Map, Room};
+use room::{Image, Room};
 
 /// Types generated from `proto/mavtt/v1/room.proto`.
 pub mod proto {
@@ -24,6 +23,9 @@ pub mod proto {
 
 /// Largest accepted map upload; see docs/decisions/2026-12-12-map-upload-revised.md.
 pub const MAX_MAP_BYTES: usize = 50 * 1024 * 1024;
+
+/// Largest accepted token upload; see docs/decisions/2026-12-17-token-upload.md.
+pub const MAX_TOKEN_BYTES: usize = 10 * 1024 * 1024;
 
 /// Closes the server's WebSockets, which would otherwise keep a graceful
 /// shutdown waiting forever.
@@ -54,6 +56,11 @@ pub fn app_with_leave_grace(
             put(put_map).layer(DefaultBodyLimit::max(MAX_MAP_BYTES)),
         )
         .route("/api/map/{id}", get(get_map))
+        .route(
+            "/api/token",
+            put(put_token).layer(DefaultBodyLimit::max(MAX_TOKEN_BYTES)),
+        )
+        .route("/api/token/{id}", get(get_token_image))
         .route("/api/ws", get(ws::upgrade))
         .with_state(room.clone())
         .fallback_service(ServeDir::new(static_dir));
@@ -61,14 +68,22 @@ pub fn app_with_leave_grace(
 }
 
 async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
-    match parse_hex(&id).and_then(|id| room.map(&id)) {
-        Some(map) => (
+    serve_image(parse_hex(&id).and_then(|id| room.map(&id)))
+}
+
+async fn get_token_image(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
+    serve_image(parse_hex(&id).and_then(|id| room.token_image(&id)))
+}
+
+fn serve_image(image: Option<Image>) -> Response {
+    match image {
+        Some(image) => (
             [
-                (header::CONTENT_TYPE, map.content_type),
+                (header::CONTENT_TYPE, image.content_type),
                 // The URL names the content, so it can never change.
                 (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
             ],
-            map.bytes,
+            image.bytes,
         )
             .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -78,27 +93,54 @@ async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) ->
 /// Keeps the image in the body and answers with a protobuf `MapUploaded`.
 /// Shows it to nobody until a scene is made for it.
 async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
-    let Some(content_type) = image_type(&bytes) else {
-        return StatusCode::UNSUPPORTED_MEDIA_TYPE.into_response();
+    let image = match read_image(bytes).await {
+        Ok(image) => image,
+        Err(status) => return status.into_response(),
     };
+    let id = image.id;
+    let has_scene = room.add_map(image);
+    protobuf(proto::MapUploaded {
+        map: Some(proto::MapRef { id: id.to_vec() }),
+        has_scene,
+    })
+}
+
+/// Keeps the image in the body and answers with a protobuf `TokenUploaded`.
+/// Shows it to nobody until a token is made for it.
+async fn put_token(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
+    let image = match read_image(bytes).await {
+        Ok(image) => image,
+        Err(status) => return status.into_response(),
+    };
+    let id = image.id;
+    let has_token = room.add_token_image(image);
+    protobuf(proto::TokenUploaded {
+        image_id: id.to_vec(),
+        has_token,
+    })
+}
+
+/// `bytes` as an image named by its hash, unless it isn't a supported type.
+async fn read_image(bytes: Bytes) -> Result<Image, StatusCode> {
+    let content_type = image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
     // Hashing 50 MiB takes long enough to stall other requests on this thread.
     let hashed = bytes.clone();
-    let Ok(id) =
-        tokio::task::spawn_blocking(move || -> [u8; 32] { Sha256::digest(&hashed).into() }).await
-    else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    let has_scene = room.add_map(Map {
+    let id = tokio::task::spawn_blocking(move || -> [u8; 32] { Sha256::digest(&hashed).into() })
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Image {
         id,
         bytes,
         content_type,
-    });
-    let body = proto::MapUploaded {
-        map: Some(proto::MapRef { id: id.to_vec() }),
-        has_scene,
-    }
-    .encode_to_vec();
-    ([(header::CONTENT_TYPE, "application/x-protobuf")], body).into_response()
+    })
+}
+
+fn protobuf(message: impl prost::Message) -> Response {
+    (
+        [(header::CONTENT_TYPE, "application/x-protobuf")],
+        message.encode_to_vec(),
+    )
+        .into_response()
 }
 
 /// Recognises PNG, JPEG and WebP by their leading bytes.
