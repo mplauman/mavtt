@@ -130,6 +130,15 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             );
                             None
                         }
+                        Ok(Some(client_message::Body::MoveToken(request))) => {
+                            connection.room.move_token(
+                                request.scene_id,
+                                request.placed_id,
+                                request.x,
+                                request.y,
+                            );
+                            None
+                        }
                         Ok(Some(client_message::Body::SetCurrentScene(set))) => {
                             connection.room.set_current_scene(set.scene_id);
                             None

@@ -17,7 +17,8 @@ fits it, and refers to its image
 ([upload](decisions/2026-12-17-token-upload.md),
 [size](decisions/2026-12-17-token-size.md)). Each scene holds the tokens
 placed on it, each with a server-assigned id, its token, and the middle of its
-footprint in map pixels ([decision](decisions/2026-12-17-placed-tokens.md)).
+footprint in map pixels ([placing](decisions/2026-12-17-placed-tokens.md),
+[moving](decisions/2026-12-17-token-moves.md)).
 Uploading a map only stores it, reporting whether it has a scene; a
 client then makes (or reuses) a scene for it, optionally current
 ([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is
@@ -61,11 +62,14 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 5. `TokenAdded` whenever someone makes a new token, with `CreateToken`
 6. `TokenPlaced` with the scene's id and the placement whenever someone
    places a token, with `PlaceToken`, to every connection including theirs
-7. `PlayerJoined` whenever someone joins or renames themselves (to every other
+7. `TokenMoved` with the scene's id, the placement's id and its new spot
+   whenever someone moves a placed token, with `MoveToken`, to every
+   connection including theirs
+8. `PlayerJoined` whenever someone joins or renames themselves (to every other
    connection)
-8. `PlayerLeft` when a disconnected player's 1-second grace period expires
-9. `Ripple` whenever another player double-clicks the map or empty void
-10. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
+9. `PlayerLeft` when a disconnected player's 1-second grace period expires
+10. `Ripple` whenever another player double-clicks the map or empty void
+11. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
     `CreateScene`, to every connection including theirs
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
@@ -108,6 +112,12 @@ where it was dropped in map pixels when a token is dragged from the Asset Rail
 onto the canvas. The server ignores it unless that scene is current, it holds
 the token, and the coordinates are finite.
 
+The client sends `MoveToken` with the current scene's id, a placement's id and
+its new spot in map pixels on every pointer move while a placed token is
+dragged. The server ignores it unless that scene is current, it holds the
+placement, and the coordinates are finite. The dragging client moves the token
+at once and ignores `TokenMoved` for it until the drag ends.
+
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
 
@@ -120,8 +130,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
-  ripples, grid changes, new scenes, scene switches, new tokens and
-  placements, and reports the scenes, tokens, the current map id and grid,
+  ripples, grid changes, new scenes, scene switches, new tokens,
+  placements and moves, and reports the scenes, tokens, the current map id and grid,
   the current scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. `G` shows or
@@ -160,7 +170,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   and uploads images dropped onto the page, unless the Asset Rail took them. A map that already has a scene
   switches to it; new ones open the alignment dialog, and become scenes on
   confirm. A scene dragged from the Asset Rail onto it becomes current; a
-  token dragged onto a shown map is placed where it lands
+  token dragged onto a shown map is placed where it lands. Dragging a placed
+  token by its footprint moves it for everyone; dragging elsewhere pans
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn
@@ -174,7 +185,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   dialogs' previews, draws the map (or centered
   void when none is loaded), its grid when shown, placed tokens above the
   grid, and active ripples with PixiJS
-  ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan, wheel or
+  ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan (or to
+  drag what its owner grabs, such as a token), wheel or
   pinch to zoom toward the cursor, double-click to ripple, `0` to fit the map
   to the window
 - [`camera.ts`](../frontend/app/map/camera.ts) holds the pan, zoom and
@@ -183,8 +195,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   the one place it is combined with the camera (grid → map → screen), and
   which grid lines to draw, independent of PixiJS
 - [`placed.ts`](../frontend/app/map/placed.ts) works out where a placed
-  token is drawn: its footprint centred on its spot and sized by the map's
-  grid
+  token is drawn, its footprint centred on its spot and sized by the map's
+  grid, and whether a point is on that footprint
 - [`ripple.ts`](../frontend/app/map/ripple.ts) holds the ripple animation
   frames and expiration logic, independent of PixiJS
 

@@ -87,6 +87,13 @@ export type Room = {
   createToken(token: NewToken): void;
   /** Places token `tokenId` on the current scene, the middle of its footprint at `at` in map pixels. */
   placeToken(tokenId: string, at: Point): void;
+  /**
+   * Moves placed token `placedId` on the current scene so the middle of its
+   * footprint is at `at` in map pixels, here at once and for everyone. Call
+   * it as the token is dragged, with `done` on the last move: until then,
+   * other moves of that token are ignored so it stays under the pointer.
+   */
+  moveToken(placedId: string, at: Point, done: boolean): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -173,6 +180,8 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   let scenes: Scene[] = [];
   let currentScene = BigInt(0);
   let tokens: Token[] = [];
+  // The placed token this page is dragging, whose moves from the server wait until it is dropped.
+  let held: bigint | null = null;
   // The active scene's map id, as the server sent it.
   let currentMap: Uint8Array | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -203,6 +212,14 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   const current = () => scenes.find((s) => s.id === currentScene && s.map);
 
   const reportPlaced = () => events.onPlaced(current()?.placed.map(toPlaced) ?? []);
+
+  // Moves placed token `placedId` on scene `sceneId`, reporting it if that scene is current.
+  const movePlaced = (sceneId: bigint, placedId: bigint, x: number, y: number) => {
+    scenes = scenes.map((s) =>
+      s.id === sceneId ? { ...s, placed: s.placed.map((p) => (p.id === placedId ? { ...p, x, y } : p)) } : s,
+    );
+    if (sceneId === currentScene) reportPlaced();
+  };
 
   const showCurrent = () => {
     const scene = current();
@@ -263,6 +280,13 @@ export function connectRoom(url: string, events: RoomEvents): Room {
             s.id === sceneId && !s.placed.some((p) => p.id === placed.id) ? { ...s, placed: [...s.placed, placed] } : s,
           );
           if (sceneId === currentScene) reportPlaced();
+          break;
+        }
+        case "tokenMoved": {
+          const { sceneId, placedId, x, y } = message.body.value;
+          // The server's order wins once the drag here ends: the last move
+          // sent then comes back after any it overtook.
+          if (placedId !== held) movePlaced(sceneId, placedId, x, y);
           break;
         }
         case "sceneChanged":
@@ -346,6 +370,13 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           value: { sceneId: currentScene, tokenId: BigInt(tokenId), x: at.x, y: at.y },
         },
       });
+    },
+    moveToken: (placedId, at, done) => {
+      if (!currentScene) return;
+      const id = BigInt(placedId);
+      held = done ? null : id;
+      movePlaced(currentScene, id, at.x, at.y);
+      send({ body: { case: "moveToken", value: { sceneId: currentScene, placedId: id, x: at.x, y: at.y } } });
     },
     showScene: (id) => send({ body: { case: "setCurrentScene", value: { sceneId: BigInt(id) } } }),
     stop,

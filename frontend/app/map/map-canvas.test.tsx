@@ -197,3 +197,52 @@ test("draws placed tokens on the map, above the grid", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith("/api/token/aa");
 });
+
+/** A shown map (the 100 px fake texture, centred at scale 1) with grab handlers. */
+async function grabbableCanvas(grabs: boolean) {
+  const handlers = {
+    onGrab: vi.fn(() => grabs),
+    onGrabMove: vi.fn(),
+    onGrabEnd: vi.fn(),
+    onCameraChange: vi.fn(),
+  };
+  const { container, rerender } = await act(async () => render(<MapCanvas image={null} />));
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  surface.setPointerCapture = vi.fn();
+  await act(async () => latest().onInit?.());
+  await act(async () => rerender(<MapCanvas image={new Blob(["a"])} {...handlers} />));
+  return { surface, ...handlers };
+}
+
+test("a pointer pressed on something grabbable drags it instead of the view", async () => {
+  const { surface, onGrab, onGrabMove, onGrabEnd, onCameraChange } = await grabbableCanvas(true);
+  onCameraChange.mockClear();
+
+  fireEvent.pointerDown(surface, { pointerId: 1, clientX: 460, clientY: 260 });
+  expect(onGrab).toHaveBeenCalledWith({ x: 10, y: 10 });
+  fireEvent.pointerMove(surface, { pointerId: 1, clientX: 480, clientY: 300 });
+  expect(onGrabMove).toHaveBeenCalledWith({ x: 30, y: 50 });
+  // A second finger doesn't pinch while something is held.
+  fireEvent.pointerDown(surface, { pointerId: 2, clientX: 0, clientY: 0 });
+  fireEvent.pointerMove(surface, { pointerId: 2, clientX: 100, clientY: 100 });
+  expect(onGrab).toHaveBeenCalledTimes(1);
+  fireEvent.pointerUp(surface, { pointerId: 1 });
+
+  expect(onGrabEnd).toHaveBeenCalledTimes(1);
+  expect(onCameraChange).not.toHaveBeenCalled();
+});
+
+test("a pointer pressed on nothing grabbable pans", async () => {
+  const { surface, onGrab, onGrabMove, onGrabEnd, onCameraChange } = await grabbableCanvas(false);
+
+  fireEvent.pointerDown(surface, { pointerId: 1, clientX: 460, clientY: 260 });
+  fireEvent.pointerMove(surface, { pointerId: 1, clientX: 480, clientY: 300 });
+  fireEvent.pointerUp(surface, { pointerId: 1 });
+
+  expect(onGrab).toHaveBeenCalledTimes(1);
+  expect(onGrabMove).not.toHaveBeenCalled();
+  expect(onGrabEnd).not.toHaveBeenCalled();
+  expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
+});

@@ -101,13 +101,23 @@ type Props = {
   fitInside?: Point & Size;
   /** Tokens placed on the map, drawn above the grid in the order given. */
   tokens?: DrawnToken[];
+  /**
+   * Called with the map point under a pointer pressed on a shown map, unless
+   * another pointer is down already. Returning `true` grabs something there:
+   * that pointer then drags it rather than the view.
+   */
+  onGrab?: (at: Point) => boolean;
+  /** Called with the map point under the pointer as a grab is dragged. */
+  onGrabMove?: (at: Point) => void;
+  /** Called when the grabbing pointer is released. */
+  onGrabEnd?: () => void;
 };
 
 /**
- * Draws `image` (or an empty void when `null`), its grid and transient
- * ripples with PixiJS. Drag to pan; wheel or pinch to zoom toward the cursor;
- * double-click to trigger a ripple; press `RESET_VIEW_KEY` to fit the map
- * again.
+ * Draws `image` (or an empty void when `null`), its grid, placed tokens and
+ * transient ripples with PixiJS. Drag to pan, or to drag whatever `onGrab`
+ * takes; wheel or pinch to zoom toward the cursor; double-click to trigger a
+ * ripple; press `RESET_VIEW_KEY` to fit the map again.
  */
 export function MapCanvas({
   image,
@@ -118,6 +128,9 @@ export function MapCanvas({
   onCameraChange,
   fitInside,
   tokens = [],
+  onGrab,
+  onGrabMove,
+  onGrabEnd,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
@@ -126,6 +139,8 @@ export function MapCanvas({
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
   const [viewSize, setViewSize] = useState<Size>({ width: 0, height: 0 });
   const pointers = useRef(new Map<number, Point>());
+  // The pointer dragging what `onGrab` took, rather than the view.
+  const grabber = useRef<number | null>(null);
   const [grabbing, setGrabbing] = useState(false);
   const [now, setNow] = useState(() => performance.now());
 
@@ -260,14 +275,24 @@ export function MapCanvas({
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
-    if (!texture) return;
+    // While something is grabbed, other pointers neither pan nor pinch.
+    if (!texture || grabber.current !== null) return;
+    const point = localPoint(event);
     event.currentTarget.setPointerCapture(event.pointerId);
-    pointers.current.set(event.pointerId, localPoint(event));
     setGrabbing(true);
+    if (pointers.current.size === 0 && onGrab?.(screenToMap(camera, point))) {
+      grabber.current = event.pointerId;
+      return;
+    }
+    pointers.current.set(event.pointerId, point);
   };
 
   const onPointerMove = (event: React.PointerEvent) => {
     if (!texture) return;
+    if (event.pointerId === grabber.current) {
+      onGrabMove?.(screenToMap(camera, localPoint(event)));
+      return;
+    }
     const active = pointers.current;
     const previous = active.get(event.pointerId);
     if (!previous) return;
@@ -285,8 +310,12 @@ export function MapCanvas({
   };
 
   const onPointerUp = (event: React.PointerEvent) => {
+    if (event.pointerId === grabber.current) {
+      grabber.current = null;
+      onGrabEnd?.();
+    }
     pointers.current.delete(event.pointerId);
-    if (pointers.current.size === 0) setGrabbing(false);
+    if (pointers.current.size === 0 && grabber.current === null) setGrabbing(false);
   };
 
   const onDoubleClick = (event: React.MouseEvent) => {

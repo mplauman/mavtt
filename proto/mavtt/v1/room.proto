@@ -9,7 +9,7 @@ package mavtt.v1;
 // different number in `Hello` reload the page to pick up the new frontend.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 7;
+  PROTOCOL_VERSION_CURRENT = 8;
 }
 
 // Everything the server sends.
@@ -25,6 +25,7 @@ message ServerMessage {
     SceneAdded scene_added = 8;
     TokenAdded token_added = 9;
     TokenPlaced token_placed = 10;
+    TokenMoved token_moved = 11;
   }
 }
 
@@ -111,6 +112,16 @@ message TokenPlaced {
   PlacedToken placed = 2;
 }
 
+// A placed token on scene `scene_id` moved, with the middle of its footprint
+// now at (`x`, `y`) in map pixels. Sent to every connection, including the
+// one moving it.
+message TokenMoved {
+  uint64 scene_id = 1;
+  uint64 placed_id = 2;
+  double x = 3;
+  double y = 4;
+}
+
 // How a map's grid lies over its image. Grid space has one unit per square,
 // with grid lines at whole numbers.
 message Grid {
@@ -177,6 +188,7 @@ message ClientMessage {
     SetCurrentScene set_current_scene = 5;
     CreateToken create_token = 6;
     PlaceToken place_token = 7;
+    MoveToken move_token = 8;
   }
 }
 
@@ -229,6 +241,17 @@ message CreateToken {
 message PlaceToken {
   uint64 scene_id = 1;
   uint64 token_id = 2;
+  double x = 3;
+  double y = 4;
+}
+
+// Moves placed token `placed_id` so the middle of its footprint is at
+// (`x`, `y`) in map pixels. Sent as it is dragged, so everyone sees it move.
+// Ignored unless `scene_id` is the current scene, it holds that placed token,
+// and the coordinates are finite.
+message MoveToken {
+  uint64 scene_id = 1;
+  uint64 placed_id = 2;
   double x = 3;
   double y = 4;
 }

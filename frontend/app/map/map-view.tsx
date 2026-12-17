@@ -10,7 +10,7 @@ import { AlignDialog } from "./align-dialog";
 import { type Camera, type Point, screenToMap } from "./camera";
 import { type Grid } from "./grid";
 import { type DrawnToken, MapCanvas } from "./map-canvas";
-import { placedMatrix } from "./placed";
+import { onFootprint, placedMatrix } from "./placed";
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
 import { IMAGE_TYPES, MAX_MAP_BYTES, type UploadError, fetchMap, uploadMap } from "./upload";
@@ -50,6 +50,11 @@ type Props = {
   placed?: Placed[];
   /** Called when a token is dragged from the Asset Rail onto the map, with where it landed in map pixels. */
   onPlaceToken?: (tokenId: string, at: Point) => void;
+  /**
+   * Called as a placed token is dragged, with where the middle of its
+   * footprint is now in map pixels, and `done` on the last move.
+   */
+  onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
 };
 
 /**
@@ -58,7 +63,8 @@ type Props = {
  * the alignment dialog, becoming scenes once it is confirmed. Drops another
  * surface has handled (e.g. the Asset Rail's) are left alone. A scene dragged
  * from the Asset Rail onto the map is shown to everyone, and a token dragged
- * onto it is placed where it lands, drawn to the map's grid.
+ * onto it is placed where it lands, drawn to the map's grid. Placed tokens are
+ * dragged by their footprints; elsewhere, dragging pans.
  */
 export function MapView({
   mapId,
@@ -71,6 +77,7 @@ export function MapView({
   tokens = [],
   placed = [],
   onPlaceToken,
+  onMoveToken,
 }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
@@ -89,6 +96,36 @@ export function MapView({
   }, []);
   // Whether map `mapId`'s own image is up, so its grid and tokens can be drawn over it.
   const shown = !!mapId && image?.id === mapId;
+
+  // The placed token being dragged: how far its middle is from the pointer,
+  // and where it was last moved to.
+  const grab = useRef<{ id: string; offset: Point; last: Point | null } | null>(null);
+
+  const grabToken = (at: Point) => {
+    if (!shown || !grid || !onMoveToken) return false;
+    // The topmost token, drawn last, is grabbed first.
+    const hit = placed.findLast((p) => {
+      const token = tokens.find((t) => t.id === p.tokenId);
+      return token && placedMatrix(grid.transform, token, p) && onFootprint(grid.transform, token, p, at);
+    });
+    if (!hit) return false;
+    grab.current = { id: hit.id, offset: { x: hit.x - at.x, y: hit.y - at.y }, last: null };
+    return true;
+  };
+
+  const dragToken = (at: Point) => {
+    const held = grab.current;
+    if (!held) return;
+    held.last = { x: at.x + held.offset.x, y: at.y + held.offset.y };
+    onMoveToken?.(held.id, held.last, false);
+  };
+
+  const dropToken = () => {
+    const held = grab.current;
+    grab.current = null;
+    // A token pressed without moving stays put, and sends nothing.
+    if (held?.last) onMoveToken?.(held.id, held.last, true);
+  };
 
   const drawn = useMemo<DrawnToken[]>(() => {
     if (!shown || !grid) return [];
@@ -234,6 +271,9 @@ export function MapView({
           onRipple={onRipple}
           onExpireRipples={onExpireRipples}
           onCameraChange={onCamera}
+          onGrab={grabToken}
+          onGrabMove={dragToken}
+          onGrabEnd={dropToken}
         />
       )}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}

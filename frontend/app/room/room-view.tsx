@@ -142,6 +142,11 @@ export function RoomView({ reload = reloadPage }: Props) {
 
   const placeToken = useCallback((tokenId: string, at: Point) => room.current?.placeToken(tokenId, at), []);
 
+  const moveToken = useCallback(
+    (placedId: string, at: Point, done: boolean) => room.current?.moveToken(placedId, at, done),
+    [],
+  );
+
   const pruneRipples = useCallback((now: number) => {
     setRipples((prev) => {
       const next = activeRipples(prev, now);
@@ -162,6 +167,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         tokens={tokens}
         placed={placed}
         onPlaceToken={placeToken}
+        onMoveToken={moveToken}
       />
       {/* Clicks fall through to the map except on the surfaces themselves. */}
       <div className="pointer-events-none fixed inset-0">

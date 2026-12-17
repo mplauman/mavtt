@@ -9,13 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Tokens in the Asset Rail**
-  - Outcome: dropping one or more images on the rail adds them as tokens that
-    everyone sees in their rail
-  - Work: a token upload endpoint, separate from `PUT /api/map` so each
-    response can suit its use; tokens held by the room and synced like scenes;
-    every token is 1×1 square until sizing lands
-  - Decisions: [Token upload](../docs/decisions/2026-12-17-token-upload.md)
 - [x] **Token sizing**
   - Outcome: dropping a new token opens a dialog, loosely like map alignment,
     that fits its image to the grid so it sits properly in its squares; the
@@ -30,10 +23,10 @@ decisions it needs before the work starts.
   - Work: placed tokens held by their scene and included when it's sent;
     drawn through the map's grid transform
   - Decisions: [Placed tokens](../docs/decisions/2026-12-17-placed-tokens.md)
-- [ ] **Move tokens**
+- [x] **Move tokens**
   - Outcome: dragging a placed token moves it, and everyone sees it move
   - Work: telling token drags from panning; syncing moves
-  - Decisions: whether moves stream during the drag or land on release
+  - Decisions: [Token moves](../docs/decisions/2026-12-17-token-moves.md)
 - [ ] **Ruler**
   - Outcome: drag to measure a straight-line distance in the current map's
     units. The ruler is local: nobody else sees it. No snapping, so it works

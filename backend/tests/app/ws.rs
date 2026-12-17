@@ -5,9 +5,9 @@ use std::{net::TcpStream, time::Duration};
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
     ClientMessage, CreateScene, CreateToken, Grid, GridChanged, Hello, Join, MapRef, MapUploaded,
-    PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene,
-    SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid, Snapshot, Token, TokenAdded,
-    TokenPlaced, TokenUploaded, client_message, server_message::Body,
+    MoveToken, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple,
+    Scene, SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid, Snapshot, Token,
+    TokenAdded, TokenMoved, TokenPlaced, TokenUploaded, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -197,6 +197,20 @@ impl Client {
         };
         self.0
             .send(Message::Binary(place.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    fn move_token(&mut self, scene_id: u64, placed_id: u64, x: f64, y: f64) {
+        let request = ClientMessage {
+            body: Some(client_message::Body::MoveToken(MoveToken {
+                scene_id,
+                placed_id,
+                x,
+                y,
+            })),
+        };
+        self.0
+            .send(Message::Binary(request.encode_to_vec().into()))
             .unwrap();
     }
 
@@ -1196,4 +1210,61 @@ fn tokens_placed_on_another_scene_unknown_tokens_or_non_finite_spots_are_ignored
     client.place_token(2, 1, 5.0, 6.0);
 
     assert_eq!(client.next(), token_placed(2, placed(1, 1, 5.0, 6.0)));
+}
+
+fn token_moved(scene_id: u64, placed_id: u64, x: f64, y: f64) -> ServerMessage {
+    body(Body::TokenMoved(TokenMoved {
+        scene_id,
+        placed_id,
+        x,
+        y,
+    }))
+}
+
+#[test]
+fn moving_a_placed_token_tells_everyone_and_stays_with_its_scene() {
+    let server = room_with_a_token();
+    let mut mover = server.connect();
+    let mut observer = server.connect();
+    mover.next();
+    observer.next();
+    mover.place_token(2, 1, 0.0, 0.0);
+    mover.next();
+    observer.next();
+
+    mover.move_token(2, 1, 10.0, 20.0);
+    mover.move_token(2, 1, 30.5, -4.0);
+
+    // The mover hears its own moves too, so everyone sees the same order.
+    assert_eq!(mover.next(), token_moved(2, 1, 10.0, 20.0));
+    assert_eq!(mover.next(), token_moved(2, 1, 30.5, -4.0));
+    assert_eq!(observer.next(), token_moved(2, 1, 10.0, 20.0));
+    assert_eq!(observer.next(), token_moved(2, 1, 30.5, -4.0));
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.scenes[1].placed, [placed(1, 1, 30.5, -4.0)]);
+}
+
+#[test]
+fn moves_on_another_scene_of_unknown_tokens_or_to_non_finite_spots_are_ignored() {
+    let server = room_with_a_token();
+    let mut client = server.connect();
+    client.next();
+    client.place_token(2, 1, 0.0, 0.0);
+    client.next();
+
+    client.move_token(1, 1, 5.0, 5.0);
+    client.move_token(2, 9, 5.0, 5.0);
+    client.move_token(2, 1, f64::NAN, 5.0);
+    client.move_token(2, 1, 5.0, f64::NEG_INFINITY);
+    client.move_token(2, 1, 7.0, 8.0);
+    assert_eq!(client.next(), token_moved(2, 1, 7.0, 8.0));
+
+    // A drag that outlasts its scene can't move tokens once it's replaced.
+    client.set_current_scene(1);
+    client.next();
+    client.move_token(2, 1, 9.0, 9.0);
+    client.place_token(1, 1, 1.0, 1.0);
+    assert_eq!(client.next(), token_placed(1, placed(2, 1, 1.0, 1.0)));
 }

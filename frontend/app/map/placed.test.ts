@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { IDENTITY, type Matrix, apply } from "./grid";
-import { affineParts, placedMatrix } from "./placed";
+import { affineParts, onFootprint, placedMatrix } from "./placed";
 
 /** Squares 50 px wide, starting 10 px right and 20 px down. */
 const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
@@ -67,4 +67,19 @@ test("affine parts find a rotation", () => {
 test("perspective can't be shown as affine parts", () => {
   expect(affineParts([1, 0, 0, 0, 1, 0, 0.001, 0, 1])).toBeNull();
   expect(affineParts(IDENTITY)).not.toBeNull();
+});
+
+test("a token is grabbed by its footprint, sized by the grid", () => {
+  const ogre = { width: 2, height: 2, transform: IDENTITY };
+  const at = { x: 135, y: 145 };
+  // Two 50 px squares each way, centred on its spot.
+  expect(onFootprint(SQUARES, ogre, at, at)).toBe(true);
+  expect(onFootprint(SQUARES, ogre, at, { x: 85, y: 195 })).toBe(true);
+  expect(onFootprint(SQUARES, ogre, at, { x: 84, y: 145 })).toBe(false);
+  expect(onFootprint(SQUARES, ogre, at, { x: 135, y: 196 })).toBe(false);
+});
+
+test("nothing is on the footprint of a token under a grid that can't be inverted", () => {
+  const flat: Matrix = [0, 0, 0, 0, 0, 0, 0, 0, 1];
+  expect(onFootprint(flat, GOBLIN, { x: 0, y: 0 }, { x: 0, y: 0 })).toBe(false);
 });

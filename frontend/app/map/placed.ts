@@ -25,6 +25,18 @@ export function placedMatrix(grid: Matrix, token: TokenShape, at: Point): Matrix
   return multiply(grid, multiply(offset, toFootprint));
 }
 
+/**
+ * Whether `point`, in map pixels, falls on the footprint of a token placed at
+ * `at`: the squares it covers, whatever its art spills over.
+ */
+export function onFootprint(grid: Matrix, token: TokenShape, at: Point, point: Point): boolean {
+  const toGrid = invert(grid);
+  const center = toGrid && apply(toGrid, at);
+  const target = toGrid && apply(toGrid, point);
+  if (!center || !target) return false;
+  return Math.abs(target.x - center.x) <= token.width / 2 && Math.abs(target.y - center.y) <= token.height / 2;
+}
+
 /** A 2D affine transform as PixiJS sets it on a display object. */
 export type AffineParts = {
   x: number;

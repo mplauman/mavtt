@@ -14,7 +14,7 @@ use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
     self, GridChanged, MapRef, PlacedToken, Player, PlayerJoined, PlayerLeft, Ripple, Scene,
-    SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, TokenPlaced,
+    SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded, TokenMoved, TokenPlaced,
     server_message::Body,
 };
 
@@ -420,6 +420,36 @@ impl Room {
         self.broadcast(Body::TokenPlaced(TokenPlaced {
             scene_id,
             placed: Some(placed),
+        }));
+    }
+
+    /// Moves placed token `placed_id` on scene `scene_id` so the middle of its
+    /// footprint is at (`x`, `y`) in map pixels, and tells every subscriber.
+    /// Ignored unless that is the current scene, it holds that placed token,
+    /// and the coordinates are finite.
+    pub fn move_token(&self, scene_id: u64, placed_id: u64, x: f64, y: f64) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        if state.current != Some(scene_id) {
+            return;
+        }
+        let Some(placed) = state
+            .scenes
+            .iter_mut()
+            .find(|s| s.id == scene_id)
+            .and_then(|s| s.placed.iter_mut().find(|p| p.id == placed_id))
+        else {
+            return;
+        };
+        placed.x = x;
+        placed.y = y;
+        self.broadcast(Body::TokenMoved(TokenMoved {
+            scene_id,
+            placed_id,
+            x,
+            y,
         }));
     }
 

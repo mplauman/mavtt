@@ -35,6 +35,8 @@ class FakeSocket {
   shown: bigint[] = [];
   /** `PlaceToken` messages, in order. */
   placements: { sceneId: bigint; tokenId: bigint; x: number; y: number }[] = [];
+  /** `MoveToken` messages, in order. */
+  moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
   /** `CreateToken` messages, in order. */
   tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[] }[] = [];
 
@@ -62,6 +64,9 @@ class FakeSocket {
     } else if (message.body.case === "placeToken") {
       const { sceneId, tokenId, x, y } = message.body.value;
       this.placements.push({ sceneId, tokenId, x, y });
+    } else if (message.body.case === "moveToken") {
+      const { sceneId, placedId, x, y } = message.body.value;
+      this.moves.push({ sceneId, placedId, x, y });
     } else if (message.body.case === "createToken") {
       const { imageId, name, width, height, transform } = message.body.value;
       this.tokens.push({ imageId, name, width, height, transform });
@@ -117,6 +122,10 @@ const placedToken = (id: bigint, tokenId: bigint, x: number, y: number): PlacedT
 const tokenPlaced = (sceneId: bigint, placed: PlacedToken): ServerMessage["body"] => ({
   case: "tokenPlaced",
   value: { $typeName: "mavtt.v1.TokenPlaced", sceneId, placed },
+});
+const tokenMoved = (sceneId: bigint, placedId: bigint, x: number, y: number): ServerMessage["body"] => ({
+  case: "tokenMoved",
+  value: { $typeName: "mavtt.v1.TokenMoved", sceneId, placedId, x, y },
 });
 const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Player", id, name });
 /** A snapshot whose only scene, if any, is on map `id` and current. */
@@ -596,4 +605,55 @@ test("places tokens on the current scene once there is one", () => {
   room.placeToken("7", { x: 12.5, y: -3 });
 
   expect(latest().placements).toEqual([{ sceneId: BigInt(1), tokenId: BigInt(7), x: 12.5, y: -3 }]);
+});
+
+/** A snapshot whose current scene (1) has placed token 1 at (10, 20), beside scene 2. */
+const placedSnapshot = () =>
+  snapshotOf(
+    [scene(ID, undefined, BigInt(1), "", [placedToken(BigInt(1), BigInt(7), 10, 20)]), scene(OTHER_ID, undefined, BigInt(2))],
+    BigInt(1),
+  );
+
+test("follows placed tokens as they move", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+
+  latest().receive(tokenMoved(BigInt(1), BigInt(1), 15, 25));
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 15, y: 25 }]);
+
+  // Moves on another scene are kept quietly.
+  events.onPlaced.mockClear();
+  latest().receive(tokenMoved(BigInt(2), BigInt(1), 0, 0));
+  expect(events.onPlaced).not.toHaveBeenCalled();
+});
+
+test("moves a token here at once, holding it against other moves until it is dropped", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+
+  room.moveToken("1", { x: 11, y: 21 }, false);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 11, y: 21 }]);
+  // Someone else's move, or this page's own coming back, doesn't pull it from under the pointer.
+  latest().receive(tokenMoved(BigInt(1), BigInt(1), 50, 50));
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 11, y: 21 }]);
+
+  room.moveToken("1", { x: 12, y: 22 }, true);
+  expect(latest().moves).toEqual([
+    { sceneId: BigInt(1), placedId: BigInt(1), x: 11, y: 21 },
+    { sceneId: BigInt(1), placedId: BigInt(1), x: 12, y: 22 },
+  ]);
+
+  // Once dropped, the server's order wins again.
+  latest().receive(tokenMoved(BigInt(1), BigInt(1), 60, 70));
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 60, y: 70 }]);
+});
+
+test("moves nothing before there is a current scene", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot());
+  room.moveToken("1", { x: 1, y: 2 }, true);
+  expect(latest().moves).toEqual([]);
 });

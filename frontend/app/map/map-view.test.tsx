@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
-import { type Camera } from "./camera";
+import { type Camera, type Point } from "./camera";
 import { type Grid } from "./grid";
 import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "../rail/assets";
 import { type DrawnToken } from "./map-canvas";
@@ -19,6 +19,13 @@ const MAP_CAMERA: Camera = { x: 100, y: 50, scale: 0.5 };
 // Whether the mocked preview loads its image, and so reports a camera.
 const preview = vi.hoisted(() => ({ loads: true }));
 
+// The room's map's grab handlers, for tests to press, drag and release with.
+const grabs = vi.hoisted(() => ({
+  onGrab: null as ((at: Point) => boolean) | null,
+  onGrabMove: null as ((at: Point) => void) | null,
+  onGrabEnd: null as (() => void) | null,
+}));
+
 // PixiJS needs WebGL, which jsdom lacks; show which image and tokens would be drawn.
 vi.mock("./map-canvas", () => ({
   MapCanvas: ({
@@ -26,14 +33,21 @@ vi.mock("./map-canvas", () => ({
     grid,
     tokens,
     onCameraChange,
+    onGrab,
+    onGrabMove,
+    onGrabEnd,
   }: {
     image: Blob | null;
     grid?: Grid | null;
     tokens?: DrawnToken[];
     onCameraChange?: (camera: Camera) => void;
+    onGrab?: (at: Point) => boolean;
+    onGrabMove?: (at: Point) => void;
+    onGrabEnd?: () => void;
   }) => {
     // Only the room's map draws tokens; the dialogs' previews don't.
     const main = tokens !== undefined;
+    if (main) Object.assign(grabs, { onGrab, onGrabMove, onGrabEnd });
     useEffect(() => {
       // Like the real canvas, a camera is reported once there is an image to view.
       if (main && image) onCameraChange?.(MAP_CAMERA);
@@ -435,4 +449,35 @@ test("tokens can't be dropped before there is a map to place them on", () => {
   fireEvent.drop(view, { dataTransfer, clientX: 300, clientY: 150 });
 
   expect(onPlaceToken).not.toHaveBeenCalled();
+});
+
+/** The room's map with the goblin placed as placed token 7, on the 96 px square from (96, 0). */
+async function goblinOnTheMap(onMoveToken = vi.fn()) {
+  fetch.mockResolvedValue(new Response("12345"));
+  render(
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveToken={onMoveToken} />,
+  );
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+  return onMoveToken;
+}
+
+test("a placed token is dragged by its footprint, keeping its grip", async () => {
+  const onMoveToken = await goblinOnTheMap();
+
+  expect(grabs.onGrab!({ x: 150, y: 60 })).toBe(true);
+  act(() => grabs.onGrabMove!({ x: 250, y: 160 }));
+  expect(onMoveToken).toHaveBeenLastCalledWith("7", { x: 244, y: 148 }, false);
+  act(() => grabs.onGrabEnd!());
+
+  expect(onMoveToken).toHaveBeenLastCalledWith("7", { x: 244, y: 148 }, true);
+});
+
+test("pressing beside a token leaves it to pan, and pressing without moving sends nothing", async () => {
+  const onMoveToken = await goblinOnTheMap();
+
+  expect(grabs.onGrab!({ x: 90, y: 60 })).toBe(false);
+  expect(grabs.onGrab!({ x: 150, y: 60 })).toBe(true);
+  act(() => grabs.onGrabEnd!());
+
+  expect(onMoveToken).not.toHaveBeenCalled();
 });

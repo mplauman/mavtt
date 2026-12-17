@@ -21,6 +21,7 @@ const map = vi.hoisted(() => ({
   tokens: [] as TokenSummary[],
   placed: [] as Placed[],
   onPlaceToken: null as ((tokenId: string, at: Point) => void) | null,
+  onMoveToken: null as ((placedId: string, at: Point, done: boolean) => void) | null,
 }));
 vi.mock("../map/map-view", () => ({
   MapView: ({
@@ -33,6 +34,7 @@ vi.mock("../map/map-view", () => ({
     tokens = [],
     placed = [],
     onPlaceToken,
+    onMoveToken,
   }: {
     mapId: string | null | undefined;
     grid?: Grid | null;
@@ -43,6 +45,7 @@ vi.mock("../map/map-view", () => ({
     tokens?: TokenSummary[];
     placed?: Placed[];
     onPlaceToken?: (tokenId: string, at: Point) => void;
+    onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
   }) => {
     map.grid = grid;
     map.ripples = ripples;
@@ -52,6 +55,7 @@ vi.mock("../map/map-view", () => ({
     map.tokens = tokens;
     map.placed = placed;
     map.onPlaceToken = onPlaceToken ?? null;
+    map.onMoveToken = onMoveToken ?? null;
     return <div data-testid="map" data-id={String(mapId)} data-ripples={ripples.length} />;
   },
 }));
@@ -69,6 +73,7 @@ const room = vi.hoisted(() => ({
   showScene: (() => {}) as (id: string) => void,
   createToken: (() => {}) as (token: NewToken) => void,
   placeToken: (() => {}) as (tokenId: string, at: Point) => void,
+  moveToken: (() => {}) as (placedId: string, at: Point, done: boolean) => void,
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -82,6 +87,7 @@ vi.mock("./room", async (importOriginal) => ({
     room.showScene = vi.fn();
     room.createToken = vi.fn();
     room.placeToken = vi.fn();
+    room.moveToken = vi.fn();
     room.stop = vi.fn();
     return {
       join: room.join,
@@ -91,6 +97,7 @@ vi.mock("./room", async (importOriginal) => ({
       showScene: room.showScene,
       createToken: room.createToken,
       placeToken: room.placeToken,
+      moveToken: room.moveToken,
       stop: room.stop,
     };
   },
@@ -108,6 +115,7 @@ beforeEach(() => {
   map.tokens = [];
   map.placed = [];
   map.onPlaceToken = null;
+  map.onMoveToken = null;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -269,7 +277,7 @@ test("the Asset Rail lists the room's tokens", () => {
   expect(within(tokens).getByRole("listitem", { name: "Goblin", hidden: true })).toBeInTheDocument();
 });
 
-test("the map draws the current scene's placed tokens, and places dropped ones", () => {
+test("the map draws the current scene's placed tokens, and places and moves them", () => {
   render(<RoomView />);
   const goblin = { id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1, transform: TOKEN_SQUARES };
   roomSays((r) => r.onTokens([goblin]));
@@ -279,4 +287,7 @@ test("the map draws the current scene's placed tokens, and places dropped ones",
 
   act(() => map.onPlaceToken?.("1", { x: 3, y: 4 }));
   expect(room.placeToken).toHaveBeenCalledWith("1", { x: 3, y: 4 });
+
+  act(() => map.onMoveToken?.("7", { x: 5, y: 6 }, true));
+  expect(room.moveToken).toHaveBeenCalledWith("7", { x: 5, y: 6 }, true);
 });
