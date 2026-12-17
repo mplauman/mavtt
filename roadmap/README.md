@@ -32,6 +32,15 @@ decisions it needs before the work starts.
   - Work: undo and redo stacks in the client, one step per drag, cleared on
     scene changes; `Ctrl`/`Cmd`+`Z` and `Shift`+`Ctrl`/`Cmd`+`Z`
   - Decisions: [Undo](../docs/decisions/2026-12-17-undo.md)
+- [ ] **Measure token moves**
+  - Outcome: dragging a placed token always shows a ruler from where it
+    started to where it is, so you see how far it moved. No separate
+    measuring move mode; moves still don't snap, and the ruler is easy to
+    ignore
+  - Work: the ruler drawn during token drags, from the token's starting spot,
+    reusing the ruler's measuring
+  - Decisions: whether other players see the ruler while someone moves a
+    token, or only the mover does
 
 ## Inbox
 
