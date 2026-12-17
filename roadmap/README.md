@@ -42,9 +42,9 @@ decisions it needs before the work starts.
   - Outcome: dragging any selected token moves them all together, for
     everyone, as one undo step
   - Work: grouped moves and their undo
-  - Decisions: one `MoveToken` per token per pointer move, or a message
-    moving several at once (a big group could overflow the room's change
-    buffer); how it fits with measuring token moves
+  - Decisions: none open. One new message moves the whole group on each
+    pointer move, so a big group can't overflow the room's change buffer;
+    the ruler measures the token being dragged
 - [ ] **Edit and delete assets**
   - Outcome: scenes and tokens in the Asset Rail get edit and delete
     buttons. Edit reopens the alignment dialog for a scene's map, or the
@@ -53,9 +53,11 @@ decisions it needs before the work starts.
     leaves everyone with no scene
   - Work: messages to change a token's size and to delete scenes and tokens;
     the buttons and the confirmation
-  - Decisions: what deleting a token does to its placements on scenes (e.g.
-    counting where it's used, and showing that in the confirmation or
-    refusing until it's unused); whether a scene's map is deleted with it
+  - Decisions: none open. Deleting a token removes its placements from every
+    scene, and the confirmation says how many there are on how many scenes.
+    Deleting a scene deletes its map image too. Any scene's grid can be
+    edited, not only the current one's; an edited token's size applies to
+    its placements everywhere
 
 ## Inbox
 
