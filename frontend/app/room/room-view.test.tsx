@@ -22,6 +22,7 @@ const map = vi.hoisted(() => ({
   placed: [] as Placed[],
   onPlaceToken: null as ((tokenId: string, at: Point) => void) | null,
   onMoveToken: null as ((placedId: string, at: Point, done: boolean) => void) | null,
+  tool: undefined as string | undefined,
 }));
 vi.mock("../map/map-view", () => ({
   MapView: ({
@@ -35,6 +36,7 @@ vi.mock("../map/map-view", () => ({
     placed = [],
     onPlaceToken,
     onMoveToken,
+    tool,
   }: {
     mapId: string | null | undefined;
     grid?: Grid | null;
@@ -46,7 +48,9 @@ vi.mock("../map/map-view", () => ({
     placed?: Placed[];
     onPlaceToken?: (tokenId: string, at: Point) => void;
     onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
+    tool?: string;
   }) => {
+    map.tool = tool;
     map.grid = grid;
     map.ripples = ripples;
     map.onRipple = onRipple ?? null;
@@ -290,4 +294,41 @@ test("the map draws the current scene's placed tokens, and places and moves them
 
   act(() => map.onMoveToken?.("7", { x: 5, y: 6 }, true));
   expect(room.moveToken).toHaveBeenCalledWith("7", { x: 5, y: 6 }, true);
+});
+
+// The name prompt hides the rest of the page from assistive tech until a name is chosen.
+test("the Tool Dock picks what dragging the map does, starting with moving", () => {
+  render(<RoomView />);
+  const tools = screen.getByRole("radiogroup", { name: "Tools", hidden: true });
+  expect(map.tool).toBe("move");
+
+  fireEvent.click(within(tools).getByRole("radio", { name: "Ruler", hidden: true }));
+  expect(map.tool).toBe("ruler");
+  expect(within(tools).getByRole("radio", { name: "Ruler", hidden: true })).toHaveAttribute("aria-checked", "true");
+
+  // Clicking the active tool keeps it.
+  fireEvent.click(within(tools).getByRole("radio", { name: "Ruler", hidden: true }));
+  expect(map.tool).toBe("ruler");
+
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(map.tool).toBe("move");
+});
+
+test("holding R measures until it is released", () => {
+  render(<RoomView />);
+  const ruler = within(screen.getByRole("radiogroup", { name: "Tools", hidden: true })).getByRole("radio", { name: "Ruler", hidden: true });
+
+  fireEvent.keyDown(window, { key: "r" });
+  expect(map.tool).toBe("ruler");
+  expect(ruler).toHaveAttribute("aria-checked", "true");
+  fireEvent.keyUp(window, { key: "r" });
+  expect(map.tool).toBe("move");
+
+  fireEvent.keyDown(window, { key: "R" });
+  fireEvent.blur(window);
+  expect(map.tool).toBe("move");
+
+  fireEvent.keyDown(window, { key: "r", ctrlKey: true });
+  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "r" });
+  expect(map.tool).toBe("move");
 });

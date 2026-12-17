@@ -10,6 +10,8 @@ import { type Ripple, activeRipples } from "../map/ripple";
 import { NamePrompt } from "../name/name-prompt";
 import { PartyPill } from "../party/party-pill";
 import { AssetRail } from "../rail/asset-rail";
+import { ToolDock } from "../tools/tool-dock";
+import { typing, useTool } from "../tools/tools";
 import {
   type Player,
   type NewToken,
@@ -26,11 +28,6 @@ const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 
 /** Key that shows or hides the map's grid for everyone. */
 export const TOGGLE_GRID_KEY = "g";
-
-/** Whether a key press is meant for a text field rather than a shortcut. */
-const typing = (event: KeyboardEvent) =>
-  event.target instanceof HTMLElement &&
-  (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName));
 
 /**
  * Reloads to pick up a frontend that speaks `serverVersion`, unless this tab
@@ -70,6 +67,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [outdated, setOutdated] = useState(false);
+  const tool = useTool();
 
   const addRipple = useCallback((point: Point) => {
     const now = performance.now();
@@ -168,11 +166,13 @@ export function RoomView({ reload = reloadPage }: Props) {
         placed={placed}
         onPlaceToken={placeToken}
         onMoveToken={moveToken}
+        tool={tool.active}
       />
       {/* Clicks fall through to the map except on the surfaces themselves. */}
       <div className="pointer-events-none fixed inset-0">
         <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
           <PartyPill players={players} />
+          <ToolDock active={tool.active} onChoose={tool.choose} />
         </div>
         <AssetRail scenes={scenes.all} current={scenes.current} tokens={tokens} onCreateToken={createToken} />
         {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}

@@ -9,14 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Token sizing**
-  - Outcome: dropping a new token opens a dialog, loosely like map alignment,
-    that fits its image to the grid so it sits properly in its squares; the
-    size belongs to the token
-  - Work: the sizing dialog, fed by the upload response, starting at 1×1 and
-    setting the footprint in squares (e.g. 2×2 for large creatures); size
-    synced with the token
-  - Decisions: [Token size](../docs/decisions/2026-12-17-token-size.md)
 - [x] **Place tokens**
   - Outcome: dragging a token from the rail onto the canvas places it on the
     current scene where it's dropped, for everyone
@@ -27,7 +19,7 @@ decisions it needs before the work starts.
   - Outcome: dragging a placed token moves it, and everyone sees it move
   - Work: telling token drags from panning; syncing moves
   - Decisions: [Token moves](../docs/decisions/2026-12-17-token-moves.md)
-- [ ] **Ruler**
+- [x] **Ruler**
   - Outcome: drag to measure a straight-line distance in the current map's
     units. The ruler is local: nobody else sees it. No snapping, so it works
     the same on maps with and without a grid

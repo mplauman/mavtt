@@ -163,15 +163,21 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   independent of React
 - [`file-drag.ts`](../frontend/app/drop/file-drag.ts) tells the map and the
   rail whether files are being dragged over the page
-- [`PartyPill`](../frontend/app/party/party-pill.tsx), alone in the Command
-  Stack for now, shows how many players are here and lists them alphabetically in a
+- [`PartyPill`](../frontend/app/party/party-pill.tsx), at the top of the
+  Command Stack, shows how many players are here and lists them alphabetically in a
   flyout
+- [`ToolDock`](../frontend/app/tools/tool-dock.tsx), below the Party Pill,
+  picks what dragging the map does: Move (the default, also `Esc`) or Ruler.
+  [`tools.ts`](../frontend/app/tools/tools.ts) holds the chosen tool, and
+  switches to the ruler while `R` is held
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id
   and uploads images dropped onto the page, unless the Asset Rail took them. A map that already has a scene
   switches to it; new ones open the alignment dialog, and become scenes on
   confirm. A scene dragged from the Asset Rail onto it becomes current; a
   token dragged onto a shown map is placed where it lands. Dragging a placed
-  token by its footprint moves it for everyone; dragging elsewhere pans
+  token by its footprint moves it for everyone; dragging elsewhere pans. With
+  the ruler, dragging measures instead, seen only on this page and gone on
+  release
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn
@@ -190,7 +196,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`MapCanvas`](../frontend/app/map/map-canvas.tsx), also used for the
   dialogs' previews, draws the map (or centered
   void when none is loaded), its grid when shown, placed tokens above the
-  grid, and active ripples with PixiJS
+  grid, active ripples, and the ruler with its length beside it, with PixiJS
   ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan (or to
   drag what its owner grabs, such as a token), wheel or
   pinch to zoom toward the cursor, double-click to ripple, `0` to fit the map
@@ -203,6 +209,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`placed.ts`](../frontend/app/map/placed.ts) works out where a placed
   token is drawn, its footprint centred on its spot and sized by the map's
   grid, and whether a point is on that footprint
+- [`ruler.ts`](../frontend/app/map/ruler.ts) measures the ruler in grid
+  space, so it follows the grid's angle and perspective without snapping to
+  it, then scales by what a square measures
 - [`ripple.ts`](../frontend/app/map/ripple.ts) holds the ripple animation
   frames and expiration logic, independent of PixiJS
 

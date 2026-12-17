@@ -21,6 +21,7 @@ import {
 import { type Grid, type Matrix, gridLines } from "./grid";
 import { affineParts } from "./placed";
 import { RIPPLE_DURATION_MS, type Ripple, rippleRings } from "./ripple";
+import { type Ruler } from "./ruler";
 
 extend({ Container, Graphics, Sprite });
 
@@ -111,11 +112,15 @@ type Props = {
   onGrabMove?: (at: Point) => void;
   /** Called when the grabbing pointer is released. */
   onGrabEnd?: () => void;
+  /** A ruler to draw over everything, in map pixels, labelled with its length. */
+  ruler?: (Ruler & { label: string }) | null;
+  /** Shows a crosshair over a shown map, for tools that point rather than drag the view. */
+  crosshair?: boolean;
 };
 
 /**
  * Draws `image` (or an empty void when `null`), its grid, placed tokens and
- * transient ripples with PixiJS. Drag to pan, or to drag whatever `onGrab`
+ * transient ripples with PixiJS, and a ruler on top. Drag to pan, or to drag whatever `onGrab`
  * takes; wheel or pinch to zoom toward the cursor; double-click to trigger a
  * ripple; press `RESET_VIEW_KEY` to fit the map again.
  */
@@ -131,6 +136,8 @@ export function MapCanvas({
   onGrab,
   onGrabMove,
   onGrabEnd,
+  ruler = null,
+  crosshair = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
@@ -369,6 +376,28 @@ export function MapCanvas({
     [ripples, now, activeCamera],
   );
 
+  const rulerEnds = useMemo(
+    () => (texture && ruler ? { from: mapToScreen(activeCamera, ruler.from), to: mapToScreen(activeCamera, ruler.to) } : null),
+    [texture, ruler, activeCamera],
+  );
+
+  const drawRuler = useCallback(
+    (g: Graphics) => {
+      g.clear();
+      if (!rulerEnds) return;
+      const { from, to } = rulerEnds;
+      // A light line on a dark halo, the same width at any zoom, so it shows on any map.
+      for (const { width, color, alpha, dot } of [
+        { width: 4, color: 0x000000, alpha: 0.45, dot: 5 },
+        { width: 2, color: 0xffffff, alpha: 1, dot: 3.5 },
+      ]) {
+        g.moveTo(from.x, from.y).lineTo(to.x, to.y).stroke({ width, color, alpha });
+        g.circle(from.x, from.y, dot).circle(to.x, to.y, dot).fill({ color, alpha });
+      }
+    },
+    [rulerEnds],
+  );
+
   return (
     <div
       ref={containerRef}
@@ -379,7 +408,7 @@ export function MapCanvas({
       onDoubleClick={onDoubleClick}
       className={cn(
         "absolute inset-0 touch-none",
-        texture ? (grabbing ? "cursor-grabbing" : "cursor-grab") : "cursor-default",
+        !texture ? "cursor-default" : crosshair ? "cursor-crosshair" : grabbing ? "cursor-grabbing" : "cursor-grab",
       )}
     >
       {/*
@@ -411,7 +440,17 @@ export function MapCanvas({
           </pixiContainer>
         )}
         {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
+        {ready && rulerEnds && <pixiGraphics draw={drawRuler} />}
       </Application>
+      {rulerEnds && ruler && (
+        <div
+          data-testid="ruler-label"
+          className="pointer-events-none absolute -translate-y-full rounded-md bg-popover/90 px-1.5 py-0.5 text-sm font-medium text-popover-foreground tabular-nums shadow-md ring-1 ring-foreground/10"
+          style={{ left: rulerEnds.to.x + 12, top: rulerEnds.to.y - 12 }}
+        >
+          {ruler.label}
+        </div>
+      )}
     </div>
   );
 }

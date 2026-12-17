@@ -36,6 +36,8 @@ vi.mock("./map-canvas", () => ({
     onGrab,
     onGrabMove,
     onGrabEnd,
+    ruler,
+    crosshair,
   }: {
     image: Blob | null;
     grid?: Grid | null;
@@ -44,6 +46,8 @@ vi.mock("./map-canvas", () => ({
     onGrab?: (at: Point) => boolean;
     onGrabMove?: (at: Point) => void;
     onGrabEnd?: () => void;
+    ruler?: { label: string } | null;
+    crosshair?: boolean;
   }) => {
     // Only the room's map draws tokens; the dialogs' previews don't.
     const main = tokens !== undefined;
@@ -59,6 +63,8 @@ vi.mock("./map-canvas", () => ({
         data-size={image ? String(image.size) : "none"}
         data-grid={grid ? String(grid.transform[0]) : "none"}
         data-tokens={JSON.stringify(tokens ?? [])}
+        data-ruler={JSON.stringify(ruler ?? null)}
+        data-crosshair={String(!!crosshair)}
       />
     );
   },
@@ -480,4 +486,41 @@ test("pressing beside a token leaves it to pan, and pressing without moving send
   act(() => grabs.onGrabEnd!());
 
   expect(onMoveToken).not.toHaveBeenCalled();
+});
+
+const rulerOf = () => JSON.parse(screen.getByTestId("canvas").getAttribute("data-ruler")!);
+
+test("with the ruler, dragging measures in the grid's unit instead of moving tokens", async () => {
+  const onMoveToken = vi.fn();
+  fetch.mockResolvedValue(new Response("12345"));
+  const { rerender } = render(
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveToken={onMoveToken} />,
+  );
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "false");
+  rerender(
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveToken={onMoveToken} tool="ruler" />,
+  );
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "true");
+
+  // Pressed on the goblin, which stays put.
+  let grabbed = false;
+  act(() => {
+    grabbed = grabs.onGrab!({ x: 150, y: 60 });
+  });
+  expect(grabbed).toBe(true);
+  expect(rulerOf()).toEqual({ from: { x: 150, y: 60 }, to: { x: 150, y: 60 }, label: "0 ft" });
+
+  // Three 96 px squares across, four down.
+  act(() => grabs.onGrabMove!({ x: 438, y: 444 }));
+  expect(rulerOf()).toEqual({ from: { x: 150, y: 60 }, to: { x: 438, y: 444 }, label: "25 ft" });
+
+  act(() => grabs.onGrabEnd!());
+  expect(rulerOf()).toBeNull();
+  expect(onMoveToken).not.toHaveBeenCalled();
+});
+
+test("the ruler needs a shown map to measure on", () => {
+  render(<MapView mapId={null} tool="ruler" />);
+  expect(grabs.onGrab!({ x: 0, y: 0 })).toBe(false);
 });

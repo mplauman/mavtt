@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, within } from "@testing-library/react";
 import { Children, type ReactElement, type ReactNode, isValidElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -245,4 +245,30 @@ test("a pointer pressed on nothing grabbable pans", async () => {
   expect(onGrabMove).not.toHaveBeenCalled();
   expect(onGrabEnd).not.toHaveBeenCalled();
   expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
+});
+
+test("draws a ruler on top, labelled with its length where it ends", async () => {
+  const { container, rerender } = await act(async () => render(<MapCanvas image={null} />));
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  await act(async () => latest().onInit?.());
+  const image = new Blob(["a"]);
+  await act(async () => rerender(<MapCanvas image={image} />));
+  expect(hasGraphics()).toBe(false);
+
+  // The 100 px fake texture is shown at its natural size from (450, 250).
+  const ruler = { from: { x: 0, y: 0 }, to: { x: 30, y: 40 }, label: "25 ft" };
+  await act(async () => rerender(<MapCanvas image={image} ruler={ruler} crosshair />));
+
+  expect(hasGraphics()).toBe(true);
+  const label = within(container).getByTestId("ruler-label");
+  expect(label).toHaveTextContent("25 ft");
+  expect(label).toHaveStyle({ left: "492px", top: "278px" });
+  expect(surface).toHaveClass("cursor-crosshair");
+
+  await act(async () => rerender(<MapCanvas image={image} />));
+  expect(hasGraphics()).toBe(false);
+  expect(within(container).queryByTestId("ruler-label")).toBeNull();
+  expect(surface).toHaveClass("cursor-grab");
 });

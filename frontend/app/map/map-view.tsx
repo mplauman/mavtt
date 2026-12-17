@@ -13,6 +13,8 @@ import { type DrawnToken, MapCanvas } from "./map-canvas";
 import { onFootprint, placedMatrix } from "./placed";
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
+import { type Ruler, rulerLabel } from "./ruler";
+import { DEFAULT_TOOL, type Tool } from "../tools/tools";
 import { IMAGE_TYPES, MAX_MAP_BYTES, type UploadError, fetchMap, uploadMap } from "./upload";
 
 const uploadMessages: Record<UploadError, string> = {
@@ -55,6 +57,8 @@ type Props = {
    * footprint is now in map pixels, and `done` on the last move.
    */
   onMoveToken?: (placedId: string, at: Point, done: boolean) => void;
+  /** What dragging the map does: pan and move tokens, or measure with a ruler only this page sees. */
+  tool?: Tool;
 };
 
 /**
@@ -64,7 +68,8 @@ type Props = {
  * surface has handled (e.g. the Asset Rail's) are left alone. A scene dragged
  * from the Asset Rail onto the map is shown to everyone, and a token dragged
  * onto it is placed where it lands, drawn to the map's grid. Placed tokens are
- * dragged by their footprints; elsewhere, dragging pans.
+ * dragged by their footprints; elsewhere, dragging pans. With the ruler,
+ * dragging measures instead, until released.
  */
 export function MapView({
   mapId,
@@ -78,6 +83,7 @@ export function MapView({
   placed = [],
   onPlaceToken,
   onMoveToken,
+  tool = DEFAULT_TOOL,
 }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
@@ -99,7 +105,28 @@ export function MapView({
 
   // The placed token being dragged: how far its middle is from the pointer,
   // and where it was last moved to.
-  const grab = useRef<{ id: string; offset: Point; last: Point | null } | null>(null);
+  const held = useRef<{ id: string; offset: Point; last: Point | null } | null>(null);
+
+  // The ruler being dragged, in map pixels.
+  const [ruler, setRuler] = useState<Ruler | null>(null);
+
+  const grab = (at: Point) => {
+    if (tool !== "ruler") return grabToken(at);
+    if (!shown || !grid) return false;
+    setRuler({ from: at, to: at });
+    return true;
+  };
+
+  // Only one of the ruler and a token is ever grabbed.
+  const drag = (at: Point) => {
+    dragToken(at);
+    setRuler((r) => r && { from: r.from, to: at });
+  };
+
+  const release = () => {
+    dropToken();
+    setRuler(null);
+  };
 
   const grabToken = (at: Point) => {
     if (!shown || !grid || !onMoveToken) return false;
@@ -109,23 +136,28 @@ export function MapView({
       return token && placedMatrix(grid.transform, token, p) && onFootprint(grid.transform, token, p, at);
     });
     if (!hit) return false;
-    grab.current = { id: hit.id, offset: { x: hit.x - at.x, y: hit.y - at.y }, last: null };
+    held.current = { id: hit.id, offset: { x: hit.x - at.x, y: hit.y - at.y }, last: null };
     return true;
   };
 
   const dragToken = (at: Point) => {
-    const held = grab.current;
-    if (!held) return;
-    held.last = { x: at.x + held.offset.x, y: at.y + held.offset.y };
-    onMoveToken?.(held.id, held.last, false);
+    const token = held.current;
+    if (!token) return;
+    token.last = { x: at.x + token.offset.x, y: at.y + token.offset.y };
+    onMoveToken?.(token.id, token.last, false);
   };
 
   const dropToken = () => {
-    const held = grab.current;
-    grab.current = null;
+    const token = held.current;
+    held.current = null;
     // A token pressed without moving stays put, and sends nothing.
-    if (held?.last) onMoveToken?.(held.id, held.last, true);
+    if (token?.last) onMoveToken?.(token.id, token.last, true);
   };
+
+  const measured = useMemo(() => {
+    const label = shown && grid && ruler && rulerLabel(grid, ruler);
+    return label && ruler ? { ...ruler, label } : null;
+  }, [shown, grid, ruler]);
 
   const drawn = useMemo<DrawnToken[]>(() => {
     if (!shown || !grid) return [];
@@ -271,9 +303,11 @@ export function MapView({
           onRipple={onRipple}
           onExpireRipples={onExpireRipples}
           onCameraChange={onCamera}
-          onGrab={grabToken}
-          onGrabMove={dragToken}
-          onGrabEnd={dropToken}
+          onGrab={grab}
+          onGrabMove={drag}
+          onGrabEnd={release}
+          ruler={measured}
+          crosshair={tool === "ruler"}
         />
       )}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}
