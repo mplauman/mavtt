@@ -39,16 +39,16 @@ test("a closer zoom means smaller squares on the map", () => {
   expect(alignedTransform({ x: 0, y: 0, scale: 0.5 }, 48)[0]).toBe(96);
 });
 
-test("a drop starts at its first image, which becomes current, grids shown", () => {
+test("a drop starts at its first image, which becomes current, grids hidden in play", () => {
   const drop = startDrop(["a", "b"]);
   expect(drop.index).toBe(0);
   expect(drop.items.map((i) => i.current)).toEqual([true, false]);
-  expect(drop.items.every((i) => i.grid.show && !i.skipped)).toBe(true);
+  expect(drop.items.every((i) => !i.grid.show && !i.skipped)).toBe(true);
 });
 
 test("show grid applies to the image being aligned", () => {
-  const drop = setShow(advance(startDrop(["a", "b"]), [2, 0, 0, 0, 2, 0, 0, 0, 1]), false);
-  expect(drop.items.map((i) => i.grid.show)).toEqual([true, false]);
+  const drop = setShow(advance(startDrop(["a", "b"]), [2, 0, 0, 0, 2, 0, 0, 0, 1]), true);
+  expect(drop.items.map((i) => i.grid.show)).toEqual([false, true]);
 });
 
 test("at most one image is made current", () => {

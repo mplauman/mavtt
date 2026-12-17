@@ -50,7 +50,7 @@ vi.mock("./map-canvas", () => ({
   },
 }));
 
-const ALIGNED: Grid = { transform: [96, 0, 0, 0, 96, 0, 0, 0, 1], show: true, distance: 5, unit: "ft" };
+const ALIGNED: Grid = { transform: [96, 0, 0, 0, 96, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" };
 
 const uploaded = (byte: number, hasScene = false) =>
   new Response(
@@ -145,7 +145,7 @@ test("uploads a drop and opens the alignment dialog without sharing a scene", as
   expect(within(dialog).getByText("Align map")).toBeInTheDocument();
   expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-size", "7");
   expect(within(dialog).getByLabelText("Make current")).toBeChecked();
-  expect(within(dialog).getByLabelText("Show grid in play")).toBeChecked();
+  expect(within(dialog).getByLabelText("Show grid in play")).not.toBeChecked();
   expect(within(dialog).queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
   expect(onCreateScenes).not.toHaveBeenCalled();
 });
@@ -191,7 +191,7 @@ test("confirming makes the scene with the aligned grid", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
-    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, show: false }, current: true, name: "map" },
+    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, show: true }, current: true, name: "map" },
   ]);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();

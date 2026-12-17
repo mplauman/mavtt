@@ -66,7 +66,7 @@ export const SCALES: readonly Scale[] = [
 ];
 
 /** How each dropped image starts: with its grid shown, at the first scale. */
-const START_GRID: Grid = { ...DEFAULT_GRID, show: true, distance: SCALES[0].distance, unit: SCALES[0].unit };
+const START_GRID: Grid = { ...DEFAULT_GRID, show: false, distance: SCALES[0].distance, unit: SCALES[0].unit };
 
 /** The offered scale `grid` measures, if any. */
 export function scaleOf(grid: Grid): Scale | undefined {

@@ -165,7 +165,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn
   since tokens are sized by it; Next and Confirm wait for the preview to
-  load. Top right, the map's grid settings: show grid in play (ticked by
+  load. Top right, the map's grid settings: show grid in play (unticked by
   default), and a list sets what a square measures (5ft by default). Bottom
   left, make current is ticked on the first map, and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
