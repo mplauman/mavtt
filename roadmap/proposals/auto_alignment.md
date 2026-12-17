@@ -53,7 +53,6 @@ Do **not** regress `(dx, dy, ox, oy)` directly from raw RGB pixels with a small 
 
 ## 3. Rejected Approaches
 * **Direct End-to-End Scalar Regression of `(dx, dy, ox, oy)`:** Rejected because small vision backbones struggle to regress exact sub-pixel grid pitch and wrapped modulo phase directly across diverse map resolutions without `2x`/`0.5x` harmonic collapse. Dense heatmap prediction + deterministic 1D projection/autocorrelation solves periodicity accurately and generalizes across image sizes.
-* **Standalone Throwaway Labeling Utility:** Rejected in favor of building pan/zoom reference-grid alignment directly into `mavtt`, which is required anyway as a manual fallback and continuously captures real user corrections.
 * **Real-Time Per-Correction Model Weight Updates:** Rejected because single-sample gradients cause weight jitter, overfitting, and regressions without validation gating. Immediate user corrections apply instantly at the application state layer and are batched into scheduled replay distillation runs.
 * **Bundling PyTorch in `mavtt` Runtime or Running Auto-Estimation by Default on `docker run`:** Rejected to keep local deployments lightweight and decoupled from Python ML dependencies.
 

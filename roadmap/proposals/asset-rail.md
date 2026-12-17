@@ -9,36 +9,29 @@ The design optimizes for the primary session workflow:
 2. Dragging **scenes** or **maps** onto the play area to switch or create/open scenes.
 
 Spatial rules:
-- **Play area** receives **desktop file drops** to import a **map**, create a **new scene** from it, and activate that scene.
-- **Asset rail** receives **desktop file drops** to add **tokens** (or **alternate variant images** onto an existing token).
-- **Internal drags from the rail onto the play area** place a token onto the active scene, create/open a scene from a map, or switch to a dragged scene.
+- **Asset rail** receives **desktop file drops** of **alternate variant images** onto an existing token.
+- **Internal drags from the rail onto the play area** create/open a scene from a map.
 
 ---
 
 ## 2. Settled Requirements & Invariants
 
 ### Rail States & Layout
-- **Collapsed state (~56–64px wide):** Fixed width during drag operations. Displays top controls (scene/map quick access and expand toggle) and a vertical list of token avatars ready for drag-to-canvas.
-- **Expanded state (~280–320px wide):** Fixed width during drag operations. Places a compact collapsible/accordion **Scenes & Maps** section at the top (collapsed by default to maximize vertical space for tokens) and dedicates the main scroll area to **Token Collections**.
+- **Expanded state:** Places a compact collapsible/accordion **Scenes & Maps** section at the top (collapsed by default to maximize vertical space for tokens) and dedicates the main scroll area to **Token Collections**.
 - **Token-first organization:** Tokens are the default primary view in the rail; maps and scenes stay tucked in a compact top section rather than competing with token space.
 
 ### Desktop Drag-and-Drop (OS Files -> App)
 - **No auto-expand or layout-shift flyouts during desktop drags:** Keep rail width static during file drags so drop targets under the cursor do not shift.
-- **Multi-file drops (`File[]`) are first-class:** Both single-file and multi-file drops must be supported from the start.
-- **Dropping onto the play area:** Imports image(s) as **map(s)**, creates **scene(s)** referencing them, and switches to the new scene via the lightweight import dialog/flow.
 - **Dropping onto an existing token card (collapsed or expanded rail):** Appends the dropped image(s) directly to that token's variant list **with no modal/dialog**. Provide immediate visual feedback on the token (e.g., highlight ring during hover, updated variant count badge on drop) and a non-blocking toast with **Undo**.
-- **Dropping onto a collection or empty rail space:** Opens the lightweight import dialog to add **new token(s)**, pre-selecting the hovered/active collection.
-- **Channel isolation:** Distinguish external OS file drags (`Files`) from internal asset drags so dragging an asset from the rail to the play area never triggers an import drop zone or import dialog.
+- **Dropping onto a collection:** Opens the lightweight import dialog to add **new token(s)**, pre-selecting the hovered/active collection.
 
 ### Internal Drag & Canvas Placement
-- **Token -> Play area:** Adds a token instance to the current scene.
 - **Map -> Play area:** Creates a new scene using that map and activates it.
-- **Scene -> Play area:** Switches the active scene.
 - **Token variants:** Variants are alternate images belonging to the same token. Dragging the token card uses its default/primary image; multi-variant tokens can expose variants in a compact floating popover (including from the collapsed rail) so a specific variant image can be dragged onto the play area.
 
 ### Lightweight Controls & Escape Hatches
 - **Context menu (`ContextMenu`):** Right-clicking items on the rail provides quick actions such as deleting (and other concise item actions) without requiring a full asset manager.
-- **Lightweight import dialog:** Used for new tokens and maps (confirming/adjusting metadata such as name, collection, grid footprint/scale, and batch items). Not opened when dropping token variants.
+- **Lightweight import dialog:** The token sizing and map alignment dialogs also confirm/adjust metadata such as name and collection. Not opened when dropping token variants.
 - **Deferred maintenance:** Full asset management (bulk editing, detailed variant/metadata editing, cleanup) is deferred to a future pop-out manager/editor; only provide minimal entry points/hooks where natural.
 
 ---

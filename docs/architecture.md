@@ -180,7 +180,13 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   default), and a list sets what a square measures (5ft by default). Bottom
   left, make current is ticked on the first map, and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
-  grid transform and holds the dialog's steps, independent of React
+  grid transform and holds the dialog's steps, independent of React;
+  [`grid-overlay.ts`](../frontend/app/map/grid-overlay.ts) draws the dialogs'
+  fixed grids in CSS
+- [`upload.ts`](../frontend/app/map/upload.ts) uploads images (maps here,
+  tokens through `tokens.ts`), and fetches maps by id
+- [`Notice`](../frontend/app/map/notice.tsx) shows short messages over the
+  map, such as upload progress and errors
 - [`MapCanvas`](../frontend/app/map/map-canvas.tsx), also used for the
   dialogs' previews, draws the map (or centered
   void when none is loaded), its grid when shown, placed tokens above the
