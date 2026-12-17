@@ -75,6 +75,12 @@ function useTextures(srcs: string[]): Map<string, Texture> {
 
 export const RESET_VIEW_KEY = "0";
 
+export type Keys = { shift: boolean };
+
+const TAP_SLOP_PX = 4;
+
+const SELECTION_COLOR = 0x38bdf8;
+
 type Props = {
   image: Blob | null;
   grid?: Grid | null;
@@ -84,11 +90,14 @@ type Props = {
   onCameraChange?: (camera: Camera) => void;
   fitInside?: Point & Size;
   tokens?: DrawnToken[];
-  onGrab?: (at: Point) => boolean;
+  onGrab?: (at: Point, keys: Keys) => boolean;
   onGrabMove?: (at: Point) => void;
   onGrabEnd?: () => void;
+  onTap?: (at: Point, keys: Keys) => void;
   ruler?: (Ruler & { label: string }) | null;
   crosshair?: boolean;
+  outlines?: Point[][];
+  marquee?: { from: Point; to: Point } | null;
 };
 
 export function MapCanvas({
@@ -103,8 +112,11 @@ export function MapCanvas({
   onGrab,
   onGrabMove,
   onGrabEnd,
+  onTap,
   ruler = null,
   crosshair = false,
+  outlines = [],
+  marquee = null,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
@@ -114,6 +126,7 @@ export function MapCanvas({
   const [viewSize, setViewSize] = useState<Size>({ width: 0, height: 0 });
   const pointers = useRef(new Map<number, Point>());
   const grabber = useRef<number | null>(null);
+  const tap = useRef<{ id: number; start: Point; at: Point; keys: Keys } | null>(null);
   const [grabbing, setGrabbing] = useState(false);
   const [now, setNow] = useState(() => performance.now());
 
@@ -242,10 +255,13 @@ export function MapCanvas({
     const point = localPoint(event);
     event.currentTarget.setPointerCapture(event.pointerId);
     setGrabbing(true);
-    if (pointers.current.size === 0 && onGrab?.(screenToMap(camera, point))) {
+    const keys = { shift: event.shiftKey };
+    if (pointers.current.size === 0 && onGrab?.(screenToMap(camera, point), keys)) {
       grabber.current = event.pointerId;
       return;
     }
+    tap.current =
+      pointers.current.size === 0 ? { id: event.pointerId, start: point, at: screenToMap(camera, point), keys } : null;
     pointers.current.set(event.pointerId, point);
   };
 
@@ -259,6 +275,10 @@ export function MapCanvas({
     const previous = active.get(event.pointerId);
     if (!previous) return;
     const current = localPoint(event);
+    const pending = tap.current;
+    if (pending?.id === event.pointerId && Math.hypot(current.x - pending.start.x, current.y - pending.start.y) > TAP_SLOP_PX) {
+      tap.current = null;
+    }
 
     if (active.size === 1) {
       setCamera((c) => pan(c, current.x - previous.x, current.y - previous.y));
@@ -275,6 +295,11 @@ export function MapCanvas({
     if (event.pointerId === grabber.current) {
       grabber.current = null;
       onGrabEnd?.();
+    }
+    const pending = tap.current;
+    if (pending?.id === event.pointerId) {
+      tap.current = null;
+      if (event.type === "pointerup" && texture) onTap?.(pending.at, pending.keys);
     }
     pointers.current.delete(event.pointerId);
     if (pointers.current.size === 0 && grabber.current === null) setGrabbing(false);
@@ -350,6 +375,33 @@ export function MapCanvas({
     [rulerEnds],
   );
 
+  const drawSelection = useCallback(
+    (g: Graphics) => {
+      g.clear();
+      const toScreen = (points: Point[]) => points.flatMap((p) => {
+        const s = mapToScreen(activeCamera, p);
+        return [s.x, s.y];
+      });
+      for (const { width, color, alpha } of [
+        { width: 4, color: 0x000000, alpha: 0.45 },
+        { width: 2, color: SELECTION_COLOR, alpha: 1 },
+      ]) {
+        for (const outline of outlines) g.poly(toScreen(outline)).stroke({ width, color, alpha });
+      }
+      if (marquee) {
+        const from = mapToScreen(activeCamera, marquee.from);
+        const to = mapToScreen(activeCamera, marquee.to);
+        const x = Math.min(from.x, to.x);
+        const y = Math.min(from.y, to.y);
+        const width = Math.abs(to.x - from.x);
+        const height = Math.abs(to.y - from.y);
+        g.rect(x, y, width, height).fill({ color: SELECTION_COLOR, alpha: 0.12 });
+        g.rect(x, y, width, height).stroke({ width: 1, color: SELECTION_COLOR, alpha: 0.9 });
+      }
+    },
+    [outlines, marquee, activeCamera],
+  );
+
   return (
     <div
       ref={containerRef}
@@ -385,6 +437,7 @@ export function MapCanvas({
             ))}
           </pixiContainer>
         )}
+        {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics draw={drawSelection} />}
         {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
         {ready && rulerEnds && <pixiGraphics draw={drawRuler} />}
       </Application>

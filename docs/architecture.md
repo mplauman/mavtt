@@ -199,7 +199,10 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   token by its footprint moves it for everyone, showing only the mover a
   ruler from where it started; dragging elsewhere pans. With
   the ruler, dragging measures instead, seen only on this page and gone on
-  release
+  release. Clicking a token selects it alone, `Shift`+click adds or takes it
+  away, `Shift`+dragging on empty map adds the tokens a rectangle touches,
+  and clicking empty map clears; the selection is this page's alone, and
+  outlined
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn
@@ -230,7 +233,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   which grid lines to draw, independent of PixiJS
 - [`placed.ts`](../frontend/app/map/placed.ts) works out where a placed
   token is drawn, its footprint centred on its spot and sized by the map's
-  grid, and whether a point is on that footprint
+  grid, whether a point is on that footprint, its corners, and whether a
+  rectangle touches it
 - [`ruler.ts`](../frontend/app/map/ruler.ts) measures the ruler in grid
   space, so it follows the grid's angle and perspective without snapping to
   it, then scales by what a square measures

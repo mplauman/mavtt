@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { IDENTITY, type Matrix, apply } from "./grid";
-import { affineParts, onFootprint, placedMatrix } from "./placed";
+import { affineParts, footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
 
 const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
 
@@ -76,4 +76,42 @@ test("a token is grabbed by its footprint, sized by the grid", () => {
 test("nothing is on the footprint of a token under a grid that can't be inverted", () => {
   const flat: Matrix = [0, 0, 0, 0, 0, 0, 0, 0, 1];
   expect(onFootprint(flat, GOBLIN, { x: 0, y: 0 }, { x: 0, y: 0 })).toBe(false);
+});
+
+test("a footprint's corners are its squares' corners on the map", () => {
+  expect(footprintCorners(SQUARES, { ...GOBLIN, width: 2 }, { x: 60, y: 45 })).toEqual([
+    { x: 10, y: 20 },
+    { x: 110, y: 20 },
+    { x: 110, y: 70 },
+    { x: 10, y: 70 },
+  ]);
+  expect(footprintCorners([0, 0, 0, 0, 0, 0, 0, 0, 1], GOBLIN, { x: 0, y: 0 })).toBeNull();
+});
+
+const SQUARE = [
+  { x: 0, y: 0 },
+  { x: 10, y: 0 },
+  { x: 10, y: 10 },
+  { x: 0, y: 10 },
+];
+
+test("a rectangle touches a footprint it covers, overlaps, crosses or sits inside", () => {
+  expect(touchesRect(SQUARE, { x: -5, y: -5 }, { x: 15, y: 15 })).toBe(true);
+  expect(touchesRect(SQUARE, { x: 8, y: 8 }, { x: 20, y: 20 })).toBe(true);
+  expect(touchesRect(SQUARE, { x: -5, y: 4 }, { x: 15, y: 6 })).toBe(true);
+  expect(touchesRect(SQUARE, { x: 4, y: 4 }, { x: 6, y: 6 })).toBe(true);
+  // Dragged up and to the left.
+  expect(touchesRect(SQUARE, { x: 20, y: 20 }, { x: 8, y: 8 })).toBe(true);
+  expect(touchesRect(SQUARE, { x: 11, y: 0 }, { x: 20, y: 20 })).toBe(false);
+});
+
+test("a rectangle touches a turned footprint only where it reaches it", () => {
+  const diamond = [
+    { x: 5, y: 0 },
+    { x: 10, y: 5 },
+    { x: 5, y: 10 },
+    { x: 0, y: 5 },
+  ];
+  expect(touchesRect(diamond, { x: 0, y: 0 }, { x: 2, y: 2 })).toBe(false);
+  expect(touchesRect(diamond, { x: 0, y: 0 }, { x: 4, y: 4 })).toBe(true);
 });

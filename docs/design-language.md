@@ -46,6 +46,8 @@ follows from that.
 ## States and actions
 
 - **Collapsed / Expanded**: a surface's small resting state, and its full one.
+- **Selected**: placed tokens picked out on the canvas, outlined, for the
+  next action. Only the person selecting sees it.
 - **Active**: the tool currently deciding what the pointer does, or a control
   showing something live (e.g. a ripple in progress).
 - **Pinned**: an expanded surface the user has chosen to keep open.

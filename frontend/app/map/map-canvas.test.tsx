@@ -215,7 +215,7 @@ test("a pointer pressed on something grabbable drags it instead of the view", as
   onCameraChange.mockClear();
 
   fireEvent.pointerDown(surface, { pointerId: 1, clientX: 460, clientY: 260 });
-  expect(onGrab).toHaveBeenCalledWith({ x: 10, y: 10 });
+  expect(onGrab).toHaveBeenCalledWith({ x: 10, y: 10 }, { shift: false });
   fireEvent.pointerMove(surface, { pointerId: 1, clientX: 480, clientY: 300 });
   expect(onGrabMove).toHaveBeenCalledWith({ x: 30, y: 50 });
   fireEvent.pointerDown(surface, { pointerId: 2, clientX: 0, clientY: 0 });
@@ -263,4 +263,47 @@ test("draws a ruler on top, labelled with its length where it ends", async () =>
   expect(hasGraphics()).toBe(false);
   expect(within(container).queryByTestId("ruler-label")).toBeNull();
   expect(surface).toHaveClass("cursor-grab");
+});
+
+test("a press that doesn't pan is a tap, with Shift if it was held", async () => {
+  const onTap = vi.fn();
+  const { container, rerender } = await act(async () => render(<MapCanvas image={null} />));
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  surface.setPointerCapture = vi.fn();
+  await act(async () => latest().onInit?.());
+  await act(async () => rerender(<MapCanvas image={new Blob(["a"])} onTap={onTap} />));
+
+  fireEvent.pointerDown(surface, { pointerId: 1, clientX: 460, clientY: 260, shiftKey: true });
+  fireEvent.pointerMove(surface, { pointerId: 1, clientX: 462, clientY: 261 });
+  fireEvent.pointerUp(surface, { pointerId: 1 });
+  expect(onTap).toHaveBeenCalledWith({ x: 10, y: 10 }, { shift: true });
+
+  fireEvent.pointerDown(surface, { pointerId: 1, clientX: 460, clientY: 260 });
+  fireEvent.pointerMove(surface, { pointerId: 1, clientX: 480, clientY: 300 });
+  fireEvent.pointerUp(surface, { pointerId: 1 });
+  expect(onTap).toHaveBeenCalledTimes(1);
+});
+
+test("draws the selection's outlines and rectangle above the tokens", async () => {
+  const { container, rerender } = await act(async () => render(<MapCanvas image={null} />));
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  await act(async () => latest().onInit?.());
+  const image = new Blob(["a"]);
+  await act(async () => rerender(<MapCanvas image={image} />));
+  expect(hasGraphics()).toBe(false);
+
+  await act(async () => rerender(<MapCanvas image={image} marquee={{ from: { x: 0, y: 0 }, to: { x: 5, y: 5 } }} />));
+  expect(hasGraphics()).toBe(true);
+
+  const square = [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+  ];
+  await act(async () => rerender(<MapCanvas image={image} outlines={[square]} />));
+  expect(hasGraphics()).toBe(true);
 });

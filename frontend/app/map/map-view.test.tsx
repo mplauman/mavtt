@@ -16,9 +16,10 @@ const MAP_CAMERA: Camera = { x: 100, y: 50, scale: 0.5 };
 const preview = vi.hoisted(() => ({ loads: true }));
 
 const grabs = vi.hoisted(() => ({
-  onGrab: null as ((at: Point) => boolean) | null,
+  onGrab: null as ((at: Point, keys?: { shift: boolean }) => boolean) | null,
   onGrabMove: null as ((at: Point) => void) | null,
   onGrabEnd: null as (() => void) | null,
+  onTap: null as ((at: Point, keys?: { shift: boolean }) => void) | null,
 }));
 
 vi.mock("./map-canvas", () => ({
@@ -30,21 +31,33 @@ vi.mock("./map-canvas", () => ({
     onGrab,
     onGrabMove,
     onGrabEnd,
+    onTap,
     ruler,
     crosshair,
+    outlines,
+    marquee,
   }: {
     image: Blob | null;
     grid?: Grid | null;
     tokens?: DrawnToken[];
     onCameraChange?: (camera: Camera) => void;
-    onGrab?: (at: Point) => boolean;
+    onGrab?: (at: Point, keys: { shift: boolean }) => boolean;
     onGrabMove?: (at: Point) => void;
     onGrabEnd?: () => void;
+    onTap?: (at: Point, keys: { shift: boolean }) => void;
+    outlines?: Point[][];
+    marquee?: { from: Point; to: Point } | null;
     ruler?: { label: string } | null;
     crosshair?: boolean;
   }) => {
     const main = tokens !== undefined;
-    if (main) Object.assign(grabs, { onGrab, onGrabMove, onGrabEnd });
+    if (main)
+      Object.assign(grabs, {
+        onGrab: onGrab && ((at: Point, keys = { shift: false }) => onGrab(at, keys)),
+        onGrabMove,
+        onGrabEnd,
+        onTap: onTap && ((at: Point, keys = { shift: false }) => onTap(at, keys)),
+      });
     useEffect(() => {
       if (main && image) onCameraChange?.(MAP_CAMERA);
       if (!main && preview.loads) onCameraChange?.(PREVIEW_CAMERA);
@@ -57,6 +70,8 @@ vi.mock("./map-canvas", () => ({
         data-tokens={JSON.stringify(tokens ?? [])}
         data-ruler={JSON.stringify(ruler ?? null)}
         data-crosshair={String(!!crosshair)}
+        data-outlines={JSON.stringify(outlines ?? [])}
+        data-marquee={JSON.stringify(marquee ?? null)}
       />
     );
   },
@@ -523,4 +538,119 @@ test("dragging a token measures how far it has moved, until it is dropped", asyn
 
   act(() => grabs.onGrabEnd!());
   expect(rulerOf()).toBeNull();
+});
+
+const SHIFT = { shift: true };
+
+/** The room's map with goblins placed as tokens 7 (on the square from (96, 0)) and 8 (on the square from (288, 0)). */
+async function goblinsOnTheMap() {
+  fetch.mockResolvedValue(new Response("12345"));
+  const placed = [
+    { id: "7", tokenId: "1", x: 144, y: 48 },
+    { id: "8", tokenId: "1", x: 336, y: 48 },
+  ];
+  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} onMoveToken={vi.fn()} />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+}
+
+const outlined = () => JSON.parse(screen.getByTestId("canvas").getAttribute("data-outlines")!) as Point[][];
+const outlinedLefts = () => outlined().map((corners) => corners[0].x);
+
+const click = (at: Point, keys = { shift: false }) =>
+  act(() => {
+    if (grabs.onGrab!(at, keys)) grabs.onGrabEnd!();
+    else grabs.onTap!(at, keys);
+  });
+
+test("clicking a token selects it alone, outlining its footprint", async () => {
+  await goblinsOnTheMap();
+  expect(outlined()).toEqual([]);
+
+  click({ x: 150, y: 60 });
+  expect(outlined()).toEqual([
+    [
+      { x: 96, y: 0 },
+      { x: 192, y: 0 },
+      { x: 192, y: 96 },
+      { x: 96, y: 96 },
+    ],
+  ]);
+
+  click({ x: 340, y: 60 });
+  expect(outlinedLefts()).toEqual([288]);
+});
+
+test("Shift+click adds a token to the selection, or takes it away", async () => {
+  await goblinsOnTheMap();
+  click({ x: 150, y: 60 });
+  click({ x: 340, y: 60 }, SHIFT);
+  expect(outlinedLefts()).toEqual([96, 288]);
+
+  click({ x: 150, y: 60 }, SHIFT);
+  expect(outlinedLefts()).toEqual([288]);
+});
+
+test("clicking empty map clears the selection, but Shift+clicking it doesn't", async () => {
+  await goblinsOnTheMap();
+  click({ x: 150, y: 60 });
+
+  click({ x: 600, y: 600 }, SHIFT);
+  expect(outlinedLefts()).toEqual([96]);
+
+  click({ x: 600, y: 600 });
+  expect(outlined()).toEqual([]);
+});
+
+test("Shift+dragging on empty map adds every token the rectangle touches", async () => {
+  await goblinsOnTheMap();
+  click({ x: 340, y: 60 });
+
+  let grabbed = false;
+  act(() => {
+    grabbed = grabs.onGrab!({ x: 0, y: 200 }, SHIFT);
+  });
+  expect(grabbed).toBe(true);
+  act(() => grabs.onGrabMove!({ x: 150, y: 90 }));
+  expect(JSON.parse(screen.getByTestId("canvas").getAttribute("data-marquee")!)).toEqual({
+    from: { x: 0, y: 200 },
+    to: { x: 150, y: 90 },
+  });
+  act(() => grabs.onGrabEnd!());
+
+  expect(outlinedLefts()).toEqual([288, 96]);
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-marquee", "null");
+});
+
+test("dragging a token that isn't selected selects it alone", async () => {
+  await goblinsOnTheMap();
+  click({ x: 150, y: 60 });
+
+  act(() => {
+    grabs.onGrab!({ x: 340, y: 60 });
+  });
+  act(() => grabs.onGrabMove!({ x: 400, y: 60 }));
+  act(() => grabs.onGrabEnd!());
+
+  // The move itself is the room's to report; the token's spot is unchanged here.
+  expect(outlinedLefts()).toEqual([288]);
+});
+
+test("the selection is forgotten on another scene, and drops tokens no longer placed", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const placed = [
+    { id: "7", tokenId: "1", x: 144, y: 48 },
+    { id: "8", tokenId: "1", x: 336, y: 48 },
+  ];
+  const { rerender } = render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+  click({ x: 150, y: 60 });
+  click({ x: 340, y: 60 }, SHIFT);
+
+  rerender(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed.slice(1)} />);
+  expect(outlinedLefts()).toEqual([288]);
+
+  rerender(<MapView mapId="cd34" grid={ALIGNED} tokens={[GOBLIN]} placed={placed.slice(1)} />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+  rerender(<MapView mapId="cd34" grid={ALIGNED} tokens={[GOBLIN]} placed={placed.slice(1)} />);
+  expect(outlined()).toEqual([]);
 });

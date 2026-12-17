@@ -9,12 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Undo token moves**
-  - Outcome: undo takes back your last token move, and redo puts it back,
-    for everyone; undo stops at a token someone else has moved since
-  - Work: undo and redo stacks in the client, one step per drag, cleared on
-    scene changes; `Ctrl`/`Cmd`+`Z` and `Shift`+`Ctrl`/`Cmd`+`Z`
-  - Decisions: [Undo](../docs/decisions/2026-12-17-undo.md)
 - [x] **Undo token placements**
   - Outcome: undo takes back your last placement too, removing the token for
     everyone, and redo puts it back
@@ -29,14 +23,15 @@ decisions it needs before the work starts.
   - Work: the ruler drawn during token drags, from the token's starting spot,
     reusing the ruler's measuring
   - Decisions: none open
-- [ ] **Select tokens**
+- [x] **Select tokens**
   - Outcome: click a placed token to select it, and add or take away more to
     select several. The selection is yours alone, like the ruler, and isn't
     an undo step; it clears on scene changes
   - Work: drawing the selection; telling a click that selects from a drag
     that moves or pans
-  - Decisions: the gestures, e.g. `Shift`+click to add, a rectangle in a
-    select tool from the Tool Dock, clicking empty map to clear
+  - Decisions: none open. Click selects one token, `Shift`+click adds or
+    takes away, `Shift`+drag on empty map adds what a rectangle touches, and
+    a click on empty map clears
 - [ ] **Delete selected tokens**
   - Outcome: `Delete` or `Backspace` removes the selected tokens for
     everyone, as one undo step; redo puts them all back

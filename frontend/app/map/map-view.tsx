@@ -9,8 +9,8 @@ import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
 import { type Camera, type Point, screenToMap } from "./camera";
 import { type Grid } from "./grid";
-import { type DrawnToken, MapCanvas } from "./map-canvas";
-import { onFootprint, placedMatrix } from "./placed";
+import { type DrawnToken, type Keys, MapCanvas } from "./map-canvas";
+import { footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
 import { type Ruler, rulerLabel } from "./ruler";
@@ -72,51 +72,98 @@ export function MapView({
   }, []);
   const shown = !!mapId && image?.id === mapId;
 
-  const held = useRef<{ id: string; start: Point; offset: Point; last: Point | null } | null>(null);
+  const held = useRef<{ id: string; start: Point; offset: Point; last: Point | null; shift: boolean } | null>(null);
 
   const [ruler, setRuler] = useState<Ruler | null>(null);
+  const [marquee, setMarquee] = useState<Ruler | null>(null);
 
-  const grab = (at: Point) => {
-    if (tool !== "ruler") return grabToken(at);
+  const [selection, setSelection] = useState<{ mapId: string | null | undefined; ids: string[] }>({
+    mapId,
+    ids: [],
+  });
+  const selected = useMemo(
+    () => (selection.mapId === mapId ? selection.ids.filter((id) => placed.some((p) => p.id === id)) : []),
+    [selection, mapId, placed],
+  );
+  const select = (ids: string[]) => setSelection({ mapId, ids });
+
+  const tokenShape = (p: Placed) => {
+    const token = tokens.find((t) => t.id === p.tokenId);
+    return grid && token && placedMatrix(grid.transform, token, p) ? token : null;
+  };
+
+  const grab = (at: Point, keys: Keys) => {
     if (!shown || !grid) return false;
-    setRuler({ from: at, to: at });
-    return true;
+    if (tool === "ruler") {
+      setRuler({ from: at, to: at });
+      return true;
+    }
+    const hit = placed.findLast((p) => {
+      const token = tokenShape(p);
+      return token && onFootprint(grid.transform, token, p, at);
+    });
+    if (hit) {
+      held.current = {
+        id: hit.id,
+        start: { x: hit.x, y: hit.y },
+        offset: { x: hit.x - at.x, y: hit.y - at.y },
+        last: null,
+        shift: keys.shift,
+      };
+      return true;
+    }
+    if (keys.shift) {
+      setMarquee({ from: at, to: at });
+      return true;
+    }
+    return false;
   };
 
   const drag = (at: Point) => {
-    if (held.current) dragToken(at);
-    else setRuler((r) => r && { from: r.from, to: at });
+    const token = held.current;
+    if (token) {
+      if (!token.last && !selected.includes(token.id)) select(token.shift ? [...selected, token.id] : [token.id]);
+      token.last = { x: at.x + token.offset.x, y: at.y + token.offset.y };
+      setRuler({ from: token.start, to: token.last });
+      onMoveToken?.(token.id, token.last, false);
+      return;
+    }
+    setMarquee((m) => m && { from: m.from, to: at });
+    setRuler((r) => r && { from: r.from, to: at });
   };
 
   const release = () => {
-    dropToken();
-    setRuler(null);
-  };
-
-  const grabToken = (at: Point) => {
-    if (!shown || !grid || !onMoveToken) return false;
-    const hit = placed.findLast((p) => {
-      const token = tokens.find((t) => t.id === p.tokenId);
-      return token && placedMatrix(grid.transform, token, p) && onFootprint(grid.transform, token, p, at);
-    });
-    if (!hit) return false;
-    held.current = { id: hit.id, start: { x: hit.x, y: hit.y }, offset: { x: hit.x - at.x, y: hit.y - at.y }, last: null };
-    return true;
-  };
-
-  const dragToken = (at: Point) => {
-    const token = held.current;
-    if (!token) return;
-    token.last = { x: at.x + token.offset.x, y: at.y + token.offset.y };
-    setRuler({ from: token.start, to: token.last });
-    onMoveToken?.(token.id, token.last, false);
-  };
-
-  const dropToken = () => {
     const token = held.current;
     held.current = null;
     if (token?.last) onMoveToken?.(token.id, token.last, true);
+    else if (token && token.shift) {
+      select(selected.includes(token.id) ? selected.filter((id) => id !== token.id) : [...selected, token.id]);
+    } else if (token) select([token.id]);
+    if (marquee && grid) {
+      const touched = placed.filter((p) => {
+        const shape = tokenShape(p);
+        const corners = shape && footprintCorners(grid.transform, shape, p);
+        return corners && touchesRect(corners, marquee.from, marquee.to);
+      });
+      select([...new Set([...selected, ...touched.map((p) => p.id)])]);
+    }
+    setMarquee(null);
+    setRuler(null);
   };
+
+  const tap = (_at: Point, keys: Keys) => {
+    if (!keys.shift) select([]);
+  };
+
+  const outlines = useMemo(() => {
+    if (!shown || !grid) return [];
+    return selected.flatMap((id) => {
+      const p = placed.find((q) => q.id === id);
+      const token = p && tokens.find((t) => t.id === p.tokenId);
+      const corners = p && token && footprintCorners(grid.transform, token, p);
+      return corners ? [corners] : [];
+    });
+  }, [shown, grid, selected, placed, tokens]);
 
   const measured = useMemo(() => {
     const label = shown && grid && ruler && rulerLabel(grid, ruler);
@@ -261,8 +308,11 @@ export function MapView({
           onGrab={grab}
           onGrabMove={drag}
           onGrabEnd={release}
+          onTap={tap}
           ruler={measured}
           crosshair={tool === "ruler"}
+          outlines={outlines}
+          marquee={marquee}
         />
       )}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}
