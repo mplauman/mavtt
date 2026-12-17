@@ -120,3 +120,20 @@ test("draws active ripples on a graphics layer", async () => {
   await act(async () => latest().onInit?.());
   expect(hasGraphics()).toBe(true);
 });
+
+test("draws the grid only while it is shown", async () => {
+  const { container, rerender } = await act(async () => render(<MapCanvas image={null} />));
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  await act(async () => latest().onInit?.());
+
+  const image = new Blob(["a"]);
+  const squares = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1] as const, show: false };
+  await act(async () => rerender(<MapCanvas image={image} grid={squares} />));
+  expect(drawnTexture()).toBeDefined();
+  expect(hasGraphics()).toBe(false);
+
+  await act(async () => rerender(<MapCanvas image={image} grid={{ ...squares, show: true }} />));
+  expect(hasGraphics()).toBe(true);
+});

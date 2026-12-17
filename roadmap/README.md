@@ -9,16 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Party Pill**
-  - Outcome: a Party Pill in the top-left corner shows how many people are
-    connected and opens a flyout listing them by the name each picked, as of
-    when the page loaded
-  - Work: the client sends its name to the server after connecting; the server
-    tracks connections by a per-connection id (names can repeat) and includes
-    them in the `Snapshot`; the frontend adds the Command Stack overlay holding
-    only the Party Pill, with a `Popover` flyout. The Tool Dock waits for the
-    first tool
-  - Decisions: [Party Pill](../docs/decisions/2026-12-13-party-pill.md)
 - [x] **Live presence**
   - Outcome: the Party Pill's list updates as people join and leave, without
     reloading
@@ -30,7 +20,7 @@ decisions it needs before the work starts.
   - Work: ripple message over the WebSocket (map coordinates, so it lands in
     the same place at any pan/zoom); ripple animation on the canvas
   - Decisions: [Look here ripple](../docs/decisions/2026-12-13-look-here-ripple.md)
-- [ ] **Grid transform**
+- [x] **Grid transform**
   - Outcome: every map carries a transform from grid space to map pixels, and
     everyone sees the same grid drawn from it
   - Work: a full 3×3 homogeneous matrix held in memory with its map (identity
@@ -38,9 +28,9 @@ decisions it needs before the work starts.
     `Snapshot` and `SceneChanged`, with a client message to set them; the
     frontend has one place that combines the matrix with the camera (grid →
     map → screen) and draws grid lines from it when shown
-  - Decisions: the transform lives with its map, so re-dropping the same
-    image keeps it and a new image starts at identity; which convention
-    future placed things (tokens, rulers) use is left until tokens
+  - Decisions: [Grid transform](../docs/decisions/2026-12-16-grid-transform.md);
+    which convention future placed things (tokens, rulers) use is left until
+    tokens
 - [ ] **Many scenes in memory**
   - Outcome: the room holds several scenes in memory with one current, so a
     scene can exist without being shown; nothing visible changes yet

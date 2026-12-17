@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { type Point } from "./camera";
+import { type Grid } from "./grid";
 import { MapCanvas } from "./map-canvas";
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
@@ -19,6 +20,8 @@ const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files
 type Props = {
   /** The room's map id, `null` if it has none, `undefined` until known. */
   mapId: string | null | undefined;
+  /** The grid of map `mapId`. */
+  grid?: Grid | null;
   ripples?: Ripple[];
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
@@ -28,7 +31,7 @@ type Props = {
  * The room's map, filling the page. Dropping an image anywhere replaces it
  * for everyone.
  */
-export function MapView({ mapId, ripples, onRipple, onExpireRipples }: Props) {
+export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -100,6 +103,9 @@ export function MapView({ mapId, ripples, onRipple, onExpireRipples }: Props) {
       {mapId !== undefined && (
         <MapCanvas
           image={mapId && image ? image.blob : null}
+          // Until the new map's image arrives the old one stays up; don't
+          // draw the new map's grid over it.
+          grid={image?.id === mapId ? grid : null}
           ripples={ripples}
           onRipple={onRipple}
           onExpireRipples={onExpireRipples}

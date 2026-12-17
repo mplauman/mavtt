@@ -21,6 +21,7 @@ message ServerMessage {
     PlayerJoined player_joined = 4;
     PlayerLeft player_left = 5;
     Ripple ripple = 6;
+    GridChanged grid_changed = 7;
   }
 }
 
@@ -63,6 +64,29 @@ message SceneChanged {
 // A map with everything placed on it.
 message Scene {
   MapRef map = 1;
+  // The map's grid. It belongs to the map rather than the scene, so dropping
+  // the current map again keeps it, and a new map starts at identity, hidden.
+  Grid grid = 2;
+}
+
+// How a map's grid lies over its image. Grid space has one unit per square,
+// with grid lines at whole numbers.
+message Grid {
+  // Row-major 3×3 homogeneous matrix M taking grid points to map pixels:
+  // (x', y', w') = M · (x, y, 1), drawn at (x' / w', y' / w'). The server
+  // always sends 9 numbers. From a client, empty means identity; anything
+  // other than 9 finite numbers with a non-zero determinant is ignored.
+  repeated double transform = 1;
+  // Whether to draw the grid lines.
+  bool show = 2;
+}
+
+// Someone set the grid of the current map. Sent to every connection,
+// including the one that set it.
+message GridChanged {
+  // The map the grid belongs to (see `MapRef.id`).
+  bytes map_id = 1;
+  Grid grid = 2;
 }
 
 // A map image, served at `/api/map/<lowercase hex of id>`.
@@ -76,7 +100,15 @@ message ClientMessage {
   oneof body {
     Join join = 1;
     Ripple ripple = 2;
+    SetGrid set_grid = 3;
   }
+}
+
+// Replaces the grid of map `map_id`. Ignored unless that is the current map,
+// so a change aimed at a map that was just replaced can't land on the new one.
+message SetGrid {
+  bytes map_id = 1;
+  Grid grid = 2;
 }
 
 // A transient "look here" marker at a spot in map coordinates (or centered void).

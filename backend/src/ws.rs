@@ -96,6 +96,12 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             connection.room.ripple(connection.id, ripple.x, ripple.y);
                             None
                         }
+                        Ok(Some(client_message::Body::SetGrid(set))) => {
+                            connection
+                                .room
+                                .set_grid(&set.map_id, &set.grid.unwrap_or_default());
+                            None
+                        }
                         // Garbage, or a message from a newer client: ignore it.
                         Ok(None) | Err(_) => None,
                     };

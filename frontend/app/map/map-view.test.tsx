@@ -1,12 +1,17 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { type Grid } from "./grid";
 import { MapView } from "./map-view";
 
 // PixiJS needs WebGL, which jsdom lacks; show which image would be drawn.
 vi.mock("./map-canvas", () => ({
-  MapCanvas: ({ image }: { image: Blob | null }) => (
-    <div data-testid="canvas" data-size={image ? String(image.size) : "none"} />
+  MapCanvas: ({ image, grid }: { image: Blob | null; grid?: Grid | null }) => (
+    <div
+      data-testid="canvas"
+      data-size={image ? String(image.size) : "none"}
+      data-grid={grid ? String(grid.transform[0]) : "none"}
+    />
   ),
 }));
 
@@ -56,6 +61,25 @@ test("switches to a new map when the room announces one", async () => {
 
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
   expect(fetch).toHaveBeenLastCalledWith("/api/map/bb", expect.anything());
+});
+
+test("draws a map's grid only over that map's image", async () => {
+  let arrive: (response: Response) => void = () => {};
+  fetch
+    .mockResolvedValueOnce(new Response("old"))
+    .mockReturnValueOnce(new Promise<Response>((resolve) => (arrive = resolve)));
+  const oldGrid: Grid = { transform: [10, 0, 0, 0, 10, 0, 0, 0, 1], show: true };
+  const newGrid: Grid = { transform: [20, 0, 0, 0, 20, 0, 0, 0, 1], show: true };
+  const { rerender } = render(<MapView mapId="aa" grid={oldGrid} />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-grid", "10"));
+
+  rerender(<MapView mapId="bb" grid={newGrid} />);
+  // The old image is still up while the new one loads.
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "3");
+  expect(screen.getByTestId("canvas")).toHaveAttribute("data-grid", "none");
+
+  await act(async () => arrive(new Response("newer")));
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-grid", "20"));
 });
 
 test("reports a map that cannot be loaded", async () => {

@@ -4,8 +4,9 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    ClientMessage, Hello, Join, MapRef, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Ripple,
-    Scene, SceneChanged, ServerMessage, Snapshot, client_message, server_message::Body,
+    ClientMessage, Grid, GridChanged, Hello, Join, MapRef, Player, PlayerJoined, PlayerLeft,
+    ProtocolVersion, Ripple, Scene, SceneChanged, ServerMessage, SetGrid, Snapshot, client_message,
+    server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -107,6 +108,21 @@ impl Client {
             .unwrap();
     }
 
+    fn set_grid(&mut self, map: &[u8], transform: &[f64], show: bool) {
+        let set = ClientMessage {
+            body: Some(client_message::Body::SetGrid(SetGrid {
+                map_id: map_id(map),
+                grid: Some(Grid {
+                    transform: transform.to_vec(),
+                    show,
+                }),
+            })),
+        };
+        self.0
+            .send(Message::Binary(set.encode_to_vec().into()))
+            .unwrap();
+    }
+
     /// The names in the next message, which must be a snapshot.
     fn next_players(&mut self) -> Vec<String> {
         match self.next().body {
@@ -144,10 +160,34 @@ fn body(body: Body) -> ServerMessage {
     ServerMessage { body: Some(body) }
 }
 
+const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+/// Squares 50 px wide, starting 10 px right and 20 px down.
+const SQUARES: [f64; 9] = [50.0, 0.0, 10.0, 0.0, 50.0, 20.0, 0.0, 0.0, 1.0];
+
+fn grid(transform: [f64; 9], show: bool) -> Grid {
+    Grid {
+        transform: transform.to_vec(),
+        show,
+    }
+}
+
 fn scene(map: &[u8]) -> Scene {
+    scene_with(map, grid(IDENTITY, false))
+}
+
+fn scene_with(map: &[u8], grid: Grid) -> Scene {
     Scene {
         map: Some(MapRef { id: map_id(map) }),
+        grid: Some(grid),
     }
+}
+
+fn grid_changed(map: &[u8], grid: Grid) -> ServerMessage {
+    body(Body::GridChanged(GridChanged {
+        map_id: map_id(map),
+        grid: Some(grid),
+    }))
 }
 
 fn snapshot(map: Option<&[u8]>) -> ServerMessage {
@@ -438,4 +478,109 @@ fn non_finite_ripples_are_ignored() {
         observer.next(),
         body(Body::Ripple(Ripple { x: 10.0, y: 20.0 }))
     );
+}
+
+#[test]
+fn setting_the_grid_tells_every_connection_including_the_sender() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.set_grid(PNG, &SQUARES, true);
+
+    assert_eq!(sender.next(), grid_changed(PNG, grid(SQUARES, true)));
+    assert_eq!(observer.next(), grid_changed(PNG, grid(SQUARES, true)));
+    assert_eq!(
+        server.connect().next(),
+        body(Body::Snapshot(Snapshot {
+            scene: Some(scene_with(PNG, grid(SQUARES, true))),
+            players: Vec::new(),
+        }))
+    );
+}
+
+#[test]
+fn the_grid_stays_with_its_map() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+    client.set_grid(PNG, &SQUARES, true);
+    client.next();
+
+    // Dropping the current map again keeps its grid.
+    server.upload(PNG);
+    assert_eq!(
+        server.connect().next(),
+        body(Body::Snapshot(Snapshot {
+            scene: Some(scene_with(PNG, grid(SQUARES, true))),
+            players: Vec::new(),
+        }))
+    );
+
+    // A new map starts at identity, hidden.
+    server.upload(JPEG);
+    assert_eq!(client.next(), scene_changed(JPEG));
+}
+
+#[test]
+fn grids_for_another_map_are_ignored() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.set_grid(JPEG, &SQUARES, true);
+    client.set_grid(PNG, &IDENTITY, true);
+
+    assert_eq!(client.next(), grid_changed(PNG, grid(IDENTITY, true)));
+}
+
+#[test]
+fn unusable_transforms_are_ignored() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.set_grid(PNG, &SQUARES[..8], true);
+    client.set_grid(
+        PNG,
+        &[f64::NAN, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+        true,
+    );
+    client.set_grid(PNG, &[1.0, 2.0, 0.0, 2.0, 4.0, 0.0, 0.0, 0.0, 1.0], true);
+    client.set_grid(PNG, &SQUARES, true);
+
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
+}
+
+#[test]
+fn an_empty_transform_means_identity() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+    client.set_grid(PNG, &SQUARES, false);
+    client.next();
+
+    client.set_grid(PNG, &[], true);
+
+    assert_eq!(client.next(), grid_changed(PNG, grid(IDENTITY, true)));
+}
+
+#[test]
+fn an_unchanged_grid_is_not_sent_again() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.set_grid(PNG, &IDENTITY, false);
+    client.set_grid(PNG, &SQUARES, false);
+
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, false)));
 }

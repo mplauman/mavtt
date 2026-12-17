@@ -12,8 +12,8 @@ use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    MapRef, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneChanged, ServerMessage, Snapshot,
-    server_message::Body,
+    self, GridChanged, MapRef, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneChanged,
+    ServerMessage, Snapshot, server_message::Body,
 };
 
 /// How many changes a slow client may fall behind before it is sent a fresh
@@ -35,6 +35,57 @@ pub struct Map {
     pub content_type: &'static str,
 }
 
+/// How a map's grid lies over its image; see `Grid` in `room.proto`.
+#[derive(Clone, Copy, PartialEq)]
+struct Grid {
+    /// Row-major 3×3 homogeneous matrix from grid space to map pixels.
+    transform: [f64; 9],
+    show: bool,
+}
+
+impl Grid {
+    const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+
+    /// `grid` from a client, unless its transform isn't usable.
+    fn from_proto(grid: &proto::Grid) -> Option<Self> {
+        let transform = match grid.transform[..] {
+            [] => Self::IDENTITY,
+            _ => grid.transform[..].try_into().ok()?,
+        };
+        let [a, b, c, d, e, f, g, h, i] = transform;
+        let determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+        let usable = transform.iter().all(|v| v.is_finite())
+            && determinant.is_finite()
+            && determinant != 0.0;
+        usable.then_some(Self {
+            transform,
+            show: grid.show,
+        })
+    }
+
+    fn to_proto(self) -> proto::Grid {
+        proto::Grid {
+            transform: self.transform.to_vec(),
+            show: self.show,
+        }
+    }
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Self {
+            transform: Self::IDENTITY,
+            show: false,
+        }
+    }
+}
+
+/// The current map, with what belongs to it.
+struct CurrentMap {
+    map: Map,
+    grid: Grid,
+}
+
 struct PlayerEntry {
     player: Player,
     session_id: Vec<u8>,
@@ -45,7 +96,7 @@ struct PlayerEntry {
 /// What a snapshot shows, behind one lock so it is always consistent.
 #[derive(Default)]
 struct State {
-    map: Option<Map>,
+    map: Option<CurrentMap>,
     /// Connections that have joined, in the order they joined.
     players: Vec<PlayerEntry>,
 }
@@ -82,23 +133,33 @@ impl Room {
     /// The current map, if its id is `id`.
     pub fn map(&self, id: &[u8; 32]) -> Option<Map> {
         let state = self.state.read().unwrap_or_else(|e| e.into_inner());
-        state.map.as_ref().filter(|map| &map.id == id).cloned()
+        state
+            .map
+            .as_ref()
+            .map(|current| &current.map)
+            .filter(|map| &map.id == id)
+            .cloned()
     }
 
-    /// Starts a new scene on `map` and tells every subscriber, unless `map`
-    /// is already the current map.
+    /// Starts a new scene on `map`, with a default grid, and tells every
+    /// subscriber, unless `map` is already the current map (which keeps its
+    /// grid).
     pub fn set_map(&self, map: Map) {
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if state.map.as_ref().is_some_and(|c| c.id == map.id) {
+        if state.map.as_ref().is_some_and(|c| c.map.id == map.id) {
             return;
         }
+        let current = CurrentMap {
+            map,
+            grid: Grid::default(),
+        };
         let change = Change {
             except: None,
             message: message(Body::SceneChanged(SceneChanged {
-                scene: Some(scene(&map)),
+                scene: Some(scene(&current)),
             })),
         };
-        state.map = Some(map);
+        state.map = Some(current);
         // Sent under the lock, so it can't overtake a snapshot taken in
         // `subscribe`. An error only means nobody is listening.
         let _ = self.changes.send(change);
@@ -157,6 +218,29 @@ impl Room {
             });
         }
         Some(snapshot(&state))
+    }
+
+    /// Replaces the grid of the map `map_id` and tells every subscriber.
+    /// Ignored unless `map_id` is the current map and `grid` is usable.
+    pub fn set_grid(&self, map_id: &[u8], grid: &proto::Grid) {
+        let Some(grid) = Grid::from_proto(grid) else {
+            return;
+        };
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let Some(current) = state.map.as_mut().filter(|c| c.map.id == map_id) else {
+            return;
+        };
+        if current.grid == grid {
+            return;
+        }
+        current.grid = grid;
+        let _ = self.changes.send(Change {
+            except: None,
+            message: message(Body::GridChanged(GridChanged {
+                map_id: map_id.to_vec(),
+                grid: Some(grid.to_proto()),
+            })),
+        });
     }
 
     /// Broadcasts a transient "look here" ripple at `(x, y)` to every other
@@ -238,11 +322,12 @@ fn snapshot(state: &State) -> ServerMessage {
     }))
 }
 
-fn scene(map: &Map) -> Scene {
+fn scene(current: &CurrentMap) -> Scene {
     Scene {
         map: Some(MapRef {
-            id: map.id.to_vec(),
+            id: current.map.id.to_vec(),
         }),
+        grid: Some(current.grid.to_proto()),
     }
 }
 

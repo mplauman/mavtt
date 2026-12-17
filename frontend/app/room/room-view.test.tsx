@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Point } from "../map/camera";
+import type { Grid } from "../map/grid";
 import type { Ripple } from "../map/ripple";
 import type { RoomEvents } from "./room";
 import { RoomView } from "./room-view";
@@ -10,17 +11,21 @@ import { RoomView } from "./room-view";
 const map = vi.hoisted(() => ({
   onRipple: null as ((point: Point) => void) | null,
   ripples: [] as Ripple[],
+  grid: null as Grid | null,
 }));
 vi.mock("../map/map-view", () => ({
   MapView: ({
     mapId,
+    grid = null,
     ripples = [],
     onRipple,
   }: {
     mapId: string | null | undefined;
+    grid?: Grid | null;
     ripples?: Ripple[];
     onRipple?: (point: Point) => void;
   }) => {
+    map.grid = grid;
     map.ripples = ripples;
     map.onRipple = onRipple ?? null;
     return <div data-testid="map" data-id={String(mapId)} data-ripples={ripples.length} />;
@@ -32,6 +37,7 @@ const room = vi.hoisted(() => ({
   events: null as RoomEvents | null,
   join: (() => {}) as (name: string) => void,
   ripple: (() => {}) as (point: Point) => void,
+  setGrid: (() => {}) as (grid: Grid) => void,
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -40,8 +46,9 @@ vi.mock("./room", async (importOriginal) => ({
     room.events = events;
     room.join = vi.fn();
     room.ripple = vi.fn();
+    room.setGrid = vi.fn();
     room.stop = vi.fn();
-    return { join: room.join, ripple: room.ripple, stop: room.stop };
+    return { join: room.join, ripple: room.ripple, setGrid: room.setGrid, stop: room.stop };
   },
 }));
 
@@ -51,6 +58,7 @@ beforeEach(() => {
   room.events = null;
   map.onRipple = null;
   map.ripples = [];
+  map.grid = null;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -128,4 +136,48 @@ test("shows remote ripples, sends local ripples, and clears them on map change",
 
   roomSays((r) => r.onMap("ab12"));
   expect(screen.getByTestId("map")).toHaveAttribute("data-ripples", "0");
+});
+
+const SQUARES: Grid = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: false };
+
+test("passes the map's grid to the map", () => {
+  render(<RoomView />);
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onGrid(SQUARES);
+  });
+  expect(map.grid).toEqual(SQUARES);
+});
+
+test("G shows or hides the grid for everyone", () => {
+  render(<RoomView />);
+  fireEvent.keyDown(window, { key: "g" });
+  // No map yet, so no grid to toggle.
+  expect(room.setGrid).not.toHaveBeenCalled();
+
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onGrid(SQUARES);
+  });
+  fireEvent.keyDown(window, { key: "g" });
+  expect(room.setGrid).toHaveBeenLastCalledWith({ ...SQUARES, show: true });
+
+  // The change only shows once the room confirms it.
+  roomSays((r) => r.onGrid({ ...SQUARES, show: true }));
+  fireEvent.keyDown(window, { key: "G" });
+  expect(room.setGrid).toHaveBeenLastCalledWith(SQUARES);
+
+  fireEvent.keyDown(window, { key: "g", ctrlKey: true });
+  fireEvent.keyDown(window, { key: "g", repeat: true });
+  expect(room.setGrid).toHaveBeenCalledTimes(2);
+});
+
+test("typing G in a text field leaves the grid alone", () => {
+  render(<RoomView />);
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onGrid(SQUARES);
+  });
+  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "g" });
+  expect(room.setGrid).not.toHaveBeenCalled();
 });

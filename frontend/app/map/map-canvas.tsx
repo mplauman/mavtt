@@ -3,7 +3,7 @@
 import { Application, extend } from "@pixi/react";
 import { cn } from "cn";
 import { Container, Graphics, ImageSource, Sprite, Texture } from "pixi.js";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type Camera,
@@ -18,6 +18,7 @@ import {
   wheelFactor,
   zoomAt,
 } from "./camera";
+import { type Grid, gridLines } from "./grid";
 import { RIPPLE_DURATION_MS, type Ripple, rippleRings } from "./ripple";
 
 extend({ Container, Graphics, Sprite });
@@ -28,17 +29,20 @@ export const RESET_VIEW_KEY = "0";
 type Props = {
   /** Current map image, or `null` when the room has no scene yet. */
   image: Blob | null;
+  /** The map's grid, drawn over it when shown. */
+  grid?: Grid | null;
   ripples?: Ripple[];
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
 };
 
 /**
- * Draws `image` (or an empty void when `null`) and transient ripples with
- * PixiJS. Drag to pan; wheel or pinch to zoom toward the cursor; double-click
- * to trigger a ripple; press `RESET_VIEW_KEY` to fit the map again.
+ * Draws `image` (or an empty void when `null`), its grid and transient
+ * ripples with PixiJS. Drag to pan; wheel or pinch to zoom toward the cursor;
+ * double-click to trigger a ripple; press `RESET_VIEW_KEY` to fit the map
+ * again.
  */
-export function MapCanvas({ image, ripples = [], onRipple, onExpireRipples }: Props) {
+export function MapCanvas({ image, grid = null, ripples = [], onRipple, onExpireRipples }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<{ image: Blob; texture: Texture } | null>(null);
@@ -180,6 +184,28 @@ export function MapCanvas({ image, ripples = [], onRipple, onExpireRipples }: Pr
     onRipple(screenToMap(activeCamera, localPoint(event)));
   };
 
+  const lines = useMemo(
+    () => (texture && grid?.show ? gridLines(grid.transform, activeCamera, texture, viewSize) : null),
+    [texture, grid, activeCamera, viewSize],
+  );
+
+  const drawGrid = useCallback(
+    (g: Graphics) => {
+      g.clear();
+      if (!lines) return;
+      // A dark halo under a light line, 1 screen pixel at any zoom, so the
+      // grid shows on light and dark maps alike.
+      for (const { width, color, alpha } of [
+        { width: 3, color: 0x000000, alpha: 0.3 },
+        { width: 1, color: 0xffffff, alpha: 0.6 },
+      ]) {
+        for (const [from, to] of lines.segments) g.moveTo(from.x, from.y).lineTo(to.x, to.y);
+        g.stroke({ width, color, alpha: alpha * lines.alpha });
+      }
+    },
+    [lines],
+  );
+
   const drawRipples = useCallback(
     (g: Graphics) => {
       g.clear();
@@ -228,6 +254,7 @@ export function MapCanvas({ image, ripples = [], onRipple, onExpireRipples }: Pr
             <pixiSprite texture={texture} />
           </pixiContainer>
         )}
+        {ready && lines && lines.segments.length > 0 && <pixiGraphics draw={drawGrid} />}
         {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
       </Application>
     </div>

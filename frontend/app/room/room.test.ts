@@ -3,6 +3,7 @@ import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
   ClientMessageSchema,
+  type Grid as ProtoGrid,
   type Player,
   type Scene,
   type ServerMessage,
@@ -10,6 +11,7 @@ import {
   ServerMessageSchema,
 } from "../../gen/mavtt/v1/room_pb";
 
+import { DEFAULT_GRID, type Matrix } from "../map/grid";
 import { type RoomEvents, connectRoom, reconnectDelay, roomUrl, toHex } from "./room";
 
 class FakeSocket {
@@ -24,6 +26,8 @@ class FakeSocket {
   sessions: Uint8Array[] = [];
   /** Ripples sent in `Ripple` messages, in order. */
   ripples: { x: number; y: number }[] = [];
+  /** `SetGrid` messages, in order. */
+  grids: { mapId: Uint8Array; transform: number[]; show: boolean }[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -40,6 +44,9 @@ class FakeSocket {
       this.sessions.push(message.body.value.sessionId);
     } else if (message.body.case === "ripple") {
       this.ripples.push({ x: message.body.value.x, y: message.body.value.y });
+    } else if (message.body.case === "setGrid") {
+      const { mapId, grid } = message.body.value;
+      this.grids.push({ mapId, transform: grid?.transform ?? [], show: grid?.show ?? false });
     }
   }
 
@@ -62,18 +69,31 @@ const hello = (protocolVersion = ProtocolVersion.CURRENT): ServerMessage["body"]
   case: "hello",
   value: { $typeName: "mavtt.v1.Hello", protocolVersion },
 });
-const scene = (id: Uint8Array): Scene => ({
+const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
+const OTHER_ID = new Uint8Array(32).fill(0xcd);
+
+const protoGrid = (transform: readonly number[], show: boolean): ProtoGrid => ({
+  $typeName: "mavtt.v1.Grid",
+  transform: [...transform],
+  show,
+});
+const scene = (id: Uint8Array, grid?: ProtoGrid): Scene => ({
   $typeName: "mavtt.v1.Scene",
   map: { $typeName: "mavtt.v1.MapRef", id },
+  grid,
 });
 const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Player", id, name });
 const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"] => ({
   case: "snapshot",
   value: { $typeName: "mavtt.v1.Snapshot", scene: id && scene(id), players },
 });
-const sceneChanged = (id: Uint8Array): ServerMessage["body"] => ({
+const sceneChanged = (id: Uint8Array, grid?: ProtoGrid): ServerMessage["body"] => ({
   case: "sceneChanged",
-  value: { $typeName: "mavtt.v1.SceneChanged", scene: scene(id) },
+  value: { $typeName: "mavtt.v1.SceneChanged", scene: scene(id, grid) },
+});
+const gridChanged = (mapId: Uint8Array, grid: ProtoGrid): ServerMessage["body"] => ({
+  case: "gridChanged",
+  value: { $typeName: "mavtt.v1.GridChanged", mapId, grid },
 });
 const playerJoined = (p: Player): ServerMessage["body"] => ({
   case: "playerJoined",
@@ -96,6 +116,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   events = {
     onMap: vi.fn<RoomEvents["onMap"]>(),
+    onGrid: vi.fn<RoomEvents["onGrid"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onRipple: vi.fn<RoomEvents["onRipple"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
@@ -300,4 +321,48 @@ test("roomUrl uses wss on https pages", () => {
 
 test("toHex pads every byte", () => {
   expect(toHex(new Uint8Array([0, 1, 0xff]))).toBe("0001ff");
+});
+
+test("reports each scene's grid, or none without a scene", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot());
+  expect(events.onGrid).toHaveBeenLastCalledWith(null);
+
+  latest().receive(sceneChanged(ID, protoGrid(SQUARES, true)));
+  expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true });
+
+  // A scene without a grid, or with a malformed one, gets the default.
+  latest().receive(sceneChanged(OTHER_ID));
+  expect(events.onGrid).toHaveBeenLastCalledWith(DEFAULT_GRID);
+  latest().receive(sceneChanged(ID, protoGrid([1, 2], true)));
+  expect(events.onGrid).toHaveBeenLastCalledWith({ transform: DEFAULT_GRID.transform, show: true });
+});
+
+test("follows grid changes to the current map only", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot(ID));
+  events.onGrid.mockClear();
+
+  latest().receive(gridChanged(OTHER_ID, protoGrid(SQUARES, true)));
+  expect(events.onGrid).not.toHaveBeenCalled();
+
+  latest().receive(gridChanged(ID, protoGrid(SQUARES, true)));
+  expect(events.onGrid).toHaveBeenCalledWith({ transform: SQUARES, show: true });
+});
+
+test("sets the current map's grid once greeted", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.setGrid({ transform: SQUARES, show: true });
+  latest().receive(hello());
+  latest().receive(snapshot());
+  // No map, so no grid to set.
+  room.setGrid({ transform: SQUARES, show: true });
+  expect(latest().grids).toEqual([]);
+
+  latest().receive(sceneChanged(ID));
+  room.setGrid({ transform: SQUARES, show: true });
+
+  expect(latest().grids).toEqual([{ mapId: ID, transform: [...SQUARES], show: true }]);
 });

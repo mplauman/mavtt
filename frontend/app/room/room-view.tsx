@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type Point } from "../map/camera";
+import { type Grid } from "../map/grid";
 import { MapView } from "../map/map-view";
 import { Notice } from "../map/notice";
 import { type Ripple, activeRipples } from "../map/ripple";
@@ -11,6 +12,14 @@ import { PartyPill } from "../party/party-pill";
 import { type Player, type Room, type RoomStatus, connectRoom, roomUrl } from "./room";
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";
+
+/** Key that shows or hides the map's grid for everyone. */
+export const TOGGLE_GRID_KEY = "g";
+
+/** Whether a key press is meant for a text field rather than a shortcut. */
+const typing = (event: KeyboardEvent) =>
+  event.target instanceof HTMLElement &&
+  (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName));
 
 /**
  * Reloads to pick up a frontend that speaks `serverVersion`, unless this tab
@@ -42,6 +51,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const nextRipple = useRef(1);
   // `undefined` until the first snapshot arrives.
   const [mapId, setMapId] = useState<string | null>();
+  const [grid, setGrid] = useState<Grid | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [status, setStatus] = useState<RoomStatus>("connecting");
@@ -64,6 +74,7 @@ export function RoomView({ reload = reloadPage }: Props) {
           setRipples([]);
         }
       },
+      onGrid: setGrid,
       onPlayers: setPlayers,
       onRipple: addRipple,
       onStatus: setStatus,
@@ -79,6 +90,17 @@ export function RoomView({ reload = reloadPage }: Props) {
       room.current = null;
     };
   }, [reload, addRipple]);
+
+  useEffect(() => {
+    if (!grid) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== TOGGLE_GRID_KEY || event.repeat || typing(event)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      room.current?.setGrid({ ...grid, show: !grid.show });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [grid]);
 
   const join = useCallback((name: string) => room.current?.join(name), []);
 
@@ -102,6 +124,7 @@ export function RoomView({ reload = reloadPage }: Props) {
     <>
       <MapView
         mapId={mapId}
+        grid={grid}
         ripples={ripples}
         onRipple={sendRipple}
         onExpireRipples={pruneRipples}

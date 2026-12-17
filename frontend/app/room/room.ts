@@ -1,7 +1,8 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { type MessageInitShape, create, fromBinary, toBinary } from "@bufbuild/protobuf";
 
 import {
   ClientMessageSchema,
+  type Grid as ProtoGrid,
   type Player as ProtoPlayer,
   ProtocolVersion,
   type Scene,
@@ -9,6 +10,7 @@ import {
   type Snapshot,
 } from "../../gen/mavtt/v1/room_pb";
 import type { Point } from "../map/camera";
+import { DEFAULT_GRID, type Grid, toMatrix } from "../map/grid";
 
 /** See docs/decisions/2026-12-12-websocket-protocol.md. */
 export type RoomStatus = "connecting" | "connected" | "reconnecting";
@@ -19,6 +21,8 @@ export type Player = { id: string; name: string };
 export type RoomEvents = {
   /** The active scene's map id (lowercase hex), or `null` if there is none. */
   onMap(id: string | null): void;
+  /** The active scene's map's grid, or `null` if there is no scene. Follows `onMap`. */
+  onGrid(grid: Grid | null): void;
   /** Everyone who has joined, in the order they joined. */
   onPlayers(players: Player[]): void;
   /** Another player triggered a "look here" ripple at `point`. */
@@ -33,6 +37,8 @@ export type Room = {
   join(name: string): void;
   /** Broadcasts a "look here" ripple at `point`. */
   ripple(point: Point): void;
+  /** Sets the grid of the map last reported by `onMap`, for everyone. */
+  setGrid(grid: Grid): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -61,6 +67,12 @@ export function toHex(bytes: Uint8Array): string {
 
 const mapId = (scene: Scene | undefined) => (scene?.map ? toHex(scene.map.id) : null);
 
+const toGrid = (grid: ProtoGrid | undefined): Grid =>
+  grid ? { transform: toMatrix(grid.transform), show: grid.show } : DEFAULT_GRID;
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((byte, i) => byte === b[i]);
+
 const toPlayer = (p: ProtoPlayer): Player => ({ id: String(p.id), name: p.name });
 
 const players = (snapshot: Snapshot): Player[] => snapshot.players.map(toPlayer);
@@ -82,6 +94,8 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   let greeted = false;
   let name: string | null = null;
   let currentPlayers: Player[] = [];
+  // The active scene's map id, as the server sent it.
+  let currentMap: Uint8Array | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
   let stopped = false;
@@ -92,12 +106,19 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     socket?.close();
   };
 
+  const send = (message: MessageInitShape<typeof ClientMessageSchema>) => {
+    if (!socket || !greeted) return;
+    socket.send(toBinary(ClientMessageSchema, create(ClientMessageSchema, message)));
+  };
+
   const sendJoin = () => {
-    if (!socket || !greeted || name === null) return;
-    const message = create(ClientMessageSchema, {
-      body: { case: "join", value: { name, sessionId } },
-    });
-    socket.send(toBinary(ClientMessageSchema, message));
+    if (name !== null) send({ body: { case: "join", value: { name, sessionId } } });
+  };
+
+  const showScene = (scene: Scene | undefined) => {
+    currentMap = scene?.map?.id ?? null;
+    events.onMap(mapId(scene));
+    events.onGrid(scene?.map ? toGrid(scene.grid) : null);
   };
 
   const open = () => {
@@ -120,11 +141,16 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           attempt = 0;
           currentPlayers = players(message.body.value);
           events.onStatus("connected");
-          events.onMap(mapId(message.body.value.scene));
+          showScene(message.body.value.scene);
           events.onPlayers(currentPlayers);
           break;
         case "sceneChanged":
-          events.onMap(mapId(message.body.value.scene));
+          showScene(message.body.value.scene);
+          break;
+        case "gridChanged":
+          if (currentMap && sameBytes(message.body.value.mapId, currentMap)) {
+            events.onGrid(toGrid(message.body.value.grid));
+          }
           break;
         case "playerJoined":
           if (message.body.value.player) {
@@ -162,10 +188,15 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       name = newName;
       sendJoin();
     },
-    ripple: (point) => {
-      if (!socket || !greeted) return;
-      const message = create(ClientMessageSchema, { body: { case: "ripple", value: point } });
-      socket.send(toBinary(ClientMessageSchema, message));
+    ripple: (point) => send({ body: { case: "ripple", value: point } }),
+    setGrid: (grid) => {
+      if (!currentMap) return;
+      send({
+        body: {
+          case: "setGrid",
+          value: { mapId: currentMap, grid: { transform: [...grid.transform], show: grid.show } },
+        },
+      });
     },
     stop,
   };
