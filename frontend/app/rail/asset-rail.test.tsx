@@ -1,6 +1,6 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
 import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { type Camera } from "../map/camera";
@@ -10,6 +10,9 @@ import { fittedTransform, footprintRect } from "./token-size";
 
 // The camera the sizing preview reports.
 const PREVIEW_CAMERA: Camera = { x: 100, y: 120, scale: 0.25 };
+
+// Whether the mocked preview loads its image, and so reports a camera.
+const preview = vi.hoisted(() => ({ loads: true }));
 
 // PixiJS needs WebGL, which jsdom lacks; show what the preview would fit.
 vi.mock("../map/map-canvas", async () => {
@@ -22,10 +25,16 @@ vi.mock("../map/map-canvas", async () => {
       fitInside?: { width: number };
       onCameraChange?: (camera: Camera) => void;
     }) => {
-      useEffect(() => onCameraChange?.(PREVIEW_CAMERA), [onCameraChange]);
+      useEffect(() => {
+        if (preview.loads) onCameraChange?.(PREVIEW_CAMERA);
+      }, [onCameraChange]);
       return <div data-testid="preview" data-fit={fitInside?.width} />;
     },
   };
+});
+
+beforeEach(() => {
+  preview.loads = true;
 });
 
 const SCENES = [
@@ -176,6 +185,22 @@ test("steps through several new images, leaving skipped and known ones out", asy
 
   expect(onCreateToken).toHaveBeenCalledTimes(1);
   expect(onCreateToken).toHaveBeenCalledWith(expect.objectContaining({ imageId: new Uint8Array([3]), name: "c" }));
+  vi.unstubAllGlobals();
+});
+
+test("a token can't be confirmed until its preview has loaded", async () => {
+  preview.loads = false;
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => uploaded(1)));
+  const onCreateToken = vi.fn();
+  render(<AssetRail scenes={[]} current={null} onCreateToken={onCreateToken} />);
+  await dropOnRail([png("a.png")]);
+
+  const confirm = screen.getByRole("button", { name: "Confirm" });
+  expect(confirm).toBeDisabled();
+  fireEvent.click(confirm);
+
+  expect(onCreateToken).not.toHaveBeenCalled();
+  preview.loads = true;
   vi.unstubAllGlobals();
 });
 

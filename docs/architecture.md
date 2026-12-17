@@ -132,7 +132,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   kept apart from desktop file drops, and names assets after their files;
   [`tokens.ts`](../frontend/app/rail/tokens.ts) uploads dropped images
 - [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
-  token images (Next, Skip, Confirm on the last, Cancel aborts all): pick a
+  token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
+  Confirm wait for the preview to load): pick a
   size from ½×½ to 4×4 (1×1 by default), and pan and zoom the image under
   a grid with the footprint outlined in the middle of the preview.
   [`token-size.ts`](../frontend/app/rail/token-size.ts) turns the preview's
@@ -149,7 +150,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   confirm. A scene dragged from the Asset Rail onto it becomes current
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
-  previewed as the scene will load. Top right, the map's grid settings: show
+  previewed as the scene will load; Next and Confirm wait for the preview to
+  load. Top right, the map's grid settings: show
   grid (ticked by default) draws a fixed screen-space grid to align against,
   and a list sets what a square measures (5ft by default). Bottom left, make
   current is ticked on the first map, and on at most one

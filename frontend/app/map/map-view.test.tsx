@@ -13,6 +13,9 @@ import { MapView } from "./map-view";
 // with the dialog's 48 px squares at half zoom.
 const PREVIEW_CAMERA: Camera = { x: 0.5, y: 0.5, scale: 0.5 };
 
+// Whether the mocked preview loads its image, and so reports a camera.
+const preview = vi.hoisted(() => ({ loads: true }));
+
 // PixiJS needs WebGL, which jsdom lacks; show which image would be drawn.
 vi.mock("./map-canvas", () => ({
   MapCanvas: ({
@@ -24,7 +27,9 @@ vi.mock("./map-canvas", () => ({
     grid?: Grid | null;
     onCameraChange?: (camera: Camera) => void;
   }) => {
-    useEffect(() => onCameraChange?.(PREVIEW_CAMERA), [onCameraChange]);
+    useEffect(() => {
+      if (preview.loads) onCameraChange?.(PREVIEW_CAMERA);
+    }, [onCameraChange]);
     return (
       <div
         data-testid={onCameraChange ? "preview" : "canvas"}
@@ -58,6 +63,7 @@ function drop(files: File[]) {
 let fetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  preview.loads = true;
   fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
 });
@@ -336,4 +342,20 @@ test("files another surface has already taken are left alone", async () => {
 
   expect(fetch).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a map can't be confirmed until its preview has loaded", async () => {
+  preview.loads = false;
+  fetch.mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(uploaded(2));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+  await act(async () => drop([png("a"), png("b")]));
+
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  // Skipping needs no alignment.
+  fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+  expect(onCreateScenes).not.toHaveBeenCalled();
 });

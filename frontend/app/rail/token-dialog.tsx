@@ -48,18 +48,24 @@ type Props = {
 export function TokenDialog({ images, onConfirm, onCancel }: Props) {
   const [drop, setDrop] = useState(() => startSizing(images));
   const camera = useRef<Camera | null>(null);
+  // Whether the preview has loaded the image: until then there is no camera
+  // to read the transform from.
+  const [loaded, setLoaded] = useState(false);
   const item = drop.items[drop.index];
   const several = drop.items.length > 1;
   const rect = footprintRect(item?.squares ?? 1);
 
   const onCamera = useCallback((next: Camera) => {
     camera.current = next;
+    setLoaded(true);
   }, []);
 
   const step = (skip: boolean) => {
-    if (!item) return;
+    if (!item || (!skip && !camera.current)) return;
+    // A skipped image's transform is never used.
     const transform = camera.current ? fittedTransform(camera.current, item.squares) : IDENTITY;
     camera.current = null;
+    setLoaded(false);
     const next = advanceSizing(drop, transform, skip);
     if (isSized(next)) {
       onConfirm(keptTokens(next));
@@ -122,7 +128,9 @@ export function TokenDialog({ images, onConfirm, onCancel }: Props) {
               Skip
             </Button>
           )}
-          <Button onClick={() => step(false)}>{isLastToken(drop) ? "Confirm" : "Next"}</Button>
+          <Button disabled={!loaded} onClick={() => step(false)}>
+            {isLastToken(drop) ? "Confirm" : "Next"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -50,6 +50,9 @@ type Props = {
 export function AlignDialog({ images, onConfirm, onCancel }: Props) {
   const [drop, setDrop] = useState(() => startDrop(images));
   const camera = useRef<Camera | null>(null);
+  // Whether the preview has loaded the image: until then there is no camera
+  // to read the transform from.
+  const [loaded, setLoaded] = useState(false);
   const showId = useId();
   const currentId = useId();
   const item = drop.items[drop.index];
@@ -57,11 +60,15 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
 
   const onCamera = useCallback((next: Camera) => {
     camera.current = next;
+    setLoaded(true);
   }, []);
 
   const step = (skip: boolean) => {
+    if (!skip && !camera.current) return;
+    // A skipped image's transform is never used.
     const transform = camera.current ? alignedTransform(camera.current) : IDENTITY;
     camera.current = null;
+    setLoaded(false);
     const next = advance(drop, transform, skip);
     if (isDone(next)) {
       onConfirm(kept(next));
@@ -140,7 +147,9 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
                 Skip
               </Button>
             )}
-            <Button onClick={() => step(false)}>{isLast(drop) ? "Confirm" : "Next"}</Button>
+            <Button disabled={!loaded} onClick={() => step(false)}>
+              {isLast(drop) ? "Confirm" : "Next"}
+            </Button>
           </div>
         </DialogFooter>
       </DialogContent>
