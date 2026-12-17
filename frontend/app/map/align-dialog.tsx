@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, useCallback, useId, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -18,7 +18,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   type Alignment,
   SCALES,
-  SQUARE_PX,
   advance,
   alignedTransform,
   isDone,
@@ -32,22 +31,8 @@ import {
 } from "./align";
 import { type Camera } from "./camera";
 import { IDENTITY } from "./grid";
+import { gridOverlay } from "./grid-overlay";
 import { MapCanvas } from "./map-canvas";
-
-/**
- * Grid lines every `SQUARE_PX` from the top-left corner, styled like the
- * map's own grid: a light 1 px line over a dark halo.
- */
-const gridOverlay: CSSProperties = {
-  backgroundImage: [
-    "linear-gradient(to right, rgb(255 255 255 / 0.6) 1px, transparent 1px)",
-    "linear-gradient(to bottom, rgb(255 255 255 / 0.6) 1px, transparent 1px)",
-    "linear-gradient(to right, rgb(0 0 0 / 0.3) 3px, transparent 3px)",
-    "linear-gradient(to bottom, rgb(0 0 0 / 0.3) 3px, transparent 3px)",
-  ].join(", "),
-  backgroundSize: `${SQUARE_PX}px ${SQUARE_PX}px`,
-  backgroundPosition: "0 0, 0 0, -1px 0, 0 -1px",
-};
 
 type Props = {
   /** The dropped images, in the order they are aligned. */
@@ -134,7 +119,7 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
           <MapCanvas key={drop.index} image={item.image} onCameraChange={onCamera} />
           {/* The preview shows the scene as it will load: no grid unless shown. */}
           {item.grid.show && (
-            <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay} />
+            <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay()} />
           )}
         </div>
         <DialogFooter className="sm:justify-between">

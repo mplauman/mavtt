@@ -12,8 +12,10 @@ The [room](../backend/src/room.rs) holds maps and scenes in memory, lost on
 restart ([decision](decisions/2026-12-17-many-scenes-revised.md)). Each map
 keeps its grid; each scene has a server-assigned id and a name, and refers to
 a map. One scene is current. Token images are kept apart from maps; each token
-has a server-assigned id and a name, and refers to its image
-([decision](decisions/2026-12-17-token-upload.md)). Uploading a map only stores it, reporting whether it has a scene; a
+has a server-assigned id, a name, a footprint in squares and how its image
+fits it, and refers to its image
+([upload](decisions/2026-12-17-token-upload.md),
+[size](decisions/2026-12-17-token-size.md)). Uploading a map only stores it, reporting whether it has a scene; a
 client then makes (or reuses) a scene for it, optionally current
 ([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is
 broadcast to the room's WebSocket connections. It also lists the players: connections
@@ -85,10 +87,13 @@ already has a scene. The server ignores it unless it holds the map, the grid,
 if set, is usable, and the name is at most 64 characters once trimmed. A map
 that already has a scene keeps it, with its name.
 
-The client sends `CreateToken` with an uploaded token image's id and a name,
-for each image dropped on the Asset Rail that has no token yet. The server
-ignores it unless it holds the image, the image has no token, and the name is
-at most 64 characters once trimmed.
+The client sends `CreateToken` with an uploaded token image's id, a name, its
+footprint (width and height in squares) and a transform from footprint points
+to image pixels, for each image dropped on the Asset Rail that has no token
+yet, once the sizing dialog is confirmed. The server ignores it unless it
+holds the image, the image has no token, the name is at most 64 characters
+once trimmed, the width and height are finite numbers above 0, and the
+transform is usable as a grid's is.
 
 The client sends `SetCurrentScene` with a scene's id when a scene is dragged
 from the Asset Rail onto the canvas. The server ignores ids it doesn't hold.
@@ -120,12 +125,19 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   right over the map, lists the room's scenes by their map images, the current
   one outlined, then its tokens, with names in a tooltip. Expanding it shows
   the names beside the thumbnails; it collapses again after a drag. While
-  files are dragged in it expands to invite them (import mode); images
-  dropped on it become tokens, and the map leaves those drops alone.
+  files are dragged in it expands to invite them (import mode); new images
+  dropped on it open the sizing dialog and become tokens once it is
+  confirmed, and the map leaves those drops alone.
   [`scenes.ts`](../frontend/app/rail/scenes.ts) holds the scene drag type,
   kept apart from desktop file drops, and names assets after their files;
-  [`tokens.ts`](../frontend/app/rail/tokens.ts) uploads dropped images and
-  makes their tokens
+  [`tokens.ts`](../frontend/app/rail/tokens.ts) uploads dropped images
+- [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
+  token images (Next, Skip, Confirm on the last, Cancel aborts all): pick a
+  size from ½×½ to 4×4 (1×1 by default), and pan and zoom the image under
+  a grid with the footprint outlined in the middle of the preview.
+  [`token-size.ts`](../frontend/app/rail/token-size.ts) turns the preview's
+  camera into the token's transform and holds the dialog's steps,
+  independent of React
 - [`file-drag.ts`](../frontend/app/drop/file-drag.ts) tells the map and the
   rail whether files are being dragged over the page
 - [`PartyPill`](../frontend/app/party/party-pill.tsx), alone in the Command
@@ -143,7 +155,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   current is ticked on the first map, and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
   grid transform and holds the dialog's steps, independent of React
-- [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map (or centered
+- [`MapCanvas`](../frontend/app/map/map-canvas.tsx), also used for the
+  dialogs' previews, draws the map (or centered
   void when none is loaded), its grid when shown, and active ripples with PixiJS
   ([decision](decisions/2026-12-12-map-rendering.md)): drag to pan, wheel or
   pinch to zoom toward the cursor, double-click to ripple, `0` to fit the map

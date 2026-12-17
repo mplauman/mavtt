@@ -11,9 +11,11 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { useFileDrag } from "../drop/file-drag";
 import { Notice } from "../map/notice";
 import type { UploadError } from "../map/upload";
-import type { SceneSummary, TokenSummary } from "../room/room";
-import { SCENE_DRAG_TYPE } from "./scenes";
-import { addTokens } from "./tokens";
+import type { NewToken, SceneSummary, TokenSummary } from "../room/room";
+import { SCENE_DRAG_TYPE, assetName } from "./scenes";
+import { TokenDialog } from "./token-dialog";
+import { type Sizing, sizeLabel } from "./token-size";
+import { type FreshImage, uploadTokens } from "./tokens";
 
 type Props = {
   /** Every scene, in the order they were made. */
@@ -22,8 +24,8 @@ type Props = {
   current: string | null;
   /** Every token, in the order they were made. */
   tokens?: TokenSummary[];
-  /** Makes a token for an image dropped on the rail, once uploaded. */
-  onCreateToken?: (imageId: Uint8Array, name: string) => void;
+  /** Makes a token for an image dropped on the rail, once uploaded and sized. */
+  onCreateToken?: (token: NewToken) => void;
 };
 
 const uploadMessages: Record<UploadError, string> = {
@@ -34,15 +36,17 @@ const uploadMessages: Record<UploadError, string> = {
 
 const dragsFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
-/** One asset: its thumbnail, its name once expanded, and its name on hover. */
+/** One asset: its thumbnail, its name (and `detail`) once expanded, and on hover. */
 function Asset({
   name,
+  detail,
   expanded,
   children,
   className,
   ...item
 }: {
   name: string;
+  detail?: string;
   expanded: boolean;
   children: ReactNode;
 } & ComponentProps<"li">) {
@@ -56,9 +60,10 @@ function Asset({
         >
           {children}
           {expanded && <span className="min-w-0 flex-1 truncate text-right text-sm">{name}</span>}
+          {expanded && detail && <span className="text-xs text-muted-foreground tabular-nums">{detail}</span>}
         </li>
       </TooltipTrigger>
-      <TooltipContent side="left">{name}</TooltipContent>
+      <TooltipContent side="left">{detail ? `${name} · ${detail}` : name}</TooltipContent>
     </Tooltip>
   );
 }
@@ -67,7 +72,7 @@ function Asset({
  * The asset library along the right edge, over the map: the room's scenes,
  * each shown by its map, and its tokens. Drag a scene onto the canvas to make
  * it current for everyone; drop images from the desktop on the rail to add
- * them as tokens. Rests collapsed as a strip of thumbnails; expanding it shows
+ * them as tokens, sized in the token dialog first. Rests collapsed as a strip of thumbnails; expanding it shows
  * their names without moving them or the map, and it expands by itself while
  * files are dragged in. See docs/decisions/2026-12-13-asset-library.md.
  */
@@ -77,6 +82,8 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
   const [over, setOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // New images being sized, before they become tokens.
+  const [sizing, setSizing] = useState<FreshImage[] | null>(null);
   const open = expanded || importing;
 
   const onDragOver = (event: DragEvent) => {
@@ -95,13 +102,35 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
     // Claims the drop, so the map doesn't take these images too.
     event.preventDefault();
     setOver(false);
-    if (uploading) return;
+    if (uploading || sizing) return;
     const files = Array.from(event.dataTransfer.files);
     setUploadError(null);
     setUploading(true);
-    const error = await addTokens(files, (id, name) => onCreateToken?.(id, name));
+    const result = await uploadTokens(files);
     setUploading(false);
-    if (error) setUploadError(uploadMessages[error]);
+    if (!result.ok) {
+      setUploadError(uploadMessages[result.error]);
+    } else if (result.fresh.length > 0) {
+      // Images that already have tokens stay as they are; only new ones are sized.
+      setSizing(result.fresh);
+    }
+  };
+
+  const confirmSizing = (sized: Sizing<Blob>[]) => {
+    const fresh = sizing ?? [];
+    setSizing(null);
+    for (const { image, squares, transform } of sized) {
+      const match = fresh.find((f) => f.image === image);
+      if (match) {
+        onCreateToken?.({
+          imageId: match.id,
+          name: assetName(match.image.name),
+          width: squares,
+          height: squares,
+          transform,
+        });
+      }
+    }
   };
 
   return (
@@ -172,7 +201,12 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
           {scenes.length > 0 && tokens.length > 0 && <hr className="border-foreground/10" />}
           <ul aria-label="Tokens" className="flex flex-col gap-2">
             {tokens.map((token) => (
-              <Asset key={token.id} name={token.name || "Untitled token"} expanded={open}>
+              <Asset
+                key={token.id}
+                name={token.name || "Untitled token"}
+                detail={sizeLabel(token.width, token.height)}
+                expanded={open}
+              >
                 <Image
                   src={`/api/token/${token.imageId}`}
                   alt=""
@@ -189,6 +223,13 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
       </aside>
       {uploading && <Notice>Uploading…</Notice>}
       {uploadError && <Notice alert>{uploadError}</Notice>}
+      {sizing && (
+        <TokenDialog
+          images={sizing.map((f) => f.image)}
+          onConfirm={confirmSizing}
+          onCancel={() => setSizing(null)}
+        />
+      )}
     </TooltipProvider>
   );
 }

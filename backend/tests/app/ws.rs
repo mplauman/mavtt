@@ -170,11 +170,16 @@ impl Client {
     }
 
     fn create_token(&mut self, image: &[u8], name: &str) {
+        self.create_sized_token(CreateToken {
+            image_id: map_id(image),
+            name: name.to_owned(),
+            ..one_square()
+        });
+    }
+
+    fn create_sized_token(&mut self, token: CreateToken) {
         let create = ClientMessage {
-            body: Some(client_message::Body::CreateToken(CreateToken {
-                image_id: map_id(image),
-                name: name.to_owned(),
-            })),
+            body: Some(client_message::Body::CreateToken(token)),
         };
         self.0
             .send(Message::Binary(create.encode_to_vec().into()))
@@ -288,11 +293,26 @@ fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
     }))
 }
 
+/// A token one square wide whose image fills it exactly, as `one_square`
+/// asks.
 fn token(id: u64, image: &[u8], name: &str) -> Token {
     Token {
         id,
         image_id: map_id(image),
         name: name.to_owned(),
+        width: 1.0,
+        height: 1.0,
+        transform: SQUARES.to_vec(),
+    }
+}
+
+/// The size and fit of a token one square wide.
+fn one_square() -> CreateToken {
+    CreateToken {
+        width: 1.0,
+        height: 1.0,
+        transform: SQUARES.to_vec(),
+        ..CreateToken::default()
     }
 }
 
@@ -1030,4 +1050,72 @@ fn tokens_for_images_the_room_does_not_hold_or_long_names_are_ignored() {
     client.create_token(PNG, &"é".repeat(64));
 
     assert_eq!(client.next(), token_added(token(1, PNG, &"é".repeat(64))));
+}
+
+#[test]
+fn tokens_keep_their_size_and_fit() {
+    let server = Server::start();
+    server.upload_token(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_sized_token(CreateToken {
+        image_id: map_id(PNG),
+        name: "Owlbear".to_owned(),
+        width: 2.0,
+        height: 2.0,
+        transform: IDENTITY.to_vec(),
+    });
+
+    let owlbear = Token {
+        width: 2.0,
+        height: 2.0,
+        transform: IDENTITY.to_vec(),
+        ..token(1, PNG, "Owlbear")
+    };
+    assert_eq!(client.next(), token_added(owlbear.clone()));
+    assert_eq!(
+        server.connect().next(),
+        body(Body::Snapshot(Snapshot {
+            tokens: vec![owlbear],
+            ..Snapshot::default()
+        }))
+    );
+}
+
+#[test]
+fn tokens_with_unusable_sizes_or_fits_are_ignored() {
+    let server = Server::start();
+    server.upload_token(PNG);
+    let mut client = server.connect();
+    client.next();
+    let sized = |width: f64, height: f64, transform: &[f64]| CreateToken {
+        image_id: map_id(PNG),
+        width,
+        height,
+        transform: transform.to_vec(),
+        ..CreateToken::default()
+    };
+
+    for size in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        client.create_sized_token(sized(size, 1.0, &SQUARES));
+        client.create_sized_token(sized(1.0, size, &SQUARES));
+    }
+    client.create_sized_token(sized(1.0, 1.0, &SQUARES[..8]));
+    client.create_sized_token(sized(
+        1.0,
+        1.0,
+        &[1.0, 2.0, 0.0, 2.0, 4.0, 0.0, 0.0, 0.0, 1.0],
+    ));
+    client.create_sized_token(sized(0.5, 0.5, &[]));
+
+    assert_eq!(
+        client.next(),
+        token_added(Token {
+            width: 0.5,
+            height: 0.5,
+            transform: IDENTITY.to_vec(),
+            ..token(1, PNG, "")
+        })
+    );
 }

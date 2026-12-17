@@ -10,7 +10,7 @@ import {
   type Token,
 } from "../../gen/mavtt/v1/room_pb";
 import type { Point } from "../map/camera";
-import { DEFAULT_GRID, type Grid, toMatrix } from "../map/grid";
+import { DEFAULT_GRID, type Grid, type Matrix, toMatrix } from "../map/grid";
 
 /** See docs/decisions/2026-12-12-websocket-protocol.md. */
 export type RoomStatus = "connecting" | "connected" | "reconnecting";
@@ -21,8 +21,17 @@ export type Player = { id: string; name: string };
 /** A scene the room holds, as the Asset Rail lists it. `mapId` is lowercase hex. */
 export type SceneSummary = { id: string; name: string; mapId: string };
 
-/** A token in the asset library, as the Asset Rail lists it. `imageId` is lowercase hex. */
-export type TokenSummary = { id: string; name: string; imageId: string };
+/**
+ * A token in the asset library, as the Asset Rail lists it: `imageId` is
+ * lowercase hex, and its footprint is `width` × `height` squares.
+ */
+export type TokenSummary = { id: string; name: string; imageId: string; width: number; height: number };
+
+/**
+ * A token to make for an uploaded image: its footprint in squares, and how the
+ * image fits it (`transform`, from footprint points to image pixels).
+ */
+export type NewToken = { imageId: Uint8Array; name: string; width: number; height: number; transform: Matrix };
 
 export type RoomEvents = {
   /** The active scene's map id (lowercase hex), or `null` if there is none. */
@@ -60,8 +69,8 @@ export type Room = {
   createScene(mapId: Uint8Array, grid: Grid | null, current: boolean, name: string): void;
   /** Switches everyone to scene `id`, as reported by `onScenes`. */
   showScene(id: string): void;
-  /** Makes a token named `name` for the uploaded image `imageId`, unless it has one. */
-  createToken(imageId: Uint8Array, name: string): void;
+  /** Makes `token`, unless its image has a token already. */
+  createToken(token: NewToken): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -109,6 +118,8 @@ const toTokenSummary = (token: Token): TokenSummary => ({
   id: String(token.id),
   name: token.name,
   imageId: toHex(token.imageId),
+  width: token.width,
+  height: token.height,
 });
 
 const toSummary = (scene: Scene): SceneSummary => ({
@@ -287,8 +298,8 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           },
         },
       }),
-    createToken: (imageId, tokenName) =>
-      send({ body: { case: "createToken", value: { imageId, name: tokenName } } }),
+    createToken: (token) =>
+      send({ body: { case: "createToken", value: { ...token, transform: [...token.transform] } } }),
     showScene: (id) => send({ body: { case: "setCurrentScene", value: { sceneId: BigInt(id) } } }),
     stop,
   };

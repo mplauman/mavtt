@@ -6,7 +6,7 @@
  * preview's top-left corner, and the user pans and zooms the map under them.
  * The camera they end on then says where the grid lies on the map.
  */
-import { type Camera } from "./camera";
+import { type Camera, type Point } from "./camera";
 import { DEFAULT_GRID, type Grid, type Matrix } from "./grid";
 
 /** Size of the alignment grid's squares, in screen pixels. */
@@ -16,18 +16,23 @@ export const SQUARE_PX = 48;
 const LINE_CENTER_PX = 0.5;
 
 /**
- * The grid transform for a map seen through `camera` under the alignment
- * grid: grid point `g` is drawn at screen point `g * squarePx + 0.5`.
+ * The grid transform for an image seen through `camera` under a grid whose
+ * lines start at screen point `corner`: grid point `g` is drawn at screen
+ * point `corner + g * squarePx + 0.5`.
  */
-export function alignedTransform(camera: Camera, squarePx: number = SQUARE_PX): Matrix {
+export function alignedTransform(
+  camera: Camera,
+  squarePx: number = SQUARE_PX,
+  corner: Point = { x: 0, y: 0 },
+): Matrix {
   const size = squarePx / camera.scale;
   return [
     size,
     0,
-    (LINE_CENTER_PX - camera.x) / camera.scale,
+    (corner.x + LINE_CENTER_PX - camera.x) / camera.scale,
     0,
     size,
-    (LINE_CENTER_PX - camera.y) / camera.scale,
+    (corner.y + LINE_CENTER_PX - camera.y) / camera.scale,
     0,
     0,
     1,

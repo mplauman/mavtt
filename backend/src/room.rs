@@ -56,20 +56,10 @@ struct Grid {
 impl Grid {
     const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 
-    /// `grid` from a client, unless its transform isn't usable.
+    /// `grid` from a client, unless its transform or scale isn't usable.
     fn from_proto(grid: &proto::Grid) -> Option<Self> {
-        let transform = match grid.transform[..] {
-            [] => Self::IDENTITY,
-            _ => grid.transform[..].try_into().ok()?,
-        };
-        let [a, b, c, d, e, f, g, h, i] = transform;
-        let determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-        let usable = transform.iter().all(|v| v.is_finite())
-            && determinant.is_finite()
-            && determinant != 0.0
-            && grid.distance.is_finite()
-            && grid.distance > 0.0
-            && grid.unit.chars().count() <= MAX_UNIT_CHARS;
+        let transform = parse_transform(&grid.transform)?;
+        let usable = positive(grid.distance) && grid.unit.chars().count() <= MAX_UNIT_CHARS;
         usable.then(|| Self {
             transform,
             show: grid.show,
@@ -86,6 +76,25 @@ impl Grid {
             unit: self.unit.clone(),
         }
     }
+}
+
+/// A row-major 3×3 matrix from a client: empty means identity; anything other
+/// than 9 finite numbers with a non-zero determinant isn't usable.
+fn parse_transform(values: &[f64]) -> Option<[f64; 9]> {
+    let transform: [f64; 9] = match values {
+        [] => Grid::IDENTITY,
+        _ => values.try_into().ok()?,
+    };
+    let [a, b, c, d, e, f, g, h, i] = transform;
+    let determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    let usable =
+        transform.iter().all(|v| v.is_finite()) && determinant.is_finite() && determinant != 0.0;
+    usable.then_some(transform)
+}
+
+/// Whether `value` is a finite number above 0.
+fn positive(value: f64) -> bool {
+    value.is_finite() && value > 0.0
 }
 
 impl Default for Grid {
@@ -112,11 +121,15 @@ struct SceneEntry {
     name: String,
 }
 
-/// An image to place on scenes.
+/// An image to place on scenes, covering `width` × `height` squares.
 struct TokenEntry {
     id: u64,
     image_id: [u8; 32],
     name: String,
+    width: f64,
+    height: f64,
+    /// Row-major 3×3 homogeneous matrix from footprint space to image pixels.
+    transform: [f64; 9],
 }
 
 impl TokenEntry {
@@ -125,8 +138,20 @@ impl TokenEntry {
             id: self.id,
             image_id: self.image_id.to_vec(),
             name: self.name.clone(),
+            width: self.width,
+            height: self.height,
+            transform: self.transform.to_vec(),
         }
     }
+}
+
+/// What a client asks a new token to be.
+pub struct NewToken<'a> {
+    pub image_id: &'a [u8],
+    pub name: &'a str,
+    pub width: f64,
+    pub height: f64,
+    pub transform: &'a [f64],
 }
 
 struct PlayerEntry {
@@ -325,14 +350,20 @@ impl Room {
         state.tokens.iter().any(|t| t.image_id == id)
     }
 
-    /// Makes a token named `name` for image `image_id` and tells every
-    /// subscriber. Ignored unless the room holds the image, it has no token
-    /// yet, and `name` fits.
-    pub fn create_token(&self, image_id: &[u8], name: &str) {
-        let Some(name) = clean_asset_name(name) else {
+    /// Makes token `new` and tells every subscriber. Ignored unless the room
+    /// holds its image, the image has no token yet, and the name, size and
+    /// transform are usable.
+    pub fn create_token(&self, new: &NewToken) {
+        let Some(name) = clean_asset_name(new.name) else {
             return;
         };
-        let Ok(image_id) = <[u8; 32]>::try_from(image_id) else {
+        let Some(transform) = parse_transform(new.transform) else {
+            return;
+        };
+        if !positive(new.width) || !positive(new.height) {
+            return;
+        }
+        let Ok(image_id) = <[u8; 32]>::try_from(new.image_id) else {
             return;
         };
         let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
@@ -345,6 +376,9 @@ impl Room {
             id: state.next_token,
             image_id,
             name,
+            width: new.width,
+            height: new.height,
+            transform,
         };
         state.next_token += 1;
         let added = token.to_proto();

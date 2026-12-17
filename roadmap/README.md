@@ -9,13 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Grid units**
-  - Outcome: each map's grid has a unit per square (e.g. 5 ft) that everyone
-    sees, ready for measuring
-  - Work: unit held with the map's transform and synced the same way
-  - Decisions: [Grid transform](../docs/decisions/2026-12-16-grid-transform.md)
-    (a distance and free-text unit per square, 5 ft by default, picked from
-    presets in the alignment dialog)
 - [x] **Scenes in the Asset Rail**
   - Outcome: a rail on the right edge, over the map, lists the room's scenes
     with their maps as thumbnails, showing the scene's name on hover; dragging
@@ -34,14 +27,14 @@ decisions it needs before the work starts.
     response can suit its use; tokens held by the room and synced like scenes;
     every token is 1×1 square until sizing lands
   - Decisions: [Token upload](../docs/decisions/2026-12-17-token-upload.md)
-- [ ] **Token sizing**
+- [x] **Token sizing**
   - Outcome: dropping a new token opens a dialog, loosely like map alignment,
     that fits its image to the grid so it sits properly in its squares; the
     size belongs to the token
   - Work: the sizing dialog, fed by the upload response, starting at 1×1 and
     setting the footprint in squares (e.g. 2×2 for large creatures); size
     synced with the token
-  - Decisions: none open
+  - Decisions: [Token size](../docs/decisions/2026-12-17-token-size.md)
 - [ ] **Place tokens**
   - Outcome: dragging a token from the rail onto the canvas places it on the
     current scene where it's dropped, for everyone

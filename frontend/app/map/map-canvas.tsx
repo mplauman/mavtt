@@ -36,6 +36,12 @@ type Props = {
   onExpireRipples?: (now: number) => void;
   /** Called with the view whenever it changes while a map is shown. */
   onCameraChange?: (camera: Camera) => void;
+  /**
+   * The part of the canvas, in screen pixels, that the image is fitted into
+   * when it loads, when this changes, and on `RESET_VIEW_KEY`. The whole
+   * canvas if unset.
+   */
+  fitInside?: Point & Size;
 };
 
 /**
@@ -51,6 +57,7 @@ export function MapCanvas({
   onRipple,
   onExpireRipples,
   onCameraChange,
+  fitInside,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
@@ -69,12 +76,25 @@ export function MapCanvas({
     if (texture) onCameraChange?.(camera);
   }, [texture, camera, onCameraChange]);
 
+  // Read by `resetView`, which stays the same so the image isn't reloaded.
+  const fitArea = useRef(fitInside);
   const resetView = useCallback((tex: Texture) => {
     const el = containerRef.current;
-    if (el) {
-      setCamera(fit(tex, { width: el.clientWidth, height: el.clientHeight }));
-    }
+    if (!el) return;
+    const area = fitArea.current ?? { x: 0, y: 0, width: el.clientWidth, height: el.clientHeight };
+    const fitted = fit(tex, area);
+    setCamera({ ...fitted, x: fitted.x + area.x, y: fitted.y + area.y });
   }, []);
+
+  const { x: fitX, y: fitY, width: fitWidth, height: fitHeight } = fitInside ?? {};
+  useEffect(() => {
+    fitArea.current =
+      fitX === undefined || fitY === undefined || fitWidth === undefined || fitHeight === undefined
+        ? undefined
+        : { x: fitX, y: fitY, width: fitWidth, height: fitHeight };
+    // Also runs when a new texture arrives, which loading has just fitted the same way.
+    if (texture) resetView(texture);
+  }, [fitX, fitY, fitWidth, fitHeight, texture, resetView]);
 
   useEffect(() => {
     const el = containerRef.current;

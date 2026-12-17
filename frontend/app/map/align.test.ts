@@ -25,6 +25,15 @@ test("the aligned transform puts grid lines where the dialog draws them", () => 
   expect(corner?.y).toBeCloseTo(2 * 48 + 0.5);
 });
 
+test("the aligned transform can start the grid at another corner", () => {
+  const camera = { x: 30, y: -12, scale: 0.4 };
+  const toScreen = gridToScreen(camera, alignedTransform(camera, 48, { x: 100, y: 200 }));
+
+  const corner = apply(toScreen, { x: 1, y: 1 });
+  expect(corner?.x).toBeCloseTo(100 + 48 + 0.5);
+  expect(corner?.y).toBeCloseTo(200 + 48 + 0.5);
+});
+
 test("a closer zoom means smaller squares on the map", () => {
   expect(alignedTransform({ x: 0, y: 0, scale: 2 }, 48)[0]).toBe(24);
   expect(alignedTransform({ x: 0, y: 0, scale: 0.5 }, 48)[0]).toBe(96);

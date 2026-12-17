@@ -12,6 +12,7 @@ import { PartyPill } from "../party/party-pill";
 import { AssetRail } from "../rail/asset-rail";
 import {
   type Player,
+  type NewToken,
   type Room,
   type RoomStatus,
   type SceneSummary,
@@ -134,7 +135,7 @@ export function RoomView({ reload = reloadPage }: Props) {
 
   const showScene = useCallback((id: string) => room.current?.showScene(id), []);
 
-  const createToken = useCallback((imageId: Uint8Array, name: string) => room.current?.createToken(imageId, name), []);
+  const createToken = useCallback((token: NewToken) => room.current?.createToken(token), []);
 
   const pruneRipples = useCallback((now: number) => {
     setRipples((prev) => {

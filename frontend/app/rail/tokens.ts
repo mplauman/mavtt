@@ -2,7 +2,6 @@ import { fromBinary } from "@bufbuild/protobuf";
 
 import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { IMAGE_TYPES, type UploadError, putImage } from "../map/upload";
-import { assetName } from "./scenes";
 
 /** Largest accepted token image; matches the backend (docs/decisions/2026-12-17-token-upload.md). */
 export const MAX_TOKEN_BYTES = 10 * 1024 * 1024;
@@ -22,21 +21,23 @@ export async function uploadToken(image: Blob): Promise<TokenUploadResult> {
   return { ok: true, id: reply.imageId, hasToken: reply.hasToken };
 }
 
+/** An uploaded image with no token yet, and the id the room gave it. */
+export type FreshImage = { image: File; id: Uint8Array };
+
 /**
- * Uploads the images among `files`, in order, and makes a token for each one
- * the room has no token for yet, named after its file. Stops at the first
- * failure and returns why, or `null` once every image is in.
+ * Uploads the images among `files`, in order, and returns those the room has
+ * no token for yet, or why an upload failed, stopping at the first failure.
  */
-export async function addTokens(
+export async function uploadTokens(
   files: File[],
-  createToken: (imageId: Uint8Array, name: string) => void,
-): Promise<UploadError | null> {
+): Promise<{ ok: true; fresh: FreshImage[] } | { ok: false; error: UploadError }> {
   const images = files.filter((f) => IMAGE_TYPES.includes(f.type));
-  if (images.length === 0) return files.length > 0 ? "unsupported" : null;
+  if (images.length === 0 && files.length > 0) return { ok: false, error: "unsupported" };
+  const fresh: FreshImage[] = [];
   for (const image of images) {
     const result = await uploadToken(image);
-    if (!result.ok) return result.error;
-    if (!result.hasToken) createToken(result.id, assetName(image.name));
+    if (!result.ok) return result;
+    if (!result.hasToken) fresh.push({ image, id: result.id });
   }
-  return null;
+  return { ok: true, fresh };
 }

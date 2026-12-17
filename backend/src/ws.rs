@@ -18,7 +18,7 @@ use crate::{
     proto::{
         ClientMessage, Hello, ProtocolVersion, ServerMessage, client_message, server_message::Body,
     },
-    room::{Room, message},
+    room::{NewToken, Room, message},
 };
 
 pub async fn upgrade(State(room): State<Arc<Room>>, upgrade: WebSocketUpgrade) -> Response {
@@ -112,7 +112,13 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             None
                         }
                         Ok(Some(client_message::Body::CreateToken(create))) => {
-                            connection.room.create_token(&create.image_id, &create.name);
+                            connection.room.create_token(&NewToken {
+                                image_id: &create.image_id,
+                                name: &create.name,
+                                width: create.width,
+                                height: create.height,
+                                transform: &create.transform,
+                            });
                             None
                         }
                         Ok(Some(client_message::Body::SetCurrentScene(set))) => {

@@ -33,7 +33,7 @@ class FakeSocket {
   /** Scene ids sent in `SetCurrentScene` messages, in order. */
   shown: bigint[] = [];
   /** `CreateToken` messages, in order. */
-  tokens: { imageId: Uint8Array; name: string }[] = [];
+  tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[] }[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -57,8 +57,8 @@ class FakeSocket {
       const { mapId, grid, current, name } = message.body.value;
       this.scenes.push({ mapId, grid, current, name });
     } else if (message.body.case === "createToken") {
-      const { imageId, name } = message.body.value;
-      this.tokens.push({ imageId, name });
+      const { imageId, name, width, height, transform } = message.body.value;
+      this.tokens.push({ imageId, name, width, height, transform });
     } else if (message.body.case === "setCurrentScene") {
       this.shown.push(message.body.value.sceneId);
     }
@@ -113,11 +113,14 @@ const snapshotOf = (
   case: "snapshot",
   value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players, tokens },
 });
-const token = (id: bigint, imageId: Uint8Array, name: string): Token => ({
+const token = (id: bigint, imageId: Uint8Array, name: string, width = 1): Token => ({
   $typeName: "mavtt.v1.Token",
   id,
   imageId,
   name,
+  width,
+  height: width,
+  transform: [...SQUARES],
 });
 const tokenAdded = (added: Token): ServerMessage["body"] => ({
   case: "tokenAdded",
@@ -515,25 +518,25 @@ test("reports the snapshot's tokens, and adds new ones", () => {
   connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
   latest().receive(snapshotOf([], BigInt(0), [], [token(BigInt(1), ID, "Goblin")]));
-  expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", imageId: HEX }]);
+  expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", imageId: HEX, width: 1, height: 1 }]);
 
-  latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear")));
+  latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear", 2)));
   // A token already listed isn't listed twice.
-  latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear")));
+  latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear", 2)));
 
   expect(events.onTokens).toHaveBeenCalledTimes(2);
   expect(events.onTokens).toHaveBeenLastCalledWith([
-    { id: "1", name: "Goblin", imageId: HEX },
-    { id: "2", name: "Owlbear", imageId: "cd".repeat(32) },
+    { id: "1", name: "Goblin", imageId: HEX, width: 1, height: 1 },
+    { id: "2", name: "Owlbear", imageId: "cd".repeat(32), width: 2, height: 2 },
   ]);
 });
 
 test("creates tokens once greeted", () => {
   const room = connectRoom("ws://x/api/ws", events);
-  room.createToken(ID, "Early");
+  room.createToken({ imageId: ID, name: "Early", width: 1, height: 1, transform: SQUARES });
   latest().receive(hello());
 
-  room.createToken(OTHER_ID, "Owlbear");
+  room.createToken({ imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: SQUARES });
 
-  expect(latest().tokens).toEqual([{ imageId: OTHER_ID, name: "Owlbear" }]);
+  expect(latest().tokens).toEqual([{ imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: [...SQUARES] }]);
 });

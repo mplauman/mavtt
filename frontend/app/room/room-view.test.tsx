@@ -5,7 +5,7 @@ import type { Point } from "../map/camera";
 import type { Grid } from "../map/grid";
 import type { NewScene } from "../map/map-view";
 import type { Ripple } from "../map/ripple";
-import type { RoomEvents } from "./room";
+import type { NewToken, RoomEvents } from "./room";
 import { RoomView } from "./room-view";
 
 // The map has its own tests; record what it receives and let tests trigger ripples.
@@ -41,6 +41,9 @@ vi.mock("../map/map-view", () => ({
   },
 }));
 
+// The Asset Rail's sizing dialog previews with PixiJS, which jsdom can't load.
+vi.mock("../map/map-canvas", () => ({ MapCanvas: () => null }));
+
 // Stand in for the WebSocket: tests play the room's part through `room`.
 const room = vi.hoisted(() => ({
   events: null as RoomEvents | null,
@@ -49,7 +52,7 @@ const room = vi.hoisted(() => ({
   setGrid: (() => {}) as (grid: Grid) => void,
   createScene: (() => {}) as (mapId: Uint8Array, grid: Grid | null, current: boolean, name: string) => void,
   showScene: (() => {}) as (id: string) => void,
-  createToken: (() => {}) as (imageId: Uint8Array, name: string) => void,
+  createToken: (() => {}) as (token: NewToken) => void,
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -240,7 +243,7 @@ test("new scenes are made with their names", () => {
 
 test("the Asset Rail lists the room's tokens", () => {
   render(<RoomView />);
-  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", imageId: "aa" }]));
+  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1 }]));
   const tokens = screen.getByRole("list", { name: "Tokens", hidden: true });
   expect(within(tokens).getByRole("listitem", { name: "Goblin", hidden: true })).toBeInTheDocument();
 });

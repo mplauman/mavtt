@@ -2,7 +2,7 @@ import { create, toBinary } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
-import { MAX_TOKEN_BYTES, addTokens, uploadToken } from "./tokens";
+import { MAX_TOKEN_BYTES, uploadToken, uploadTokens } from "./tokens";
 
 const uploaded = (byte: number, hasToken = false) =>
   new Response(
@@ -36,30 +36,32 @@ test("uploadToken rejects images over the token limit without sending them", asy
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test("addTokens makes a token for each new image, named after its file", async () => {
+test("uploadTokens returns the new images, skipping other files and images with tokens", async () => {
   fetch.mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(uploaded(2, true)).mockResolvedValueOnce(uploaded(3));
-  const createToken = vi.fn();
+  const goblin = png("Goblin.png");
+  const owlbear = png("Owlbear.webp");
 
-  const files = [png("Goblin.png"), new File(["x"], "notes.txt", { type: "text/plain" }), png("old.png"), png("Owlbear.webp")];
-  expect(await addTokens(files, createToken)).toBeNull();
-
-  // The text file is skipped, and the image with a token keeps it.
-  expect(createToken.mock.calls).toEqual([
-    [new Uint8Array([1]), "Goblin"],
-    [new Uint8Array([3]), "Owlbear"],
-  ]);
+  const files = [goblin, new File(["x"], "notes.txt", { type: "text/plain" }), png("old.png"), owlbear];
+  expect(await uploadTokens(files)).toEqual({
+    ok: true,
+    fresh: [
+      { image: goblin, id: new Uint8Array([1]) },
+      { image: owlbear, id: new Uint8Array([3]) },
+    ],
+  });
 });
 
-test("addTokens stops at the first failure", async () => {
+test("uploadTokens stops at the first failure", async () => {
   fetch.mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(new Response(null, { status: 415 }));
-  const createToken = vi.fn();
 
-  expect(await addTokens([png("a.png"), png("b.png"), png("c.png")], createToken)).toBe("unsupported");
-  expect(createToken).toHaveBeenCalledTimes(1);
+  expect(await uploadTokens([png("a.png"), png("b.png"), png("c.png")])).toEqual({ ok: false, error: "unsupported" });
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-test("addTokens explains a drop with no images", async () => {
-  expect(await addTokens([new File(["x"], "a.gif", { type: "image/gif" })], vi.fn())).toBe("unsupported");
+test("uploadTokens explains a drop with no images", async () => {
+  expect(await uploadTokens([new File(["x"], "a.gif", { type: "image/gif" })])).toEqual({
+    ok: false,
+    error: "unsupported",
+  });
   expect(fetch).not.toHaveBeenCalled();
 });

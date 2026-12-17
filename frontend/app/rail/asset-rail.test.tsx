@@ -3,9 +3,30 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
-
+import { type Camera } from "../map/camera";
 import { AssetRail } from "./asset-rail";
 import { SCENE_DRAG_TYPE } from "./scenes";
+import { fittedTransform, footprintRect } from "./token-size";
+
+// The camera the sizing preview reports.
+const PREVIEW_CAMERA: Camera = { x: 100, y: 120, scale: 0.25 };
+
+// PixiJS needs WebGL, which jsdom lacks; show what the preview would fit.
+vi.mock("../map/map-canvas", async () => {
+  const { useEffect } = await import("react");
+  return {
+    MapCanvas: ({
+      fitInside,
+      onCameraChange,
+    }: {
+      fitInside?: { width: number };
+      onCameraChange?: (camera: Camera) => void;
+    }) => {
+      useEffect(() => onCameraChange?.(PREVIEW_CAMERA), [onCameraChange]);
+      return <div data-testid="preview" data-fit={fitInside?.width} />;
+    },
+  };
+});
 
 const SCENES = [
   { id: "1", name: "Town", mapId: "aa" },
@@ -51,9 +72,11 @@ test("dragging a scene carries its id, and collapses the rail once it ends", () 
 });
 
 test("lists the tokens with their images", () => {
-  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", imageId: "cc" }]} />);
+  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", imageId: "cc", width: 2, height: 2 }]} />);
   const token = within(screen.getByRole("list", { name: "Tokens" })).getByRole("listitem");
   expect(token).toHaveAccessibleName("Untitled token");
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  expect(within(token).getByText("2×2")).toBeInTheDocument();
   expect(token.querySelector("img")).toHaveAttribute("src", "/api/token/cc");
 });
 
@@ -71,27 +94,104 @@ test("expands while files are dragged in, inviting them as tokens", () => {
   expect(screen.queryByText("Town")).not.toBeInTheDocument();
 });
 
-test("images dropped on the rail become tokens, and the drop is claimed", async () => {
-  const fetch = vi.fn().mockResolvedValue(
-    new Response(
-      toBinary(TokenUploadedSchema, create(TokenUploadedSchema, { imageId: new Uint8Array([5]) })).slice(),
-      { status: 200 },
-    ),
+const uploaded = (byte: number, hasToken = false) =>
+  new Response(
+    toBinary(TokenUploadedSchema, create(TokenUploadedSchema, { imageId: new Uint8Array([byte]), hasToken })).slice(),
+    { status: 200 },
   );
-  vi.stubGlobal("fetch", fetch);
+
+const png = (name: string) => new File(["png"], name, { type: "image/png" });
+
+async function dropOnRail(list: File[]) {
+  const rail = screen.getByRole("complementary", { name: "Asset Rail" });
+  await act(async () => fireEvent.drop(rail, { dataTransfer: files(list) }));
+}
+
+test("images dropped on the rail are claimed, sized, then made tokens", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(uploaded(5)));
   const onCreateToken = vi.fn();
   render(<AssetRail scenes={[]} current={null} onCreateToken={onCreateToken} />);
   const rail = screen.getByRole("complementary", { name: "Asset Rail" });
-  const dataTransfer = files([new File(["png"], "Goblin.png", { type: "image/png" })]);
+  const dataTransfer = files([png("Goblin.png")]);
 
   expect(fireEvent.dragOver(rail, { dataTransfer })).toBe(false);
   expect(dataTransfer.dropEffect).toBe("copy");
   let claimed = false;
   window.addEventListener("drop", (event) => (claimed = event.defaultPrevented), { once: true });
   await act(async () => fireEvent.drop(rail, { dataTransfer }));
-
   expect(claimed).toBe(true);
-  expect(onCreateToken).toHaveBeenCalledWith(new Uint8Array([5]), "Goblin");
+
+  // Nothing is shared until the token is sized.
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Size token")).toBeInTheDocument();
+  expect(within(dialog).getByRole("combobox", { name: "Token size" })).toHaveTextContent("1×1");
+  expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-fit", String(footprintRect(1).width));
+  expect(onCreateToken).not.toHaveBeenCalled();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateToken).toHaveBeenCalledWith({
+    imageId: new Uint8Array([5]),
+    name: "Goblin",
+    width: 1,
+    height: 1,
+    transform: fittedTransform(PREVIEW_CAMERA, 1),
+  });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  vi.unstubAllGlobals();
+});
+
+test("a token's size can be picked from a list", async () => {
+  // Radix Select uses pointer capture and scrolling, which jsdom lacks.
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.scrollIntoView ??= () => {};
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(uploaded(5)));
+  const onCreateToken = vi.fn();
+  render(<AssetRail scenes={[]} current={null} onCreateToken={onCreateToken} />);
+  await dropOnRail([png("Owlbear.png")]);
+
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Token size" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("option", { name: "2×2" }));
+  expect(screen.getByTestId("preview")).toHaveAttribute("data-fit", String(footprintRect(2).width));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateToken).toHaveBeenCalledWith(
+    expect.objectContaining({ width: 2, height: 2, transform: fittedTransform(PREVIEW_CAMERA, 2) }),
+  );
+  vi.unstubAllGlobals();
+});
+
+test("steps through several new images, leaving skipped and known ones out", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(uploaded(2, true)).mockResolvedValueOnce(uploaded(3)),
+  );
+  const onCreateToken = vi.fn();
+  render(<AssetRail scenes={[]} current={null} onCreateToken={onCreateToken} />);
+  await dropOnRail([png("a.png"), png("known.png"), png("c.png")]);
+
+  expect(screen.getByText("Size token 1 of 2")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateToken).toHaveBeenCalledTimes(1);
+  expect(onCreateToken).toHaveBeenCalledWith(expect.objectContaining({ imageId: new Uint8Array([3]), name: "c" }));
+  vi.unstubAllGlobals();
+});
+
+test("cancelling sizing makes no tokens, and the next drop works again", async () => {
+  // A fresh response each time: a body can only be read once.
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => uploaded(1)));
+  const onCreateToken = vi.fn();
+  render(<AssetRail scenes={[]} current={null} onCreateToken={onCreateToken} />);
+  await dropOnRail([png("a.png")]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(onCreateToken).not.toHaveBeenCalled();
+  await dropOnRail([png("b.png")]);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
   vi.unstubAllGlobals();
 });
 
