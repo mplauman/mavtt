@@ -28,7 +28,9 @@ class FakeSocket {
   ripples: { x: number; y: number }[] = [];
   /** `SetGrid` messages, in order. */
   grids: { mapId: Uint8Array; grid?: ProtoGrid }[] = [];
-  scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean }[] = [];
+  scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean; name: string }[] = [];
+  /** Scene ids sent in `SetCurrentScene` messages, in order. */
+  shown: bigint[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -49,8 +51,10 @@ class FakeSocket {
       const { mapId, grid } = message.body.value;
       this.grids.push({ mapId, grid });
     } else if (message.body.case === "createScene") {
-      const { mapId, grid, current } = message.body.value;
-      this.scenes.push({ mapId, grid, current });
+      const { mapId, grid, current, name } = message.body.value;
+      this.scenes.push({ mapId, grid, current, name });
+    } else if (message.body.case === "setCurrentScene") {
+      this.shown.push(message.body.value.sceneId);
     }
   }
 
@@ -83,21 +87,36 @@ const protoGrid = (transform: readonly number[], show: boolean): ProtoGrid => ({
   distance: 5,
   unit: "ft",
 });
-const scene = (id: Uint8Array, grid?: ProtoGrid): Scene => ({
+const scene = (mapId: Uint8Array, grid?: ProtoGrid, id = BigInt(1), name = ""): Scene => ({
   $typeName: "mavtt.v1.Scene",
-  id: BigInt(1),
-  map: { $typeName: "mavtt.v1.MapRef", id },
+  id,
+  map: { $typeName: "mavtt.v1.MapRef", id: mapId },
   grid,
+  name,
 });
 const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Player", id, name });
-const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"] => ({
+/** A snapshot whose only scene, if any, is on map `id` and current. */
+const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"] =>
+  snapshotOf(id ? [scene(id)] : [], BigInt(id ? 1 : 0), players);
+const snapshotOf = (scenes: Scene[], currentScene: bigint, players: Player[] = []): ServerMessage["body"] => ({
   case: "snapshot",
-  value: { $typeName: "mavtt.v1.Snapshot", scene: id && scene(id), players },
+  value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players },
 });
-const sceneChanged = (id: Uint8Array, grid?: ProtoGrid): ServerMessage["body"] => ({
+const sceneAdded = (added: Scene): ServerMessage["body"] => ({
+  case: "sceneAdded",
+  value: { $typeName: "mavtt.v1.SceneAdded", scene: added },
+});
+const sceneChanged = (sceneId: bigint): ServerMessage["body"] => ({
   case: "sceneChanged",
-  value: { $typeName: "mavtt.v1.SceneChanged", scene: scene(id, grid) },
+  value: { $typeName: "mavtt.v1.SceneChanged", sceneId },
 });
+let nextScene = 100;
+/** Announces a new scene on map `mapId` and makes it current, as the server does. */
+const showNew = (mapId: Uint8Array, grid?: ProtoGrid) => {
+  const id = BigInt(nextScene++);
+  latest().receive(sceneAdded(scene(mapId, grid, id)));
+  latest().receive(sceneChanged(id));
+};
 const gridChanged = (mapId: Uint8Array, grid: ProtoGrid): ServerMessage["body"] => ({
   case: "gridChanged",
   value: { $typeName: "mavtt.v1.GridChanged", mapId, grid },
@@ -124,6 +143,7 @@ beforeEach(() => {
   events = {
     onMap: vi.fn<RoomEvents["onMap"]>(),
     onGrid: vi.fn<RoomEvents["onGrid"]>(),
+    onScenes: vi.fn<RoomEvents["onScenes"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onRipple: vi.fn<RoomEvents["onRipple"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
@@ -159,7 +179,7 @@ test("follows scene changes", () => {
   connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
   latest().receive(snapshot());
-  latest().receive(sceneChanged(ID));
+  showNew(ID);
   expect(events.onMap).toHaveBeenLastCalledWith(HEX);
 });
 
@@ -336,13 +356,13 @@ test("reports each scene's grid, or none without a scene", () => {
   latest().receive(snapshot());
   expect(events.onGrid).toHaveBeenLastCalledWith(null);
 
-  latest().receive(sceneChanged(ID, protoGrid(SQUARES, true)));
+  showNew(ID, protoGrid(SQUARES, true));
   expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
 
   // A scene without a grid, or with a malformed one, gets the default.
-  latest().receive(sceneChanged(OTHER_ID));
+  showNew(OTHER_ID);
   expect(events.onGrid).toHaveBeenLastCalledWith(DEFAULT_GRID);
-  latest().receive(sceneChanged(ID, protoGrid([1, 2], true)));
+  showNew(ID, protoGrid([1, 2], true));
   expect(events.onGrid).toHaveBeenLastCalledWith({ ...DEFAULT_GRID, show: true });
 });
 
@@ -368,7 +388,7 @@ test("sets the current map's grid once greeted", () => {
   room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
   expect(latest().grids).toEqual([]);
 
-  latest().receive(sceneChanged(ID));
+  showNew(ID);
   room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
 
   expect(latest().grids).toEqual([{ mapId: ID, grid: protoGrid(SQUARES, true) }]);
@@ -376,16 +396,21 @@ test("sets the current map's grid once greeted", () => {
 
 test("creates scenes for uploaded maps once greeted", () => {
   const room = connectRoom("ws://x/api/ws", events);
-  room.createScene(ID, { transform: SQUARES, show: true, distance: 5, unit: "ft" }, true);
+  room.createScene(ID, { transform: SQUARES, show: true, distance: 5, unit: "ft" }, true, "Early");
   latest().receive(hello());
   latest().receive(snapshot());
 
-  room.createScene(OTHER_ID, { transform: SQUARES, show: false, distance: 10, unit: "leagues" }, false);
-  room.createScene(ID, null, true);
+  room.createScene(OTHER_ID, { transform: SQUARES, show: false, distance: 10, unit: "leagues" }, false, "Caves");
+  room.createScene(ID, null, true, "");
 
   expect(latest().scenes).toEqual([
-    { mapId: OTHER_ID, grid: { ...protoGrid(SQUARES, false), distance: 10, unit: "leagues" }, current: false },
-    { mapId: ID, grid: undefined, current: true },
+    {
+      mapId: OTHER_ID,
+      grid: { ...protoGrid(SQUARES, false), distance: 10, unit: "leagues" },
+      current: false,
+      name: "Caves",
+    },
+    { mapId: ID, grid: undefined, current: true, name: "" },
   ]);
 });
 
@@ -394,7 +419,72 @@ test("reports a grid's scale as sent", () => {
   latest().receive(hello());
 
   latest().receive(snapshot());
-  latest().receive(sceneChanged(ID, { ...protoGrid(SQUARES, true), distance: 10, unit: "leagues" }));
+  showNew(ID, { ...protoGrid(SQUARES, true), distance: 10, unit: "leagues" });
 
   expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true, distance: 10, unit: "leagues" });
+});
+
+test("reports the snapshot's scenes and which is current", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot());
+  expect(events.onScenes).toHaveBeenLastCalledWith([], null);
+
+  latest().receive(
+    snapshotOf([scene(ID, undefined, BigInt(1), "Town"), scene(OTHER_ID, undefined, BigInt(2), "Caves")], BigInt(2)),
+  );
+
+  expect(events.onScenes).toHaveBeenLastCalledWith(
+    [
+      { id: "1", name: "Town", mapId: HEX },
+      { id: "2", name: "Caves", mapId: "cd".repeat(32) },
+    ],
+    "2",
+  );
+  expect(events.onMap).toHaveBeenLastCalledWith("cd".repeat(32));
+});
+
+test("adds new scenes without changing the map", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot(ID));
+  events.onMap.mockClear();
+
+  latest().receive(sceneAdded(scene(OTHER_ID, undefined, BigInt(2), "Caves")));
+  // A scene already listed isn't listed twice.
+  latest().receive(sceneAdded(scene(OTHER_ID, undefined, BigInt(2), "Caves")));
+
+  expect(events.onScenes).toHaveBeenCalledTimes(2);
+  expect(events.onScenes).toHaveBeenLastCalledWith(
+    [
+      { id: "1", name: "", mapId: HEX },
+      { id: "2", name: "Caves", mapId: "cd".repeat(32) },
+    ],
+    "1",
+  );
+  expect(events.onMap).not.toHaveBeenCalled();
+});
+
+test("switching back to a scene brings back its map and latest grid", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshotOf([scene(ID, undefined, BigInt(1)), scene(OTHER_ID, undefined, BigInt(2))], BigInt(2)));
+
+  // A grid change to a map that isn't current is kept for later.
+  latest().receive(gridChanged(ID, protoGrid(SQUARES, true)));
+  latest().receive(sceneChanged(BigInt(1)));
+
+  expect(events.onScenes).toHaveBeenLastCalledWith(expect.any(Array), "1");
+  expect(events.onMap).toHaveBeenLastCalledWith(HEX);
+  expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
+});
+
+test("shows scenes once greeted", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.showScene("1");
+  latest().receive(hello());
+
+  room.showScene("2");
+
+  expect(latest().shown).toEqual([BigInt(2)]);
 });

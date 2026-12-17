@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { type Camera } from "./camera";
 import { type Grid } from "./grid";
+import { SCENE_DRAG_TYPE } from "../rail/scenes";
 import { MapView } from "./map-view";
 
 // The camera the alignment preview reports: map squares of 96 px line up
@@ -42,7 +43,7 @@ const uploaded = (byte: number, hasScene = false) =>
     { status: 200 },
   );
 
-const png = (contents: string) => new File([contents], "map.png", { type: "image/png" });
+const png = (contents: string, name = "map.png") => new File([contents], name, { type: "image/png" });
 
 function dataTransfer(files: File[]) {
   return { types: ["Files"], files };
@@ -160,7 +161,7 @@ test("the square size can be picked from a list", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
-    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, distance: 10, unit: "ft" }, current: true },
+    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, distance: 10, unit: "ft" }, current: true, name: "map" },
   ]);
 });
 
@@ -174,7 +175,7 @@ test("confirming makes the scene with the aligned grid", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
-    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, show: false }, current: true },
+    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, show: false }, current: true, name: "map" },
   ]);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -202,7 +203,7 @@ test("a map that already has a scene switches to it without the dialog", async (
   await act(async () => drop([png("old map")]));
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([4]), grid: null, current: true }]);
+  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([4]), grid: null, current: true, name: "" }]);
 });
 
 test("only new maps in a drop are aligned", async () => {
@@ -215,7 +216,7 @@ test("only new maps in a drop are aligned", async () => {
   expect(screen.getByText("Align map")).toBeInTheDocument();
   expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "9");
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([2]), grid: ALIGNED, current: true }]);
+  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([2]), grid: ALIGNED, current: true, name: "map" }]);
 });
 
 test("steps through several images, leaving skipped ones out", async () => {
@@ -233,8 +234,8 @@ test("steps through several images, leaving skipped ones out", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
-    { mapId: new Uint8Array([1]), grid: ALIGNED, current: false },
-    { mapId: new Uint8Array([3]), grid: ALIGNED, current: true },
+    { mapId: new Uint8Array([1]), grid: ALIGNED, current: false, name: "map" },
+    { mapId: new Uint8Array([3]), grid: ALIGNED, current: true, name: "map" },
   ]);
 });
 
@@ -270,4 +271,52 @@ test("explains a file that can't be a map and keeps the old map", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(/only png, jpeg and webp/i);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "3");
+});
+
+test("new scenes are named after their files", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+  await act(async () => drop([png("caves", "Goblin Caves.png")]));
+
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateScenes).toHaveBeenCalledWith([
+    { mapId: new Uint8Array([1]), grid: ALIGNED, current: true, name: "Goblin Caves" },
+  ]);
+});
+
+const sceneDrag = (id: string) => ({
+  types: [SCENE_DRAG_TYPE],
+  getData: (type: string) => (type === SCENE_DRAG_TYPE ? id : ""),
+  dropEffect: "none",
+});
+
+test("a scene dragged onto the map is shown, without uploading or the drop overlay", () => {
+  const onShowScene = vi.fn();
+  render(<MapView mapId={null} onShowScene={onShowScene} />);
+  const view = screen.getByTestId("map-view");
+  const dataTransfer = sceneDrag("2");
+
+  fireEvent.dragEnter(view, { dataTransfer });
+  expect(screen.queryByText("Drop to add a map")).not.toBeInTheDocument();
+  // Accepting the drag is what lets it be dropped.
+  expect(fireEvent.dragOver(view, { dataTransfer })).toBe(false);
+  expect(dataTransfer.dropEffect).toBe("move");
+  fireEvent.drop(view, { dataTransfer });
+
+  expect(onShowScene).toHaveBeenCalledWith("2");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("drags that aren't scenes or files are left alone", () => {
+  const onShowScene = vi.fn();
+  render(<MapView mapId={null} onShowScene={onShowScene} />);
+  const view = screen.getByTestId("map-view");
+  const dataTransfer = { types: ["text/plain"], getData: () => "2" };
+
+  expect(fireEvent.dragOver(view, { dataTransfer })).toBe(true);
+  fireEvent.drop(view, { dataTransfer });
+
+  expect(onShowScene).not.toHaveBeenCalled();
 });

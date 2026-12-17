@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type DragEvent as ReactDragEvent, useEffect, useRef, useState } from "react";
 
+import { droppedScene, isSceneDrag, sceneName } from "../rail/scenes";
 import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
 import { type Point } from "./camera";
@@ -24,9 +25,11 @@ const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files
 
 /**
  * An uploaded map to make (or reuse) a scene for, with its aligned grid, or
- * `null` to keep the grid it has.
+ * `null` to keep the grid it has, and the name a new scene gets.
  */
-export type NewScene = { mapId: Uint8Array; grid: Grid | null; current: boolean };
+export type NewScene = { mapId: Uint8Array; grid: Grid | null; current: boolean; name: string };
+
+const nameOf = (image: Blob) => (image instanceof File ? sceneName(image.name) : "");
 
 /** New images being aligned, and the ids the room gave them. */
 type Dropped = { images: Blob[]; ids: Map<Blob, Uint8Array> };
@@ -41,14 +44,25 @@ type Props = {
   onExpireRipples?: (now: number) => void;
   /** Called with the scenes to make or switch to once a drop is handled. */
   onCreateScenes?: (scenes: NewScene[]) => void;
+  /** Called with the id of a scene dragged from the Asset Rail onto the map. */
+  onShowScene?: (id: string) => void;
 };
 
 /**
  * The room's map, filling the page. Images dropped anywhere are uploaded; a
  * map the room already has switches everyone to its scene, and new ones open
- * the alignment dialog, becoming scenes once it is confirmed.
+ * the alignment dialog, becoming scenes once it is confirmed. A scene dragged
+ * from the Asset Rail onto the map is shown to everyone.
  */
-export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples, onCreateScenes }: Props) {
+export function MapView({
+  mapId,
+  grid = null,
+  ripples,
+  onRipple,
+  onExpireRipples,
+  onCreateScenes,
+  onShowScene,
+}: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -136,7 +150,7 @@ export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples
         busy.current = false;
         // Switch to the first map's existing scene, keeping its grid. The
         // room announces it, to this page too.
-        createScenes.current?.([{ mapId: known[0], grid: null, current: true }]);
+        createScenes.current?.([{ mapId: known[0], grid: null, current: true, name: "" }]);
       }
     };
 
@@ -165,13 +179,32 @@ export function MapView({ mapId, grid = null, ripples, onRipple, onExpireRipples
     createScenes.current?.(
       aligned.flatMap(({ image, grid: alignedGrid, current }) => {
         const id = ids.get(image);
-        return id ? [{ mapId: id, grid: alignedGrid, current }] : [];
+        return id ? [{ mapId: id, grid: alignedGrid, current, name: nameOf(image) }] : [];
       }),
     );
   };
 
+  const onSceneDragOver = (event: ReactDragEvent) => {
+    if (!isSceneDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  };
+
+  const onSceneDrop = (event: ReactDragEvent) => {
+    if (!isSceneDrag(event.dataTransfer)) return;
+    event.preventDefault();
+    const id = droppedScene(event.dataTransfer);
+    // The room announces the change, to this page too.
+    if (id) onShowScene?.(id);
+  };
+
   return (
-    <div className="fixed inset-0 bg-background text-foreground">
+    <div
+      data-testid="map-view"
+      className="fixed inset-0 bg-background text-foreground"
+      onDragOver={onSceneDragOver}
+      onDrop={onSceneDrop}
+    >
       {mapId !== undefined && (
         <MapCanvas
           image={mapId && image ? image.blob : null}

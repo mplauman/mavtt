@@ -1,7 +1,7 @@
 # Many scenes in memory
 
 Date: 2026-12-16
-Status: Accepted
+Status: Superseded by [many scenes in memory (revised)](2026-12-17-many-scenes-revised.md)
 
 ## Context
 

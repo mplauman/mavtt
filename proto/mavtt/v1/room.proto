@@ -9,7 +9,7 @@ package mavtt.v1;
 // different number in `Hello` reload the page to pick up the new frontend.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 3;
+  PROTOCOL_VERSION_CURRENT = 4;
 }
 
 // Everything the server sends.
@@ -22,6 +22,7 @@ message ServerMessage {
     PlayerLeft player_left = 5;
     Ripple ripple = 6;
     GridChanged grid_changed = 7;
+    SceneAdded scene_added = 8;
   }
 }
 
@@ -33,11 +34,13 @@ message Hello {
 // The room state. Sent after `Hello`, after the client's `Join`, and
 // whenever the server can't guarantee the client has seen every change.
 message Snapshot {
-  // The current scene, absent until someone makes one current. The room may
-  // hold other scenes; only the current one is sent.
-  Scene scene = 1;
+  reserved 1;
   // Everyone who has joined, in the order they joined.
   repeated Player players = 2;
+  // Every scene, in the order they were made.
+  repeated Scene scenes = 3;
+  // The id of the scene everyone sees, 0 until someone makes one current.
+  uint64 current_scene = 4;
 }
 
 // Someone connected who has said who they are.
@@ -57,8 +60,16 @@ message PlayerLeft {
   uint64 id = 1;
 }
 
-// Another scene became current, e.g. one made from a dropped map.
+// Another scene became current: a new one made current, or an existing one
+// dragged onto the canvas. Always sent after the scene's `SceneAdded`.
 message SceneChanged {
+  reserved 1;
+  uint64 scene_id = 2;
+}
+
+// Someone made a new scene. Sent to every connection, before the scene can
+// become current.
+message SceneAdded {
   Scene scene = 1;
 }
 
@@ -69,8 +80,10 @@ message Scene {
   uint64 id = 3;
   MapRef map = 1;
   // The map's grid. It belongs to the map rather than the scene, so it stays
-  // with the map whichever scene shows it.
+  // with the map whichever scene shows it; `GridChanged` keeps it up to date.
   Grid grid = 2;
+  // Shown in the Asset Rail, e.g. the dropped file's name. May be empty.
+  string name = 4;
 }
 
 // How a map's grid lies over its image. Grid space has one unit per square,
@@ -91,8 +104,8 @@ message Grid {
   string unit = 4;
 }
 
-// Someone set the grid of the current map. Sent to every connection,
-// including the one that set it.
+// Someone set a map's grid. Sent to every connection, including the one that
+// set it.
 message GridChanged {
   // The map the grid belongs to (see `MapRef.id`).
   bytes map_id = 1;
@@ -112,6 +125,7 @@ message ClientMessage {
     Ripple ripple = 2;
     SetGrid set_grid = 3;
     CreateScene create_scene = 4;
+    SetCurrentScene set_current_scene = 5;
   }
 }
 
@@ -123,14 +137,21 @@ message MapUploaded {
 }
 
 // Makes a scene for map `map_id`, uploaded beforehand with `PUT /api/map`. A
-// map that already has a scene keeps it. Ignored unless the room holds the
-// map, and `grid`, if set, is usable (see `Grid`).
+// map that already has a scene keeps it, with its name. Ignored unless the
+// room holds the map, `grid`, if set, is usable (see `Grid`), and `name` fits.
 message CreateScene {
   bytes map_id = 1;
   // The map's new grid; unset keeps the one it has.
   Grid grid = 2;
   // Whether everyone switches to the scene.
   bool current = 3;
+  // The new scene's name: trimmed, at most 64 characters, may be empty.
+  string name = 4;
+}
+
+// Switches everyone to scene `scene_id`. Ignored unless the room holds it.
+message SetCurrentScene {
+  uint64 scene_id = 1;
 }
 
 // Replaces the grid of map `map_id`. Ignored unless that is the current map,

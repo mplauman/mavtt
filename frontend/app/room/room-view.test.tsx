@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { Point } from "../map/camera";
 import type { Grid } from "../map/grid";
+import type { NewScene } from "../map/map-view";
 import type { Ripple } from "../map/ripple";
 import type { RoomEvents } from "./room";
 import { RoomView } from "./room-view";
@@ -12,6 +13,8 @@ const map = vi.hoisted(() => ({
   onRipple: null as ((point: Point) => void) | null,
   ripples: [] as Ripple[],
   grid: null as Grid | null,
+  onShowScene: null as ((id: string) => void) | null,
+  onCreateScenes: null as ((scenes: NewScene[]) => void) | null,
 }));
 vi.mock("../map/map-view", () => ({
   MapView: ({
@@ -19,15 +22,21 @@ vi.mock("../map/map-view", () => ({
     grid = null,
     ripples = [],
     onRipple,
+    onShowScene,
+    onCreateScenes,
   }: {
     mapId: string | null | undefined;
     grid?: Grid | null;
     ripples?: Ripple[];
     onRipple?: (point: Point) => void;
+    onShowScene?: (id: string) => void;
+    onCreateScenes?: (scenes: NewScene[]) => void;
   }) => {
     map.grid = grid;
     map.ripples = ripples;
     map.onRipple = onRipple ?? null;
+    map.onShowScene = onShowScene ?? null;
+    map.onCreateScenes = onCreateScenes ?? null;
     return <div data-testid="map" data-id={String(mapId)} data-ripples={ripples.length} />;
   },
 }));
@@ -38,7 +47,8 @@ const room = vi.hoisted(() => ({
   join: (() => {}) as (name: string) => void,
   ripple: (() => {}) as (point: Point) => void,
   setGrid: (() => {}) as (grid: Grid) => void,
-  createScene: (() => {}) as (mapId: Uint8Array, grid: Grid | null, current: boolean) => void,
+  createScene: (() => {}) as (mapId: Uint8Array, grid: Grid | null, current: boolean, name: string) => void,
+  showScene: (() => {}) as (id: string) => void,
   stop: () => {},
 }));
 vi.mock("./room", async (importOriginal) => ({
@@ -49,8 +59,16 @@ vi.mock("./room", async (importOriginal) => ({
     room.ripple = vi.fn();
     room.setGrid = vi.fn();
     room.createScene = vi.fn();
+    room.showScene = vi.fn();
     room.stop = vi.fn();
-    return { join: room.join, ripple: room.ripple, setGrid: room.setGrid, createScene: room.createScene, stop: room.stop };
+    return {
+      join: room.join,
+      ripple: room.ripple,
+      setGrid: room.setGrid,
+      createScene: room.createScene,
+      showScene: room.showScene,
+      stop: room.stop,
+    };
   },
 }));
 
@@ -61,6 +79,8 @@ beforeEach(() => {
   map.onRipple = null;
   map.ripples = [];
   map.grid = null;
+  map.onShowScene = null;
+  map.onCreateScenes = null;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -182,4 +202,35 @@ test("typing G in a text field leaves the grid alone", () => {
   });
   fireEvent.keyDown(screen.getByLabelText("Name"), { key: "g" });
   expect(room.setGrid).not.toHaveBeenCalled();
+});
+
+test("the Asset Rail lists the room's scenes", () => {
+  render(<RoomView />);
+  roomSays((r) =>
+    r.onScenes(
+      [
+        { id: "1", name: "Town", mapId: "aa" },
+        { id: "2", name: "Caves", mapId: "bb" },
+      ],
+      "2",
+    ),
+  );
+  const rail = screen.getByRole("list", { name: "Scenes", hidden: true });
+  expect(within(rail).getAllByRole("listitem", { hidden: true }).map((item) => item.getAttribute("aria-label"))).toEqual([
+    "Town",
+    "Caves",
+  ]);
+});
+
+test("a scene dropped on the map is shown to everyone", () => {
+  render(<RoomView />);
+  act(() => map.onShowScene?.("2"));
+  expect(room.showScene).toHaveBeenCalledWith("2");
+});
+
+test("new scenes are made with their names", () => {
+  render(<RoomView />);
+  const id = new Uint8Array([1]);
+  act(() => map.onCreateScenes?.([{ mapId: id, grid: null, current: true, name: "Town" }]));
+  expect(room.createScene).toHaveBeenCalledWith(id, null, true, "Town");
 });

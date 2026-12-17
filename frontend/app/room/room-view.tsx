@@ -9,7 +9,8 @@ import { Notice } from "../map/notice";
 import { type Ripple, activeRipples } from "../map/ripple";
 import { NamePrompt } from "../name/name-prompt";
 import { PartyPill } from "../party/party-pill";
-import { type Player, type Room, type RoomStatus, connectRoom, roomUrl } from "./room";
+import { AssetRail } from "../rail/asset-rail";
+import { type Player, type Room, type RoomStatus, type SceneSummary, connectRoom, roomUrl } from "./room";
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 
@@ -52,6 +53,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   // `undefined` until the first snapshot arrives.
   const [mapId, setMapId] = useState<string | null>();
   const [grid, setGrid] = useState<Grid | null>(null);
+  const [scenes, setScenes] = useState<{ all: SceneSummary[]; current: string | null }>({ all: [], current: null });
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [status, setStatus] = useState<RoomStatus>("connecting");
@@ -75,6 +77,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         }
       },
       onGrid: setGrid,
+      onScenes: (all, current) => setScenes({ all, current }),
       onPlayers: setPlayers,
       onRipple: addRipple,
       onStatus: setStatus,
@@ -114,10 +117,12 @@ export function RoomView({ reload = reloadPage }: Props) {
   );
 
   const createScenes = useCallback((scenes: NewScene[]) => {
-    for (const { mapId: id, grid: sceneGrid, current } of scenes) {
-      room.current?.createScene(id, sceneGrid, current);
+    for (const { mapId: id, grid: sceneGrid, current, name } of scenes) {
+      room.current?.createScene(id, sceneGrid, current, name);
     }
   }, []);
+
+  const showScene = useCallback((id: string) => room.current?.showScene(id), []);
 
   const pruneRipples = useCallback((now: number) => {
     setRipples((prev) => {
@@ -135,13 +140,15 @@ export function RoomView({ reload = reloadPage }: Props) {
         onRipple={sendRipple}
         onExpireRipples={pruneRipples}
         onCreateScenes={createScenes}
+        onShowScene={showScene}
       />
       {/* Clicks fall through to the map except on the surfaces themselves. */}
       <div className="pointer-events-none fixed inset-0">
         <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
           <PartyPill players={players} />
         </div>
-        {status === "reconnecting" && <Notice corner>Reconnecting…</Notice>}
+        <AssetRail scenes={scenes.all} current={scenes.current} />
+        {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}
         {outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
       </div>
       <NamePrompt onName={join} />

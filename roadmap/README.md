@@ -9,13 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Many scenes in memory**
-  - Outcome: the room holds several scenes in memory with one current, so a
-    scene can exist without being shown; nothing visible changes yet
-  - Work: scenes get their own ids, separate from their map's hash; the room
-    keeps maps (with their transforms) and scenes apart, scenes referencing
-    maps; `Snapshot` and the scene messages carry the current scene id
-  - Decisions: [Many scenes in memory](../docs/decisions/2026-12-16-many-scenes.md)
 - [x] **Align a dropped map**
   - Outcome: dropping one or more new maps opens a modal alignment dialog
     with a preview of each image under a fixed-size grid (in screen pixels);
@@ -37,7 +30,7 @@ decisions it needs before the work starts.
   - Decisions: [Grid transform](../docs/decisions/2026-12-16-grid-transform.md)
     (a distance and free-text unit per square, 5 ft by default, picked from
     presets in the alignment dialog)
-- [ ] **Scenes in the Asset Rail**
+- [x] **Scenes in the Asset Rail**
   - Outcome: a rail on the right edge, over the map, lists the room's scenes
     with their maps as thumbnails, showing the scene's name on hover; dragging
     one onto the canvas makes it current for everyone. Dragging the previous
@@ -46,8 +39,8 @@ decisions it needs before the work starts.
     scenes get a name (e.g. from the dropped file's name); `Snapshot` lists
     every scene and new scenes are broadcast; a message to make an existing
     scene current; internal drags kept apart from desktop file drops
-  - Decisions: revisits [many scenes](../docs/decisions/2026-12-16-many-scenes.md)
-    (`Snapshot` carried only the current scene)
+  - Decisions: [Many scenes in memory (revised)](../docs/decisions/2026-12-17-many-scenes-revised.md)
+    (`Snapshot` lists every scene)
 - [ ] **Tokens in the Asset Rail**
   - Outcome: dropping one or more images on the rail adds them as tokens that
     everyone sees in their rail

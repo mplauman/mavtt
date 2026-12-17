@@ -5,8 +5,8 @@ use std::{net::TcpStream, time::Duration};
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
     ClientMessage, CreateScene, Grid, GridChanged, Hello, Join, MapRef, MapUploaded, Player,
-    PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene, SceneChanged, ServerMessage, SetGrid,
-    Snapshot, client_message, server_message::Body,
+    PlayerJoined, PlayerLeft, ProtocolVersion, Ripple, Scene, SceneAdded, SceneChanged,
+    ServerMessage, SetCurrentScene, SetGrid, Snapshot, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -81,7 +81,7 @@ impl Server {
         self.upload(bytes);
         let mut client = self.connect();
         client.next();
-        client.create_scene(bytes, Some(grid_of(transform, show)), current);
+        client.create_scene(bytes, Some(grid_of(transform, show)), current, "");
         // The server handles a connection's messages in order, so the scene
         // exists once it has seen this one close.
         client.leave();
@@ -144,17 +144,37 @@ impl Client {
             .unwrap();
     }
 
-    fn create_scene(&mut self, map: &[u8], grid: Option<Grid>, current: bool) {
+    fn create_scene(&mut self, map: &[u8], grid: Option<Grid>, current: bool, name: &str) {
         let create = ClientMessage {
             body: Some(client_message::Body::CreateScene(CreateScene {
                 map_id: map_id(map),
                 grid,
                 current,
+                name: name.to_owned(),
             })),
         };
         self.0
             .send(Message::Binary(create.encode_to_vec().into()))
             .unwrap();
+    }
+
+    fn set_current_scene(&mut self, scene_id: u64) {
+        let set = ClientMessage {
+            body: Some(client_message::Body::SetCurrentScene(SetCurrentScene {
+                scene_id,
+            })),
+        };
+        self.0
+            .send(Message::Binary(set.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    /// Checks that the next messages announce new scene `scene` and make it
+    /// current.
+    fn expect_new_current(&mut self, scene: Scene) {
+        let id = scene.id;
+        assert_eq!(self.next(), scene_added(scene));
+        assert_eq!(self.next(), scene_changed(id));
     }
 
     /// The names in the next message, which must be a snapshot.
@@ -223,6 +243,7 @@ fn scene_with(id: u64, map: &[u8], grid: Grid) -> Scene {
         id,
         map: Some(MapRef { id: map_id(map) }),
         grid: Some(grid),
+        name: String::new(),
     }
 }
 
@@ -233,31 +254,36 @@ fn grid_changed(map: &[u8], grid: Grid) -> ServerMessage {
     }))
 }
 
-fn snapshot(scene: Option<Scene>) -> ServerMessage {
+/// A snapshot with no players, `scenes`, and scene `current` current (0 for
+/// none).
+fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
     body(Body::Snapshot(Snapshot {
-        scene,
         players: Vec::new(),
+        scenes,
+        current_scene: current,
     }))
 }
 
-fn scene_changed(id: u64, map: &[u8]) -> ServerMessage {
-    body(Body::SceneChanged(SceneChanged {
-        scene: Some(scene(id, map)),
-    }))
+fn scene_added(scene: Scene) -> ServerMessage {
+    body(Body::SceneAdded(SceneAdded { scene: Some(scene) }))
+}
+
+fn scene_changed(scene_id: u64) -> ServerMessage {
+    body(Body::SceneChanged(SceneChanged { scene_id }))
 }
 
 #[test]
 fn new_connection_gets_hello_then_an_empty_snapshot() {
     let server = Server::start();
     // `connect` checks the hello.
-    assert_eq!(server.connect().next(), snapshot(None));
+    assert_eq!(server.connect().next(), snapshot(Vec::new(), 0));
 }
 
 #[test]
 fn snapshot_includes_the_current_map() {
     let server = Server::start();
     server.show(PNG);
-    assert_eq!(server.connect().next(), snapshot(Some(scene(1, PNG))));
+    assert_eq!(server.connect().next(), snapshot(vec![scene(1, PNG)], 1));
 }
 
 #[test]
@@ -270,8 +296,8 @@ fn new_map_starts_a_scene_for_every_connection() {
 
     server.show(PNG);
 
-    assert_eq!(first.next(), scene_changed(1, PNG));
-    assert_eq!(second.next(), scene_changed(1, PNG));
+    first.expect_new_current(scene(1, PNG));
+    second.expect_new_current(scene(1, PNG));
 }
 
 #[test]
@@ -284,8 +310,8 @@ fn uploading_the_current_map_again_changes_nothing() {
     server.show(PNG);
     server.show(JPEG);
 
-    assert_eq!(client.next(), scene_changed(1, PNG));
-    assert_eq!(client.next(), scene_changed(2, JPEG));
+    client.expect_new_current(scene(1, PNG));
+    client.expect_new_current(scene(2, JPEG));
 }
 
 #[test]
@@ -311,7 +337,8 @@ fn join_is_answered_with_a_snapshot_that_lists_you() {
     let Some(Body::Snapshot(snapshot)) = client.next().body else {
         panic!("expected a snapshot");
     };
-    assert_eq!(snapshot.scene, Some(scene(1, PNG)));
+    assert_eq!(snapshot.scenes, [scene(1, PNG)]);
+    assert_eq!(snapshot.current_scene, 1);
     assert_eq!(
         snapshot.players.iter().map(|p| &p.name).collect::<Vec<_>>(),
         ["Pike"]
@@ -425,7 +452,7 @@ fn unjoined_disconnect_never_broadcasts_leave() {
     std::thread::sleep(Duration::from_millis(50));
     server.show(PNG);
 
-    assert_eq!(observer.next(), scene_changed(1, PNG));
+    observer.expect_new_current(scene(1, PNG));
 }
 
 #[test]
@@ -456,7 +483,7 @@ fn reconnecting_within_grace_keeps_the_player_without_flicker() {
     // Wait past the original connection's grace period; no leave or join is sent.
     std::thread::sleep(Duration::from_millis(250));
     server.show(PNG);
-    assert_eq!(observer.next(), scene_changed(1, PNG));
+    observer.expect_new_current(scene(1, PNG));
 }
 
 #[test]
@@ -502,7 +529,7 @@ fn ripple_broadcasts_to_other_connections_without_echo() {
     );
     // Confirm the sender wasn't echoed its own ripple.
     server.show(PNG);
-    assert_eq!(sender.next(), scene_changed(1, PNG));
+    sender.expect_new_current(scene(1, PNG));
 }
 
 #[test]
@@ -538,10 +565,7 @@ fn setting_the_grid_tells_every_connection_including_the_sender() {
     assert_eq!(observer.next(), grid_changed(PNG, grid(SQUARES, true)));
     assert_eq!(
         server.connect().next(),
-        body(Body::Snapshot(Snapshot {
-            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
-            players: Vec::new(),
-        }))
+        snapshot(vec![scene_with(1, PNG, grid(SQUARES, true))], 1)
     );
 }
 
@@ -554,16 +578,18 @@ fn the_grid_stays_with_its_map() {
 
     // A new map starts with the grid it was made with.
     server.show(JPEG);
-    assert_eq!(client.next(), scene_changed(2, JPEG));
+    client.expect_new_current(scene(2, JPEG));
 
     // Making the first map's scene current again without realigning it
-    // brings its grid back.
+    // keeps its grid.
     server.drop_map(PNG, &SQUARES, true, true);
+    assert_eq!(client.next(), scene_changed(1));
     assert_eq!(
-        client.next(),
-        body(Body::SceneChanged(SceneChanged {
-            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
-        }))
+        server.connect().next(),
+        snapshot(
+            vec![scene_with(1, PNG, grid(SQUARES, true)), scene(2, JPEG)],
+            1
+        )
     );
 }
 
@@ -580,7 +606,7 @@ fn uploading_alone_shows_nothing() {
 
     // The ripple sent after the upload is the first thing to arrive.
     assert_eq!(client.next(), body(Body::Ripple(Ripple { x: 1.0, y: 2.0 })));
-    assert_eq!(server.connect().next(), snapshot(None));
+    assert_eq!(server.connect().next(), snapshot(Vec::new(), 0));
 }
 
 #[test]
@@ -591,31 +617,23 @@ fn a_new_scene_arrives_with_its_grid() {
 
     server.drop_map(PNG, &SQUARES, true, true);
 
-    assert_eq!(
-        client.next(),
-        body(Body::SceneChanged(SceneChanged {
-            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
-        }))
-    );
+    client.expect_new_current(scene_with(1, PNG, grid(SQUARES, true)));
 }
 
 #[test]
-fn scenes_that_are_not_made_current_are_kept_quietly() {
+fn scenes_that_are_not_made_current_are_added_for_everyone() {
     let server = Server::start();
     server.show(PNG);
     let mut client = server.connect();
     client.next();
 
     server.drop_map(JPEG, &SQUARES, true, false);
-    assert_eq!(server.connect().next(), snapshot(Some(scene(1, PNG))));
 
-    // Its scene and grid are there once it is made current.
-    server.drop_map(JPEG, &SQUARES, true, true);
+    let jpeg = scene_with(2, JPEG, grid(SQUARES, true));
+    assert_eq!(client.next(), scene_added(jpeg.clone()));
     assert_eq!(
-        client.next(),
-        body(Body::SceneChanged(SceneChanged {
-            scene: Some(scene_with(2, JPEG, grid(SQUARES, true))),
-        }))
+        server.connect().next(),
+        snapshot(vec![scene(1, PNG), jpeg], 1)
     );
 }
 
@@ -638,7 +656,7 @@ fn scenes_for_maps_the_room_does_not_hold_or_unusable_grids_are_ignored() {
     let mut client = server.connect();
     client.next();
 
-    client.create_scene(JPEG, Some(grid(IDENTITY, false)), true);
+    client.create_scene(JPEG, Some(grid(IDENTITY, false)), true, "");
     client.create_scene(
         PNG,
         Some(grid_of(
@@ -646,15 +664,11 @@ fn scenes_for_maps_the_room_does_not_hold_or_unusable_grids_are_ignored() {
             false,
         )),
         true,
+        "",
     );
-    client.create_scene(PNG, Some(grid(SQUARES, false)), true);
+    client.create_scene(PNG, Some(grid(SQUARES, false)), true, "");
 
-    assert_eq!(
-        client.next(),
-        body(Body::SceneChanged(SceneChanged {
-            scene: Some(scene_with(1, PNG, grid(SQUARES, false))),
-        }))
-    );
+    client.expect_new_current(scene_with(1, PNG, grid(SQUARES, false)));
 }
 
 #[test]
@@ -726,11 +740,13 @@ fn dropping_a_map_that_has_a_scene_brings_that_scene_back() {
     server.show(JPEG);
     server.show(PNG);
 
-    assert_eq!(client.next(), scene_changed(1, PNG));
-    assert_eq!(client.next(), scene_changed(2, JPEG));
-    assert_eq!(client.next(), scene_changed(1, PNG));
-    // The snapshot holds only the current scene.
-    assert_eq!(server.connect().next(), snapshot(Some(scene(1, PNG))));
+    client.expect_new_current(scene(1, PNG));
+    client.expect_new_current(scene(2, JPEG));
+    assert_eq!(client.next(), scene_changed(1));
+    assert_eq!(
+        server.connect().next(),
+        snapshot(vec![scene(1, PNG), scene(2, JPEG)], 1)
+    );
 }
 
 #[test]
@@ -746,7 +762,7 @@ fn grids_of_maps_that_are_not_current_are_ignored() {
 
     assert_eq!(client.next(), grid_changed(JPEG, grid(SQUARES, true)));
     server.show(PNG);
-    assert_eq!(client.next(), scene_changed(1, PNG));
+    assert_eq!(client.next(), scene_changed(1));
 }
 
 #[test]
@@ -766,13 +782,15 @@ fn a_scene_made_without_a_grid_keeps_the_maps_grid() {
     let mut client = server.connect();
     client.next();
 
-    client.create_scene(PNG, None, true);
+    client.create_scene(PNG, None, true, "");
 
+    assert_eq!(client.next(), scene_changed(1));
     assert_eq!(
-        client.next(),
-        body(Body::SceneChanged(SceneChanged {
-            scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
-        }))
+        server.connect().next(),
+        snapshot(
+            vec![scene_with(1, PNG, grid(SQUARES, true)), scene(2, JPEG)],
+            1
+        )
     );
 }
 
@@ -788,14 +806,9 @@ fn the_grid_carries_its_scale() {
     let mut client = server.connect();
     client.next();
 
-    client.create_scene(PNG, Some(leagues.clone()), true);
+    client.create_scene(PNG, Some(leagues.clone()), true, "");
 
-    assert_eq!(
-        client.next(),
-        body(Body::SceneChanged(SceneChanged {
-            scene: Some(scene_with(1, PNG, leagues)),
-        }))
-    );
+    client.expect_new_current(scene_with(1, PNG, leagues));
 }
 
 #[test]
@@ -829,4 +842,89 @@ fn unusable_scales_are_ignored() {
     client.set_whole_grid(PNG, longest.clone());
 
     assert_eq!(client.next(), grid_changed(PNG, longest));
+}
+
+#[test]
+fn scenes_keep_the_name_they_were_made_with() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_scene(PNG, None, false, "  Goblin Caves  ");
+    // A map that has a scene keeps it, name and all.
+    client.create_scene(PNG, None, true, "Somewhere else");
+
+    let caves = Scene {
+        name: "Goblin Caves".to_owned(),
+        ..scene(1, PNG)
+    };
+    assert_eq!(client.next(), scene_added(caves.clone()));
+    assert_eq!(client.next(), scene_changed(1));
+    assert_eq!(server.connect().next(), snapshot(vec![caves], 1));
+}
+
+#[test]
+fn scene_names_that_are_too_long_are_ignored() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_scene(PNG, None, true, &"x".repeat(65));
+    client.create_scene(PNG, None, true, &"é".repeat(64));
+
+    client.expect_new_current(Scene {
+        name: "é".repeat(64),
+        ..scene(1, PNG)
+    });
+}
+
+#[test]
+fn setting_the_current_scene_switches_everyone() {
+    let server = Server::start();
+    server.show(PNG);
+    server.show(JPEG);
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.set_current_scene(1);
+
+    assert_eq!(sender.next(), scene_changed(1));
+    assert_eq!(observer.next(), scene_changed(1));
+    assert_eq!(
+        server.connect().next(),
+        snapshot(vec![scene(1, PNG), scene(2, JPEG)], 1)
+    );
+}
+
+#[test]
+fn setting_an_unknown_or_current_scene_is_ignored() {
+    let server = Server::start();
+    server.show(PNG);
+    server.show(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.set_current_scene(0);
+    client.set_current_scene(3);
+    client.set_current_scene(2);
+    client.set_current_scene(1);
+
+    assert_eq!(client.next(), scene_changed(1));
+}
+
+#[test]
+fn realigning_a_map_that_is_not_current_tells_everyone() {
+    let server = Server::start();
+    server.show(PNG);
+    server.show(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    server.drop_map(PNG, &SQUARES, true, false);
+
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
 }

@@ -7,7 +7,6 @@ import {
   ProtocolVersion,
   type Scene,
   ServerMessageSchema,
-  type Snapshot,
 } from "../../gen/mavtt/v1/room_pb";
 import type { Point } from "../map/camera";
 import { DEFAULT_GRID, type Grid, toMatrix } from "../map/grid";
@@ -18,11 +17,19 @@ export type RoomStatus = "connecting" | "connected" | "reconnecting";
 /** Someone in the room. `id` tells apart players with the same name. */
 export type Player = { id: string; name: string };
 
+/** A scene the room holds, as the Asset Rail lists it. `mapId` is lowercase hex. */
+export type SceneSummary = { id: string; name: string; mapId: string };
+
 export type RoomEvents = {
   /** The active scene's map id (lowercase hex), or `null` if there is none. */
   onMap(id: string | null): void;
   /** The active scene's map's grid, or `null` if there is no scene. Follows `onMap`. */
   onGrid(grid: Grid | null): void;
+  /**
+   * Every scene, in the order they were made, and the current one's id, or
+   * `null` if there is none.
+   */
+  onScenes(scenes: SceneSummary[], current: string | null): void;
   /** Everyone who has joined, in the order they joined. */
   onPlayers(players: Player[]): void;
   /** Another player triggered a "look here" ripple at `point`. */
@@ -40,11 +47,13 @@ export type Room = {
   /** Sets the grid of the map last reported by `onMap`, for everyone. */
   setGrid(grid: Grid): void;
   /**
-   * Makes a scene for the uploaded map `mapId` (or reuses the one it has)
-   * with `grid`, or the map's own grid if `null`, switching everyone to it if
-   * `current`.
+   * Makes a scene named `name` for the uploaded map `mapId` (or reuses the
+   * one it has) with `grid`, or the map's own grid if `null`, switching
+   * everyone to it if `current`.
    */
-  createScene(mapId: Uint8Array, grid: Grid | null, current: boolean): void;
+  createScene(mapId: Uint8Array, grid: Grid | null, current: boolean, name: string): void;
+  /** Switches everyone to scene `id`, as reported by `onScenes`. */
+  showScene(id: string): void;
   /** Disconnects for good. */
   stop(): void;
 };
@@ -71,8 +80,6 @@ export function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-const mapId = (scene: Scene | undefined) => (scene?.map ? toHex(scene.map.id) : null);
-
 const toGrid = (grid: ProtoGrid | undefined): Grid =>
   grid
     ? { transform: toMatrix(grid.transform), show: grid.show, distance: grid.distance, unit: grid.unit }
@@ -90,7 +97,11 @@ const sameBytes = (a: Uint8Array, b: Uint8Array) =>
 
 const toPlayer = (p: ProtoPlayer): Player => ({ id: String(p.id), name: p.name });
 
-const players = (snapshot: Snapshot): Player[] => snapshot.players.map(toPlayer);
+const toSummary = (scene: Scene): SceneSummary => ({
+  id: String(scene.id),
+  name: scene.name,
+  mapId: scene.map ? toHex(scene.map.id) : "",
+});
 
 function upsertPlayer(list: Player[], player: Player): Player[] {
   const index = list.findIndex((p) => p.id === player.id);
@@ -109,6 +120,9 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   let greeted = false;
   let name: string | null = null;
   let currentPlayers: Player[] = [];
+  // Every scene, as the server sent them, and the current one's id (0 for none).
+  let scenes: Scene[] = [];
+  let currentScene = BigInt(0);
   // The active scene's map id, as the server sent it.
   let currentMap: Uint8Array | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -130,10 +144,15 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     if (name !== null) send({ body: { case: "join", value: { name, sessionId } } });
   };
 
-  const showScene = (scene: Scene | undefined) => {
+  const reportScenes = () => {
+    events.onScenes(scenes.map(toSummary), currentScene ? String(currentScene) : null);
+  };
+
+  const showCurrent = () => {
+    const scene = scenes.find((s) => s.id === currentScene && s.map);
     currentMap = scene?.map?.id ?? null;
-    events.onMap(mapId(scene));
-    events.onGrid(scene?.map ? toGrid(scene.grid) : null);
+    events.onMap(currentMap ? toHex(currentMap) : null);
+    events.onGrid(scene ? toGrid(scene.grid) : null);
   };
 
   const open = () => {
@@ -154,19 +173,35 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           break;
         case "snapshot":
           attempt = 0;
-          currentPlayers = players(message.body.value);
+          currentPlayers = message.body.value.players.map(toPlayer);
+          scenes = message.body.value.scenes;
+          currentScene = message.body.value.currentScene;
           events.onStatus("connected");
-          showScene(message.body.value.scene);
+          reportScenes();
+          showCurrent();
           events.onPlayers(currentPlayers);
           break;
-        case "sceneChanged":
-          showScene(message.body.value.scene);
-          break;
-        case "gridChanged":
-          if (currentMap && sameBytes(message.body.value.mapId, currentMap)) {
-            events.onGrid(toGrid(message.body.value.grid));
+        case "sceneAdded": {
+          const added = message.body.value.scene;
+          if (added && !scenes.some((s) => s.id === added.id)) {
+            scenes = [...scenes, added];
+            reportScenes();
           }
           break;
+        }
+        case "sceneChanged":
+          currentScene = message.body.value.sceneId;
+          reportScenes();
+          showCurrent();
+          break;
+        case "gridChanged": {
+          const { mapId, grid } = message.body.value;
+          scenes = scenes.map((s) => (s.map && sameBytes(s.map.id, mapId) ? { ...s, grid } : s));
+          if (currentMap && sameBytes(mapId, currentMap)) {
+            events.onGrid(toGrid(grid));
+          }
+          break;
+        }
         case "playerJoined":
           if (message.body.value.player) {
             currentPlayers = upsertPlayer(currentPlayers, toPlayer(message.body.value.player));
@@ -213,7 +248,7 @@ export function connectRoom(url: string, events: RoomEvents): Room {
         },
       });
     },
-    createScene: (mapId, grid, current) =>
+    createScene: (mapId, grid, current, sceneName) =>
       send({
         body: {
           case: "createScene",
@@ -221,9 +256,11 @@ export function connectRoom(url: string, events: RoomEvents): Room {
             mapId,
             grid: grid ? fromGrid(grid) : undefined,
             current,
+            name: sceneName,
           },
         },
       }),
+    showScene: (id) => send({ body: { case: "setCurrentScene", value: { sceneId: BigInt(id) } } }),
     stop,
   };
 }

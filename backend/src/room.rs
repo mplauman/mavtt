@@ -13,8 +13,8 @@ use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    self, GridChanged, MapRef, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneChanged,
-    ServerMessage, Snapshot, server_message::Body,
+    self, GridChanged, MapRef, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneAdded,
+    SceneChanged, ServerMessage, Snapshot, server_message::Body,
 };
 
 /// How many changes a slow client may fall behind before it is sent a fresh
@@ -23,6 +23,9 @@ const CHANGE_BUFFER: usize = 64;
 
 /// Longest accepted name, in characters, matching the frontend's prompt.
 const MAX_NAME_CHARS: usize = 32;
+
+/// Longest accepted scene name, in characters, matching the frontend.
+const MAX_SCENE_NAME_CHARS: usize = 64;
 
 /// How long a disconnected player stays listed before leaving, so a quick
 /// reconnect doesn't flicker the Party Pill.
@@ -106,6 +109,7 @@ struct StoredMap {
 struct SceneEntry {
     id: u64,
     map_id: [u8; 32],
+    name: String,
 }
 
 struct PlayerEntry {
@@ -162,18 +166,33 @@ impl State {
         Some((scene, self.maps.get(&scene.map_id)?))
     }
 
-    /// The id of the scene showing map `id`, made if there is none yet.
-    fn scene_for(&mut self, id: [u8; 32]) -> u64 {
+    /// Scene `entry` as sent to clients, with its map's grid.
+    fn scene(&self, entry: &SceneEntry) -> Option<Scene> {
+        let stored = self.maps.get(&entry.map_id)?;
+        Some(Scene {
+            id: entry.id,
+            map: Some(MapRef {
+                id: entry.map_id.to_vec(),
+            }),
+            grid: Some(stored.grid.to_proto()),
+            name: entry.name.clone(),
+        })
+    }
+
+    /// The id of the scene showing map `id`, and whether it was just made
+    /// (named `name`) because there was none yet.
+    fn scene_for(&mut self, id: [u8; 32], name: String) -> (u64, bool) {
         if let Some(scene) = self.scenes.iter().find(|s| s.map_id == id) {
-            return scene.id;
+            return (scene.id, false);
         }
         let scene = self.next_scene;
         self.next_scene += 1;
         self.scenes.push(SceneEntry {
             id: scene,
             map_id: id,
+            name,
         });
-        scene
+        (scene, true)
     }
 }
 
@@ -211,15 +230,25 @@ impl Room {
         state.scenes.iter().any(|s| s.map_id == id)
     }
 
-    /// Gives map `map_id` a scene (its existing one, if any) and `grid`, if
-    /// set, and makes that scene current if `current`. Tells every subscriber
-    /// about a newly current scene, or about a new grid on the current one.
-    /// Ignored unless the room holds the map and `grid`, if set, is usable.
-    pub fn create_scene(&self, map_id: &[u8], grid: Option<&proto::Grid>, current: bool) {
+    /// Gives map `map_id` a scene (its existing one, if any, or a new one
+    /// named `name`) and `grid`, if set, and makes that scene current if
+    /// `current`. Tells every subscriber about a new scene, a new grid on an
+    /// existing one, and a newly current scene. Ignored unless the room holds
+    /// the map, `grid`, if set, is usable, and `name` fits.
+    pub fn create_scene(
+        &self,
+        map_id: &[u8],
+        grid: Option<&proto::Grid>,
+        current: bool,
+        name: &str,
+    ) {
         let grid = match grid.map(Grid::from_proto) {
             Some(None) => return,
             Some(Some(grid)) => Some(grid),
             None => None,
+        };
+        let Some(name) = clean_scene_name(name) else {
+            return;
         };
         let Ok(id) = <[u8; 32]>::try_from(map_id) else {
             return;
@@ -231,26 +260,44 @@ impl Room {
         let grid = grid.unwrap_or_else(|| stored.grid.clone());
         let grid_changed = stored.grid != grid;
         stored.grid = grid.clone();
-        let scene_id = state.scene_for(id);
-        let was_current = state.current == Some(scene_id);
-        let body = if current && !was_current {
-            state.current = Some(scene_id);
-            let Some((scene_entry, stored)) = state.current_scene() else {
-                return;
-            };
-            Body::SceneChanged(SceneChanged {
-                scene: Some(scene(scene_entry, stored)),
-            })
-        } else if was_current && grid_changed {
-            Body::GridChanged(GridChanged {
+        let (scene_id, added) = state.scene_for(id, name);
+        let mut bodies = Vec::new();
+        if added {
+            // A new scene arrives with its grid.
+            let entry = state.scenes.last();
+            if let Some(scene) = entry.and_then(|entry| state.scene(entry)) {
+                bodies.push(Body::SceneAdded(SceneAdded { scene: Some(scene) }));
+            }
+        } else if grid_changed {
+            bodies.push(Body::GridChanged(GridChanged {
                 map_id: id.to_vec(),
                 grid: Some(grid.to_proto()),
-            })
-        } else {
+            }));
+        }
+        if current && state.current != Some(scene_id) {
+            state.current = Some(scene_id);
+            bodies.push(Body::SceneChanged(SceneChanged { scene_id }));
+        }
+        for body in bodies {
+            self.broadcast(body);
+        }
+    }
+
+    /// Makes scene `scene_id` current and tells every subscriber. Ignored
+    /// unless the room holds it and it isn't current already.
+    pub fn set_current_scene(&self, scene_id: u64) {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        if state.current == Some(scene_id) || !state.scenes.iter().any(|s| s.id == scene_id) {
             return;
-        };
-        // Sent under the lock, so it can't overtake a snapshot taken in
-        // `subscribe`. An error only means nobody is listening.
+        }
+        state.current = Some(scene_id);
+        self.broadcast(Body::SceneChanged(SceneChanged { scene_id }));
+    }
+
+    /// Tells every subscriber about a change. Call it under the state's write
+    /// lock, so the change can't overtake a snapshot taken in `subscribe`.
+    fn broadcast(&self, body: Body) {
+        // An error only means nobody is listening.
         let _ = self.changes.send(Change {
             except: None,
             message: message(body),
@@ -329,13 +376,10 @@ impl Room {
         if let Some(stored) = state.maps.get_mut(&id) {
             stored.grid = grid.clone();
         }
-        let _ = self.changes.send(Change {
-            except: None,
-            message: message(Body::GridChanged(GridChanged {
-                map_id: map_id.to_vec(),
-                grid: Some(grid.to_proto()),
-            })),
-        });
+        self.broadcast(Body::GridChanged(GridChanged {
+            map_id: map_id.to_vec(),
+            grid: Some(grid.to_proto()),
+        }));
     }
 
     /// Broadcasts a transient "look here" ripple at `(x, y)` to every other
@@ -406,27 +450,26 @@ fn clean_name(raw: &str) -> Option<String> {
     fits.then(|| name.to_owned())
 }
 
+/// `raw` trimmed, unless that leaves it too long. Blank is allowed.
+fn clean_scene_name(raw: &str) -> Option<String> {
+    let name = raw.trim();
+    (name.chars().count() <= MAX_SCENE_NAME_CHARS).then(|| name.to_owned())
+}
+
 fn snapshot(state: &State) -> ServerMessage {
     message(Body::Snapshot(Snapshot {
-        scene: state
-            .current_scene()
-            .map(|(current, stored)| scene(current, stored)),
         players: state
             .players
             .iter()
             .map(|entry| entry.player.clone())
             .collect(),
+        scenes: state
+            .scenes
+            .iter()
+            .filter_map(|entry| state.scene(entry))
+            .collect(),
+        current_scene: state.current.unwrap_or(0),
     }))
-}
-
-fn scene(scene: &SceneEntry, map: &StoredMap) -> Scene {
-    Scene {
-        id: scene.id,
-        map: Some(MapRef {
-            id: map.map.id.to_vec(),
-        }),
-        grid: Some(map.grid.to_proto()),
-    }
 }
 
 pub fn message(body: Body) -> ServerMessage {

@@ -107,7 +107,12 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                                 &create.map_id,
                                 create.grid.as_ref(),
                                 create.current,
+                                &create.name,
                             );
+                            None
+                        }
+                        Ok(Some(client_message::Body::SetCurrentScene(set))) => {
+                            connection.room.set_current_scene(set.scene_id);
                             None
                         }
                         // Garbage, or a message from a newer client: ignore it.
