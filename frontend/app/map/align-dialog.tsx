@@ -100,7 +100,7 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
                 checked={item.grid.show}
                 onCheckedChange={(checked) => setDrop((d) => setShow(d, checked === true))}
               />
-              <Label htmlFor={showId}>Show grid</Label>
+              <Label htmlFor={showId}>Show grid in play</Label>
             </div>
             <Select
               value={scaleOf(item.grid)?.label}
@@ -124,10 +124,11 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
         </div>
         <div className="relative h-[min(70vh,40rem)] overflow-hidden rounded-md">
           <MapCanvas key={drop.index} image={item.image} onCameraChange={onCamera} />
-          {/* The preview shows the scene as it will load: no grid unless shown. */}
-          {item.grid.show && (
-            <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay()} />
-          )}
+          {/*
+            Always drawn, even for a grid hidden in play: tokens are sized by
+            it either way, so this is how they will land on the map.
+          */}
+          <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay()} />
         </div>
         <DialogFooter className="sm:justify-between">
           <div className="flex items-center gap-2">

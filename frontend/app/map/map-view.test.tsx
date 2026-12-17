@@ -135,20 +135,20 @@ test("uploads a drop and opens the alignment dialog without sharing a scene", as
   expect(within(dialog).getByText("Align map")).toBeInTheDocument();
   expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-size", "7");
   expect(within(dialog).getByLabelText("Make current")).toBeChecked();
-  expect(within(dialog).getByLabelText("Show grid")).toBeChecked();
+  expect(within(dialog).getByLabelText("Show grid in play")).toBeChecked();
   expect(within(dialog).queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
   expect(onCreateScenes).not.toHaveBeenCalled();
 });
 
-test("the preview shows the grid only while show grid is ticked", async () => {
+test("the preview shows the grid even when it is hidden in play", async () => {
   fetch.mockResolvedValueOnce(uploaded(1));
   render(<MapView mapId={null} />);
   await act(async () => drop([png("new map")]));
   expect(screen.getByTestId("alignment-grid")).toBeInTheDocument();
 
-  fireEvent.click(screen.getByLabelText("Show grid"));
+  fireEvent.click(screen.getByLabelText("Show grid in play"));
 
-  expect(screen.queryByTestId("alignment-grid")).not.toBeInTheDocument();
+  expect(screen.getByTestId("alignment-grid")).toBeInTheDocument();
 });
 
 test("the square size can be picked from a list", async () => {
@@ -177,7 +177,7 @@ test("confirming makes the scene with the aligned grid", async () => {
   render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
   await act(async () => drop([png("new map")]));
 
-  fireEvent.click(screen.getByLabelText("Show grid"));
+  fireEvent.click(screen.getByLabelText("Show grid in play"));
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
