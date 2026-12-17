@@ -27,8 +27,8 @@ class FakeSocket {
   /** Ripples sent in `Ripple` messages, in order. */
   ripples: { x: number; y: number }[] = [];
   /** `SetGrid` messages, in order. */
-  grids: { mapId: Uint8Array; transform: number[]; show: boolean }[] = [];
-  scenes: { mapId: Uint8Array; transform?: number[]; show?: boolean; current: boolean }[] = [];
+  grids: { mapId: Uint8Array; grid?: ProtoGrid }[] = [];
+  scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean }[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -47,10 +47,10 @@ class FakeSocket {
       this.ripples.push({ x: message.body.value.x, y: message.body.value.y });
     } else if (message.body.case === "setGrid") {
       const { mapId, grid } = message.body.value;
-      this.grids.push({ mapId, transform: grid?.transform ?? [], show: grid?.show ?? false });
+      this.grids.push({ mapId, grid });
     } else if (message.body.case === "createScene") {
       const { mapId, grid, current } = message.body.value;
-      this.scenes.push(grid ? { mapId, transform: grid.transform, show: grid.show, current } : { mapId, current });
+      this.scenes.push({ mapId, grid, current });
     }
   }
 
@@ -80,6 +80,8 @@ const protoGrid = (transform: readonly number[], show: boolean): ProtoGrid => ({
   $typeName: "mavtt.v1.Grid",
   transform: [...transform],
   show,
+  distance: 5,
+  unit: "ft",
 });
 const scene = (id: Uint8Array, grid?: ProtoGrid): Scene => ({
   $typeName: "mavtt.v1.Scene",
@@ -335,13 +337,13 @@ test("reports each scene's grid, or none without a scene", () => {
   expect(events.onGrid).toHaveBeenLastCalledWith(null);
 
   latest().receive(sceneChanged(ID, protoGrid(SQUARES, true)));
-  expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true });
+  expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
 
   // A scene without a grid, or with a malformed one, gets the default.
   latest().receive(sceneChanged(OTHER_ID));
   expect(events.onGrid).toHaveBeenLastCalledWith(DEFAULT_GRID);
   latest().receive(sceneChanged(ID, protoGrid([1, 2], true)));
-  expect(events.onGrid).toHaveBeenLastCalledWith({ transform: DEFAULT_GRID.transform, show: true });
+  expect(events.onGrid).toHaveBeenLastCalledWith({ ...DEFAULT_GRID, show: true });
 });
 
 test("follows grid changes to the current map only", () => {
@@ -354,35 +356,45 @@ test("follows grid changes to the current map only", () => {
   expect(events.onGrid).not.toHaveBeenCalled();
 
   latest().receive(gridChanged(ID, protoGrid(SQUARES, true)));
-  expect(events.onGrid).toHaveBeenCalledWith({ transform: SQUARES, show: true });
+  expect(events.onGrid).toHaveBeenCalledWith({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
 });
 
 test("sets the current map's grid once greeted", () => {
   const room = connectRoom("ws://x/api/ws", events);
-  room.setGrid({ transform: SQUARES, show: true });
+  room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
   latest().receive(hello());
   latest().receive(snapshot());
   // No map, so no grid to set.
-  room.setGrid({ transform: SQUARES, show: true });
+  room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
   expect(latest().grids).toEqual([]);
 
   latest().receive(sceneChanged(ID));
-  room.setGrid({ transform: SQUARES, show: true });
+  room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
 
-  expect(latest().grids).toEqual([{ mapId: ID, transform: [...SQUARES], show: true }]);
+  expect(latest().grids).toEqual([{ mapId: ID, grid: protoGrid(SQUARES, true) }]);
 });
 
 test("creates scenes for uploaded maps once greeted", () => {
   const room = connectRoom("ws://x/api/ws", events);
-  room.createScene(ID, { transform: SQUARES, show: true }, true);
+  room.createScene(ID, { transform: SQUARES, show: true, distance: 5, unit: "ft" }, true);
   latest().receive(hello());
   latest().receive(snapshot());
 
-  room.createScene(OTHER_ID, { transform: SQUARES, show: false }, false);
+  room.createScene(OTHER_ID, { transform: SQUARES, show: false, distance: 10, unit: "leagues" }, false);
   room.createScene(ID, null, true);
 
   expect(latest().scenes).toEqual([
-    { mapId: OTHER_ID, transform: [...SQUARES], show: false, current: false },
-    { mapId: ID, current: true },
+    { mapId: OTHER_ID, grid: { ...protoGrid(SQUARES, false), distance: 10, unit: "leagues" }, current: false },
+    { mapId: ID, grid: undefined, current: true },
   ]);
+});
+
+test("reports a grid's scale as sent", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+
+  latest().receive(snapshot());
+  latest().receive(sceneChanged(ID, { ...protoGrid(SQUARES, true), distance: 10, unit: "leagues" }));
+
+  expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true, distance: 10, unit: "leagues" });
 });

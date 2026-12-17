@@ -15,12 +15,16 @@ import { type Camera, type Point, type Size, screenToMap } from "./camera";
  */
 export type Matrix = readonly [number, number, number, number, number, number, number, number, number];
 
-export type Grid = { transform: Matrix; show: boolean };
+/**
+ * A map's grid: where it lies (`transform`), whether it is drawn, and what one
+ * square measures: `distance` in `unit`, a free-text unit such as "ft".
+ */
+export type Grid = { transform: Matrix; show: boolean; distance: number; unit: string };
 
 export const IDENTITY: Matrix = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 /** The grid a map has until someone sets one. */
-export const DEFAULT_GRID: Grid = { transform: IDENTITY, show: false };
+export const DEFAULT_GRID: Grid = { transform: IDENTITY, show: false, distance: 5, unit: "ft" };
 
 /** Grid squares narrower than this on screen aren't drawn. */
 export const MIN_SPACING_PX = 6;

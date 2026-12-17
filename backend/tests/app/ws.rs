@@ -129,13 +129,14 @@ impl Client {
     }
 
     fn set_grid(&mut self, map: &[u8], transform: &[f64], show: bool) {
+        self.set_whole_grid(map, grid_of(transform, show));
+    }
+
+    fn set_whole_grid(&mut self, map: &[u8], grid: Grid) {
         let set = ClientMessage {
             body: Some(client_message::Body::SetGrid(SetGrid {
                 map_id: map_id(map),
-                grid: Some(Grid {
-                    transform: transform.to_vec(),
-                    show,
-                }),
+                grid: Some(grid),
             })),
         };
         self.0
@@ -198,18 +199,18 @@ const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 /// Squares 50 px wide, starting 10 px right and 20 px down.
 const SQUARES: [f64; 9] = [50.0, 0.0, 10.0, 0.0, 50.0, 20.0, 0.0, 0.0, 1.0];
 
+/// A grid with the default scale: 5 ft per square.
 fn grid_of(transform: &[f64], show: bool) -> Grid {
     Grid {
         transform: transform.to_vec(),
         show,
+        distance: 5.0,
+        unit: "ft".to_owned(),
     }
 }
 
 fn grid(transform: [f64; 9], show: bool) -> Grid {
-    Grid {
-        transform: transform.to_vec(),
-        show,
-    }
+    grid_of(&transform, show)
 }
 
 /// Scene `id` on `map`, with the grid a new map starts with.
@@ -773,4 +774,59 @@ fn a_scene_made_without_a_grid_keeps_the_maps_grid() {
             scene: Some(scene_with(1, PNG, grid(SQUARES, true))),
         }))
     );
+}
+
+#[test]
+fn the_grid_carries_its_scale() {
+    let server = Server::start();
+    let leagues = Grid {
+        distance: 10.0,
+        unit: "leagues".to_owned(),
+        ..grid(SQUARES, true)
+    };
+    server.upload(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    client.create_scene(PNG, Some(leagues.clone()), true);
+
+    assert_eq!(
+        client.next(),
+        body(Body::SceneChanged(SceneChanged {
+            scene: Some(scene_with(1, PNG, leagues)),
+        }))
+    );
+}
+
+#[test]
+fn unusable_scales_are_ignored() {
+    let server = Server::start();
+    server.show(PNG);
+    let mut client = server.connect();
+    client.next();
+
+    for distance in [0.0, -5.0, f64::NAN, f64::INFINITY] {
+        client.set_whole_grid(
+            PNG,
+            Grid {
+                distance,
+                ..grid(SQUARES, true)
+            },
+        );
+    }
+    client.set_whole_grid(
+        PNG,
+        Grid {
+            unit: "x".repeat(17),
+            ..grid(SQUARES, true)
+        },
+    );
+    let longest = Grid {
+        distance: 1.5,
+        unit: "é".repeat(16),
+        ..grid(SQUARES, true)
+    };
+    client.set_whole_grid(PNG, longest.clone());
+
+    assert_eq!(client.next(), grid_changed(PNG, longest));
 }

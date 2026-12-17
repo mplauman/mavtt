@@ -19,6 +19,11 @@ and need one drawn.
   later.
 - **A show/hide flag sits beside it.** Both are shared room state, like the
   map itself: hiding the grid hides it for everyone.
+- **So does a scale: a distance per square and a free-text unit** (e.g. 5
+  "ft"), defaulting to 5 ft. Keeping the unit as text lets any scale work,
+  such as 10 "leagues" on an overland map; the frontend offers a short list
+  of presets, chosen in the alignment dialog. The server ignores a distance
+  that isn't a finite number above 0, or a unit over 16 characters.
 - **The grid belongs to its map, not the scene.** Dropping the current map
   again keeps its grid; a new map starts with the grid it is given when its
   scene is made (`CreateScene`), or at identity, hidden.
@@ -38,6 +43,8 @@ and need one drawn.
 
 ## Alternatives considered
 
+- **A fixed list of units on the wire.** Lets measurements convert between
+  units, but rules out whatever scale a group invents.
 - **Square size and offset only.** Simpler, but can't follow a rotated or
   photographed grid, and growing it later would change the wire format.
 - **Applying grid changes locally before the echo.** Saves a round trip, but

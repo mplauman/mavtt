@@ -9,17 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Grid transform**
-  - Outcome: every map carries a transform from grid space to map pixels, and
-    everyone sees the same grid drawn from it
-  - Work: a full 3×3 homogeneous matrix held in memory with its map (identity
-    when none has been set), plus a show/hide grid flag, both sent in
-    `Snapshot` and `SceneChanged`, with a client message to set them; the
-    frontend has one place that combines the matrix with the camera (grid →
-    map → screen) and draws grid lines from it when shown
-  - Decisions: [Grid transform](../docs/decisions/2026-12-16-grid-transform.md);
-    which convention future placed things (tokens, rulers) use is left until
-    tokens
 - [x] **Many scenes in memory**
   - Outcome: the room holds several scenes in memory with one current, so a
     scene can exist without being shown; nothing visible changes yet
@@ -41,11 +30,13 @@ decisions it needs before the work starts.
     step through each image with Next or Skip (leave that image out),
     confirming on the last, and cancelling anywhere aborts the whole drop
   - Decisions: none open
-- [ ] **Grid units**
+- [x] **Grid units**
   - Outcome: each map's grid has a unit per square (e.g. 5 ft) that everyone
     sees, ready for measuring
   - Work: unit held with the map's transform and synced the same way
-  - Decisions: where the unit is set, and its default
+  - Decisions: [Grid transform](../docs/decisions/2026-12-16-grid-transform.md)
+    (a distance and free-text unit per square, 5 ft by default, picked from
+    presets in the alignment dialog)
 
 ## Inbox
 

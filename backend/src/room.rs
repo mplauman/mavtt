@@ -36,12 +36,18 @@ pub struct Map {
     pub content_type: &'static str,
 }
 
+/// Longest accepted grid unit, in characters.
+const MAX_UNIT_CHARS: usize = 16;
+
 /// How a map's grid lies over its image; see `Grid` in `room.proto`.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Grid {
     /// Row-major 3×3 homogeneous matrix from grid space to map pixels.
     transform: [f64; 9],
     show: bool,
+    /// What one square measures: `distance` in `unit`.
+    distance: f64,
+    unit: String,
 }
 
 impl Grid {
@@ -57,17 +63,24 @@ impl Grid {
         let determinant = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
         let usable = transform.iter().all(|v| v.is_finite())
             && determinant.is_finite()
-            && determinant != 0.0;
-        usable.then_some(Self {
+            && determinant != 0.0
+            && grid.distance.is_finite()
+            && grid.distance > 0.0
+            && grid.unit.chars().count() <= MAX_UNIT_CHARS;
+        usable.then(|| Self {
             transform,
             show: grid.show,
+            distance: grid.distance,
+            unit: grid.unit.clone(),
         })
     }
 
-    fn to_proto(self) -> proto::Grid {
+    fn to_proto(&self) -> proto::Grid {
         proto::Grid {
             transform: self.transform.to_vec(),
             show: self.show,
+            distance: self.distance,
+            unit: self.unit.clone(),
         }
     }
 }
@@ -77,6 +90,8 @@ impl Default for Grid {
         Self {
             transform: Self::IDENTITY,
             show: false,
+            distance: 5.0,
+            unit: "ft".to_owned(),
         }
     }
 }
@@ -213,9 +228,9 @@ impl Room {
         let Some(stored) = state.maps.get_mut(&id) else {
             return;
         };
-        let grid = grid.unwrap_or(stored.grid);
+        let grid = grid.unwrap_or_else(|| stored.grid.clone());
         let grid_changed = stored.grid != grid;
-        stored.grid = grid;
+        stored.grid = grid.clone();
         let scene_id = state.scene_for(id);
         let was_current = state.current == Some(scene_id);
         let body = if current && !was_current {
@@ -312,7 +327,7 @@ impl Room {
         }
         let id = current.map.id;
         if let Some(stored) = state.maps.get_mut(&id) {
-            stored.grid = grid;
+            stored.grid = grid.clone();
         }
         let _ = self.changes.send(Change {
             except: None,

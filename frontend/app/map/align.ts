@@ -7,7 +7,7 @@
  * The camera they end on then says where the grid lies on the map.
  */
 import { type Camera } from "./camera";
-import { type Grid, IDENTITY, type Matrix } from "./grid";
+import { DEFAULT_GRID, type Grid, type Matrix } from "./grid";
 
 /** Size of the alignment grid's squares, in screen pixels. */
 export const SQUARE_PX = 48;
@@ -51,8 +51,22 @@ export type Drop<T> = {
   index: number;
 };
 
-/** How each dropped image starts: with its grid shown. */
-const START_GRID: Grid = { transform: IDENTITY, show: true };
+/** A choice of what one grid square measures. */
+export type Scale = { label: string; distance: number; unit: string };
+
+/** The scales offered in the dialog; the first is the default. */
+export const SCALES: readonly Scale[] = [
+  { label: "5ft", distance: 5, unit: "ft" },
+  { label: "10ft", distance: 10, unit: "ft" },
+];
+
+/** How each dropped image starts: with its grid shown, at the first scale. */
+const START_GRID: Grid = { ...DEFAULT_GRID, show: true, distance: SCALES[0].distance, unit: SCALES[0].unit };
+
+/** The offered scale `grid` measures, if any. */
+export function scaleOf(grid: Grid): Scale | undefined {
+  return SCALES.find((s) => s.distance === grid.distance && s.unit === grid.unit);
+}
 
 /** A drop of `images`, at the first one, which is the one made current. */
 export function startDrop<T>(images: T[]): Drop<T> {
@@ -70,6 +84,13 @@ const update = <T>(drop: Drop<T>, change: (item: Alignment<T>, i: number) => Ali
 /** Sets whether the image being aligned shows its grid. */
 export function setShow<T>(drop: Drop<T>, show: boolean): Drop<T> {
   return update(drop, (item, i) => (i === drop.index ? { ...item, grid: { ...item.grid, show } } : item));
+}
+
+/** Sets what one square of the image being aligned measures. */
+export function setScale<T>(drop: Drop<T>, scale: Scale): Drop<T> {
+  return update(drop, (item, i) =>
+    i === drop.index ? { ...item, grid: { ...item.grid, distance: scale.distance, unit: scale.unit } } : item,
+  );
 }
 
 /** Sets whether the image being aligned becomes current, unsetting every other one. */

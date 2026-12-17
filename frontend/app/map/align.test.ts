@@ -1,6 +1,18 @@
 import { expect, test } from "vitest";
 
-import { advance, alignedTransform, isDone, isLast, kept, setCurrent, setShow, startDrop } from "./align";
+import {
+  SCALES,
+  advance,
+  alignedTransform,
+  isDone,
+  isLast,
+  kept,
+  scaleOf,
+  setCurrent,
+  setScale,
+  setShow,
+  startDrop,
+} from "./align";
 import { apply, gridToScreen } from "./grid";
 
 test("the aligned transform puts grid lines where the dialog draws them", () => {
@@ -54,4 +66,21 @@ test("stepping keeps each image's transform, leaves skipped ones out, and ends a
     ["a", first],
     ["c", second],
   ]);
+});
+
+test("images start at 5ft squares, and the scale applies to the image being aligned", () => {
+  let drop = startDrop(["a", "b"]);
+  expect(drop.items.map((i) => scaleOf(i.grid)?.label)).toEqual(["5ft", "5ft"]);
+
+  drop = setScale(advance(drop, [2, 0, 0, 0, 2, 0, 0, 0, 1]), SCALES[1]);
+
+  expect(drop.items.map((i) => [i.grid.distance, i.grid.unit])).toEqual([
+    [5, "ft"],
+    [10, "ft"],
+  ]);
+});
+
+test("a scale that isn't offered has no label", () => {
+  const [item] = startDrop(["a"]).items;
+  expect(scaleOf({ ...item.grid, distance: 3, unit: "leagues" })).toBeUndefined();
 });

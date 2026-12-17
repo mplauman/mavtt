@@ -9,7 +9,7 @@ package mavtt.v1;
 // different number in `Hello` reload the page to pick up the new frontend.
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 2;
+  PROTOCOL_VERSION_CURRENT = 3;
 }
 
 // Everything the server sends.
@@ -83,6 +83,12 @@ message Grid {
   repeated double transform = 1;
   // Whether to draw the grid lines.
   bool show = 2;
+  // What one square measures, e.g. 5 "ft": `distance` in `unit`. The unit is
+  // free text so any scale works (e.g. 10 "leagues"). From a client, a
+  // distance that isn't a finite number above 0, or a unit longer than 16
+  // characters, is ignored.
+  double distance = 3;
+  string unit = 4;
 }
 
 // Someone set the grid of the current map. Sent to every connection,

@@ -13,16 +13,20 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import {
   type Alignment,
+  SCALES,
   SQUARE_PX,
   advance,
   alignedTransform,
   isDone,
   isLast,
   kept,
+  scaleOf,
   setCurrent,
+  setScale,
   setShow,
   startDrop,
 } from "./align";
@@ -86,22 +90,17 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="w-[min(64rem,calc(100%-2rem))] max-w-none sm:max-w-none">
-        <DialogHeader>
-          <DialogTitle>
-            Align map{several && ` ${drop.index + 1} of ${drop.items.length}`}
-          </DialogTitle>
-          <DialogDescription>
-            Pan and zoom until the map&apos;s grid lines up with the squares.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="relative h-[min(70vh,40rem)] overflow-hidden rounded-md">
-          <MapCanvas key={drop.index} image={item.image} onCameraChange={onCamera} />
-          {/* The preview shows the scene as it will load: no grid unless shown. */}
-          {item.grid.show && (
-            <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay} />
-          )}
-        </div>
-        <DialogFooter className="sm:justify-between">
+        {/* Room on the right for the close button. */}
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pr-8">
+          <DialogHeader>
+            <DialogTitle>
+              Align map{several && ` ${drop.index + 1} of ${drop.items.length}`}
+            </DialogTitle>
+            <DialogDescription>
+              Pan and zoom until the map&apos;s grid lines up with the squares.
+            </DialogDescription>
+          </DialogHeader>
+          {/* The map's own grid settings; making it current belongs to the drop. */}
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
               <Checkbox
@@ -111,14 +110,41 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
               />
               <Label htmlFor={showId}>Show grid</Label>
             </div>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id={currentId}
-                checked={item.current}
-                onCheckedChange={(checked) => setDrop((d) => setCurrent(d, checked === true))}
-              />
-              <Label htmlFor={currentId}>Make current</Label>
-            </div>
+            <Select
+              value={scaleOf(item.grid)?.label}
+              onValueChange={(label) => {
+                const scale = SCALES.find((s) => s.label === label);
+                if (scale) setDrop((d) => setScale(d, scale));
+              }}
+            >
+              <SelectTrigger size="sm" aria-label="Square size">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SCALES.map((scale) => (
+                  <SelectItem key={scale.label} value={scale.label}>
+                    {scale.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="relative h-[min(70vh,40rem)] overflow-hidden rounded-md">
+          <MapCanvas key={drop.index} image={item.image} onCameraChange={onCamera} />
+          {/* The preview shows the scene as it will load: no grid unless shown. */}
+          {item.grid.show && (
+            <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay} />
+          )}
+        </div>
+        <DialogFooter className="sm:justify-between">
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={currentId}
+              checked={item.current}
+              onCheckedChange={(checked) => setDrop((d) => setCurrent(d, checked === true))}
+            />
+            <Label htmlFor={currentId}>Make current</Label>
           </div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={onCancel}>

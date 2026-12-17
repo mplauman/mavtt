@@ -61,9 +61,11 @@ user double-clicks ([decision](decisions/2026-12-13-look-here-ripple.md)). The
 server ignores non-finite coordinates and broadcasts the `Ripple` to every other
 connection without storing it.
 
-The client sends `SetGrid` with a map id and the whole grid. The server
-ignores it unless that is the current map and the transform is 9 finite
-numbers with a non-zero determinant (empty means identity).
+The client sends `SetGrid` with a map id and the whole grid: transform, show
+flag and scale (distance per square and unit). The server ignores it unless
+that is the current map, the transform is 9 finite numbers with a non-zero
+determinant (empty means identity), the distance is a finite number above 0
+and the unit is at most 16 characters.
 
 The client sends `CreateScene` with an uploaded map's id, its grid (unset
 keeps the map's own) and whether to make it current: once the alignment dialog
@@ -102,9 +104,10 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   confirm
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
-  previewed as the scene will load. Show grid (ticked by default) draws a
-  fixed screen-space grid to align against; make current is ticked on the
-  first map, and on at most one
+  previewed as the scene will load. Top right, the map's grid settings: show
+  grid (ticked by default) draws a fixed screen-space grid to align against,
+  and a list sets what a square measures (5ft by default). Bottom left, make
+  current is ticked on the first map, and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
   grid transform and holds the dialog's steps, independent of React
 - [`MapCanvas`](../frontend/app/map/map-canvas.tsx) draws the map (or centered

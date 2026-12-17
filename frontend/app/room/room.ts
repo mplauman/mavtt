@@ -74,7 +74,16 @@ export function toHex(bytes: Uint8Array): string {
 const mapId = (scene: Scene | undefined) => (scene?.map ? toHex(scene.map.id) : null);
 
 const toGrid = (grid: ProtoGrid | undefined): Grid =>
-  grid ? { transform: toMatrix(grid.transform), show: grid.show } : DEFAULT_GRID;
+  grid
+    ? { transform: toMatrix(grid.transform), show: grid.show, distance: grid.distance, unit: grid.unit }
+    : DEFAULT_GRID;
+
+const fromGrid = (grid: Grid) => ({
+  transform: [...grid.transform],
+  show: grid.show,
+  distance: grid.distance,
+  unit: grid.unit,
+});
 
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -200,7 +209,7 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       send({
         body: {
           case: "setGrid",
-          value: { mapId: currentMap, grid: { transform: [...grid.transform], show: grid.show } },
+          value: { mapId: currentMap, grid: fromGrid(grid) },
         },
       });
     },
@@ -210,7 +219,7 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           case: "createScene",
           value: {
             mapId,
-            grid: grid ? { transform: [...grid.transform], show: grid.show } : undefined,
+            grid: grid ? fromGrid(grid) : undefined,
             current,
           },
         },

@@ -34,7 +34,7 @@ vi.mock("./map-canvas", () => ({
   },
 }));
 
-const ALIGNED: Grid = { transform: [96, 0, 0, 0, 96, 0, 0, 0, 1], show: true };
+const ALIGNED: Grid = { transform: [96, 0, 0, 0, 96, 0, 0, 0, 1], show: true, distance: 5, unit: "ft" };
 
 const uploaded = (byte: number, hasScene = false) =>
   new Response(
@@ -95,8 +95,8 @@ test("draws a map's grid only over that map's image", async () => {
   fetch
     .mockResolvedValueOnce(new Response("old"))
     .mockReturnValueOnce(new Promise<Response>((resolve) => (arrive = resolve)));
-  const oldGrid: Grid = { transform: [10, 0, 0, 0, 10, 0, 0, 0, 1], show: true };
-  const newGrid: Grid = { transform: [20, 0, 0, 0, 20, 0, 0, 0, 1], show: true };
+  const oldGrid: Grid = { transform: [10, 0, 0, 0, 10, 0, 0, 0, 1], show: true, distance: 5, unit: "ft" };
+  const newGrid: Grid = { transform: [20, 0, 0, 0, 20, 0, 0, 0, 1], show: true, distance: 5, unit: "ft" };
   const { rerender } = render(<MapView mapId="aa" grid={oldGrid} />);
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-grid", "10"));
 
@@ -142,6 +142,26 @@ test("the preview shows the grid only while show grid is ticked", async () => {
   fireEvent.click(screen.getByLabelText("Show grid"));
 
   expect(screen.queryByTestId("alignment-grid")).not.toBeInTheDocument();
+});
+
+test("the square size can be picked from a list", async () => {
+  // Radix Select uses pointer capture and scrolling, which jsdom lacks.
+  Element.prototype.hasPointerCapture ??= () => false;
+  Element.prototype.scrollIntoView ??= () => {};
+  fetch.mockResolvedValueOnce(uploaded(1));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+  await act(async () => drop([png("new map")]));
+  const size = screen.getByRole("combobox", { name: "Square size" });
+  expect(size).toHaveTextContent("5ft");
+
+  fireEvent.keyDown(size, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("option", { name: "10ft" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateScenes).toHaveBeenCalledWith([
+    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, distance: 10, unit: "ft" }, current: true },
+  ]);
 });
 
 test("confirming makes the scene with the aligned grid", async () => {

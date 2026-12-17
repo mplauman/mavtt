@@ -140,7 +140,7 @@ test("shows remote ripples, sends local ripples, and clears them on map change",
   expect(screen.getByTestId("map")).toHaveAttribute("data-ripples", "0");
 });
 
-const SQUARES: Grid = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: false };
+const SQUARES: Grid = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: false, distance: 5, unit: "ft" };
 
 test("passes the map's grid to the map", () => {
   render(<RoomView />);

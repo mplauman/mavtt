@@ -129,7 +129,7 @@ test("draws the grid only while it is shown", async () => {
   await act(async () => latest().onInit?.());
 
   const image = new Blob(["a"]);
-  const squares = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1] as const, show: false };
+  const squares = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1] as const, show: false, distance: 5, unit: "ft" };
   await act(async () => rerender(<MapCanvas image={image} grid={squares} />));
   expect(drawnTexture()).toBeDefined();
   expect(hasGraphics()).toBe(false);
