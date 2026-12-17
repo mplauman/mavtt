@@ -1,5 +1,3 @@
-//! Helpers shared by the integration tests.
-
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -49,7 +47,6 @@ pub fn put_token(body: impl Into<Body>) -> Request<Body> {
     Request::put("/api/token").body(body.into()).unwrap()
 }
 
-/// The map id the server gives `bytes`.
 pub fn map_id(bytes: &[u8]) -> Vec<u8> {
     Sha256::digest(bytes).to_vec()
 }

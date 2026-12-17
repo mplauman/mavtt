@@ -27,7 +27,6 @@ async fn main() -> io::Result<()> {
         .await
 }
 
-/// Resolves on Ctrl+C or SIGTERM, so `docker stop` shuts down promptly.
 async fn shutdown_signal() {
     let ctrl_c = async {
         let _ = signal::ctrl_c().await;

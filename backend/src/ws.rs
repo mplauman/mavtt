@@ -1,7 +1,3 @@
-//! The room WebSocket: protobuf `ServerMessage`s out and `ClientMessage`s
-//! in, one per binary frame.
-//! See docs/decisions/2026-12-12-websocket-protocol.md.
-
 use std::sync::Arc;
 
 use axum::{
@@ -25,8 +21,6 @@ pub async fn upgrade(State(room): State<Arc<Room>>, upgrade: WebSocketUpgrade) -
     upgrade.on_upgrade(move |socket| serve(socket, room))
 }
 
-/// Schedules a player to leave after the grace period when their connection
-/// ends, unless another connection with the same session replaces it first.
 struct Connection {
     room: Arc<Room>,
     id: u64,
@@ -50,8 +44,6 @@ impl Drop for Connection {
     }
 }
 
-/// Sends `Hello` and a snapshot, then every change, until the client goes
-/// away or the room closes. Answers a `Join` with a fresh snapshot.
 async fn serve(mut socket: WebSocket, room: Arc<Room>) {
     let connection = Connection {
         id: room.connection_id(),
@@ -71,7 +63,6 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                 let message = match change {
                     Ok(change) if change.except == Some(connection.id) => continue,
                     Ok(change) => change.message,
-                    // Too far behind to catch up change by change.
                     Err(RecvError::Lagged(_)) => {
                         let (snapshot, fresh) = connection.room.subscribe();
                         changes = fresh;
@@ -142,7 +133,6 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             connection.room.set_current_scene(set.scene_id);
                             None
                         }
-                        // Garbage, or a message from a newer client: ignore it.
                         Ok(None) | Err(_) => None,
                     };
                     if let Some(reply) = reply

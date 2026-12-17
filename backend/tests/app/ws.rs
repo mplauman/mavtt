@@ -1,5 +1,3 @@
-//! The room WebSocket, tested over a real socket with a blocking client.
-
 use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
@@ -67,8 +65,6 @@ impl Server {
         client
     }
 
-    /// Uploads `bytes` without showing them to anyone, and returns whether
-    /// they already have a scene.
     fn upload(&self, bytes: &[u8]) -> bool {
         let reply = self
             .runtime
@@ -77,8 +73,6 @@ impl Server {
         MapUploaded::decode(&reply.body[..]).unwrap().has_scene
     }
 
-    /// Uploads `bytes` as a token image, and returns whether it already has
-    /// a token.
     fn upload_token(&self, bytes: &[u8]) -> bool {
         let reply = self
             .runtime
@@ -87,19 +81,14 @@ impl Server {
         TokenUploaded::decode(&reply.body[..]).unwrap().has_token
     }
 
-    /// Uploads `bytes` and makes a scene for them, as confirming the
-    /// alignment dialog does, from a connection of its own.
     fn drop_map(&self, bytes: &[u8], transform: &[f64], show: bool, current: bool) {
         self.upload(bytes);
         let mut client = self.connect();
         client.next();
         client.create_scene(bytes, Some(grid_of(transform, show)), current, "");
-        // The server handles a connection's messages in order, so the scene
-        // exists once it has seen this one close.
         client.leave();
     }
 
-    /// Uploads `bytes` and makes its scene current with the default grid.
     fn show(&self, bytes: &[u8]) {
         self.drop_map(bytes, &IDENTITY, false, true);
     }
@@ -243,15 +232,12 @@ impl Client {
             .unwrap();
     }
 
-    /// Checks that the next messages announce new scene `scene` and make it
-    /// current.
     fn expect_new_current(&mut self, scene: Scene) {
         let id = scene.id;
         assert_eq!(self.next(), scene_added(scene));
         assert_eq!(self.next(), scene_changed(id));
     }
 
-    /// The names in the next message, which must be a snapshot.
     fn next_players(&mut self) -> Vec<String> {
         match self.next().body {
             Some(Body::Snapshot(snapshot)) => {
@@ -277,7 +263,6 @@ impl Client {
         }
     }
 
-    /// Closes the connection and waits until the server has let go of it.
     fn leave(mut self) {
         self.0.close(None).unwrap();
         while self.0.read().is_ok() {}
@@ -290,10 +275,8 @@ fn body(body: Body) -> ServerMessage {
 
 const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
 
-/// Squares 50 px wide, starting 10 px right and 20 px down.
 const SQUARES: [f64; 9] = [50.0, 0.0, 10.0, 0.0, 50.0, 20.0, 0.0, 0.0, 1.0];
 
-/// A grid with the default scale: 5 ft per square.
 fn grid_of(transform: &[f64], show: bool) -> Grid {
     Grid {
         transform: transform.to_vec(),
@@ -307,7 +290,6 @@ fn grid(transform: [f64; 9], show: bool) -> Grid {
     grid_of(&transform, show)
 }
 
-/// Scene `id` on `map`, with the grid a new map starts with.
 fn scene(id: u64, map: &[u8]) -> Scene {
     scene_with(id, map, grid(IDENTITY, false))
 }
@@ -329,8 +311,6 @@ fn grid_changed(map: &[u8], grid: Grid) -> ServerMessage {
     }))
 }
 
-/// A snapshot with no players, `scenes`, and scene `current` current (0 for
-/// none).
 fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
     body(Body::Snapshot(Snapshot {
         players: Vec::new(),
@@ -340,8 +320,6 @@ fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
     }))
 }
 
-/// A token one square wide whose image fills it exactly, as `one_square`
-/// asks.
 fn token(id: u64, image: &[u8], name: &str) -> Token {
     Token {
         id,
@@ -353,7 +331,6 @@ fn token(id: u64, image: &[u8], name: &str) -> Token {
     }
 }
 
-/// The size and fit of a token one square wide.
 fn one_square() -> CreateToken {
     CreateToken {
         width: 1.0,
@@ -378,7 +355,6 @@ fn scene_changed(scene_id: u64) -> ServerMessage {
 #[test]
 fn new_connection_gets_hello_then_an_empty_snapshot() {
     let server = Server::start();
-    // `connect` checks the hello.
     assert_eq!(server.connect().next(), snapshot(Vec::new(), 0));
 }
 
@@ -498,7 +474,6 @@ fn names_are_trimmed_and_unacceptable_ones_ignored() {
     client.join(&"x".repeat(33));
     client.join(&format!("  {}  ", "é".repeat(32)));
 
-    // Only the last join was answered.
     assert_eq!(client.next_players(), ["é".repeat(32)]);
 }
 
@@ -537,9 +512,7 @@ fn closed_connections_leave_after_the_grace_period() {
 
     leaving.leave();
 
-    // Still listed during the grace period.
     assert_eq!(server.connect().next_players(), ["Scanlan", "Keyleth"]);
-    // Removed once the grace period expires.
     assert_eq!(staying.next_left(), scanlan.id);
     assert_eq!(server.connect().next_players(), ["Keyleth"]);
 }
@@ -583,7 +556,6 @@ fn reconnecting_within_grace_keeps_the_player_without_flicker() {
     };
     assert_eq!(resumed.players, [pike]);
 
-    // Wait past the original connection's grace period; no leave or join is sent.
     std::thread::sleep(Duration::from_millis(250));
     server.show(PNG);
     observer.expect_new_current(scene(1, PNG));
@@ -630,7 +602,6 @@ fn ripple_broadcasts_to_other_connections_without_echo() {
             y: -40.25,
         }))
     );
-    // Confirm the sender wasn't echoed its own ripple.
     server.show(PNG);
     sender.expect_new_current(scene(1, PNG));
 }
@@ -679,12 +650,9 @@ fn the_grid_stays_with_its_map() {
     let mut client = server.connect();
     client.next();
 
-    // A new map starts with the grid it was made with.
     server.show(JPEG);
     client.expect_new_current(scene(2, JPEG));
 
-    // Making the first map's scene current again without realigning it
-    // keeps its grid.
     server.drop_map(PNG, &SQUARES, true, true);
     assert_eq!(client.next(), scene_changed(1));
     assert_eq!(
@@ -707,7 +675,6 @@ fn uploading_alone_shows_nothing() {
     server.upload(PNG);
     other.ripple(1.0, 2.0);
 
-    // The ripple sent after the upload is the first thing to arrive.
     assert_eq!(client.next(), body(Body::Ripple(Ripple { x: 1.0, y: 2.0 })));
     assert_eq!(server.connect().next(), snapshot(Vec::new(), 0));
 }
@@ -955,7 +922,6 @@ fn scenes_keep_the_name_they_were_made_with() {
     client.next();
 
     client.create_scene(PNG, None, false, "  Goblin Caves  ");
-    // A map that has a scene keeps it, name and all.
     client.create_scene(PNG, None, true, "Somewhere else");
 
     let caves = Scene {
@@ -1087,7 +1053,6 @@ fn an_image_keeps_its_one_token() {
 fn tokens_for_images_the_room_does_not_hold_or_long_names_are_ignored() {
     let server = Server::start();
     server.upload_token(PNG);
-    // A map is not a token image.
     server.upload(JPEG);
     let mut client = server.connect();
     client.next();
@@ -1179,7 +1144,6 @@ fn token_placed(scene_id: u64, placed: PlacedToken) -> ServerMessage {
     }))
 }
 
-/// A room with JPEG's scene (1), PNG's scene (2) showing, and a token (1).
 fn room_with_a_token() -> Server {
     let server = Server::start();
     server.show(JPEG);
@@ -1221,7 +1185,6 @@ fn tokens_placed_on_another_scene_unknown_tokens_or_non_finite_spots_are_ignored
     let mut client = server.connect();
     client.next();
 
-    // Scene 1 isn't current: a drop aimed at a replaced scene.
     client.place_token(1, 1, 0.0, 0.0);
     client.place_token(2, 9, 0.0, 0.0);
     client.place_token(2, 1, f64::NAN, 0.0);
@@ -1254,7 +1217,6 @@ fn moving_a_placed_token_tells_everyone_and_stays_with_its_scene() {
     mover.move_token(2, 1, 10.0, 20.0);
     mover.move_token(2, 1, 30.5, -4.0);
 
-    // The mover hears its own moves too, so everyone sees the same order.
     assert_eq!(mover.next(), token_moved(2, 1, 10.0, 20.0));
     assert_eq!(mover.next(), token_moved(2, 1, 30.5, -4.0));
     assert_eq!(observer.next(), token_moved(2, 1, 10.0, 20.0));
@@ -1280,7 +1242,6 @@ fn moves_on_another_scene_of_unknown_tokens_or_to_non_finite_spots_are_ignored()
     client.move_token(2, 1, 7.0, 8.0);
     assert_eq!(client.next(), token_moved(2, 1, 7.0, 8.0));
 
-    // A drag that outlasts its scene can't move tokens once it's replaced.
     client.set_current_scene(1);
     client.next();
     client.move_token(2, 1, 9.0, 9.0);
@@ -1355,10 +1316,8 @@ fn placing_echoes_the_request_and_can_restore_a_removed_id() {
         request_id,
         restore_id,
     };
-    // Never given out, so not restorable.
     client.place(restore(5, 10));
     client.place(restore(1, 11));
-    // In use again, so not restorable twice.
     client.place(restore(1, 12));
     client.place_token(2, 1, 0.0, 0.0);
 
@@ -1370,6 +1329,5 @@ fn placing_echoes_the_request_and_can_restore_a_removed_id() {
             request_id: 11,
         }))
     );
-    // New ids carry on from the last one given out.
     assert_eq!(client.next(), token_placed(2, placed(2, 1, 0.0, 0.0)));
 }

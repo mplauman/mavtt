@@ -1,5 +1,3 @@
-//! Generates the Rust types for the shared protobuf schema in `../proto`.
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let proto_dir = "../proto";
     println!("cargo:rerun-if-changed={proto_dir}");

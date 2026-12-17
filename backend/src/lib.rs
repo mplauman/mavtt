@@ -16,19 +16,14 @@ mod ws;
 
 use room::{Image, Room};
 
-/// Types generated from `proto/mavtt/v1/room.proto`.
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/mavtt.v1.rs"));
 }
 
-/// Largest accepted map upload; see docs/decisions/2026-12-12-map-upload-revised.md.
 pub const MAX_MAP_BYTES: usize = 50 * 1024 * 1024;
 
-/// Largest accepted token upload; see docs/decisions/2026-12-17-token-upload.md.
 pub const MAX_TOKEN_BYTES: usize = 10 * 1024 * 1024;
 
-/// Closes the server's WebSockets, which would otherwise keep a graceful
-/// shutdown waiting forever.
 pub struct Shutdown(Arc<Room>);
 
 impl Shutdown {
@@ -37,14 +32,10 @@ impl Shutdown {
     }
 }
 
-/// Builds the application: the HTTP API and WebSocket under `/api`, and the
-/// static frontend from `static_dir` for everything else.
 pub fn app(static_dir: impl AsRef<Path>) -> (Router, Shutdown) {
     app_with_leave_grace(static_dir, room::DEFAULT_LEAVE_GRACE)
 }
 
-/// Like [`app`], with a custom grace period before a closed connection leaves
-/// the room's player list.
 pub fn app_with_leave_grace(
     static_dir: impl AsRef<Path>,
     leave_grace: Duration,
@@ -80,7 +71,6 @@ fn serve_image(image: Option<Image>) -> Response {
         Some(image) => (
             [
                 (header::CONTENT_TYPE, image.content_type),
-                // The URL names the content, so it can never change.
                 (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
             ],
             image.bytes,
@@ -90,8 +80,6 @@ fn serve_image(image: Option<Image>) -> Response {
     }
 }
 
-/// Keeps the image in the body and answers with a protobuf `MapUploaded`.
-/// Shows it to nobody until a scene is made for it.
 async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
     let image = match read_image(bytes).await {
         Ok(image) => image,
@@ -105,8 +93,6 @@ async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
     })
 }
 
-/// Keeps the image in the body and answers with a protobuf `TokenUploaded`.
-/// Shows it to nobody until a token is made for it.
 async fn put_token(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
     let image = match read_image(bytes).await {
         Ok(image) => image,
@@ -120,10 +106,8 @@ async fn put_token(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
     })
 }
 
-/// `bytes` as an image named by its hash, unless it isn't a supported type.
 async fn read_image(bytes: Bytes) -> Result<Image, StatusCode> {
     let content_type = image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
-    // Hashing 50 MiB takes long enough to stall other requests on this thread.
     let hashed = bytes.clone();
     let id = tokio::task::spawn_blocking(move || -> [u8; 32] { Sha256::digest(&hashed).into() })
         .await
@@ -143,7 +127,6 @@ fn protobuf(message: impl prost::Message) -> Response {
         .into_response()
 }
 
-/// Recognises PNG, JPEG and WebP by their leading bytes.
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
@@ -156,7 +139,6 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Parses a SHA-256 written as 64 lowercase hex digits.
 fn parse_hex(text: &str) -> Option<[u8; 32]> {
     let digits = text.as_bytes();
     if digits.len() != 64 {
