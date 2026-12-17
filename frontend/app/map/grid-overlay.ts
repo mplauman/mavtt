@@ -3,11 +3,6 @@ import { type CSSProperties } from "react";
 import { SQUARE_PX } from "./align";
 import { type Point } from "./camera";
 
-/**
- * Grid lines every `SQUARE_PX` across an element, with one passing through
- * `corner` (relative to its top-left), styled like the map's own grid: a
- * light 1 px line over a dark halo.
- */
 export function gridOverlay(corner: Point = { x: 0, y: 0 }): CSSProperties {
   const { x, y } = corner;
   return {

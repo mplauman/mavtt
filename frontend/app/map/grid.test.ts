@@ -14,7 +14,6 @@ import {
   toMatrix,
 } from "./grid";
 
-/** Squares 50 px wide, starting 10 px right and 20 px down. */
 const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
 const camera = { x: 100, y: 200, scale: 2 };
 
@@ -46,7 +45,6 @@ test("inverts a transform", () => {
 });
 
 test("grid to screen is the transform, then the camera", () => {
-  // Grid (1, 1) is map (60, 70), drawn at (100 + 120, 200 + 140).
   expect(apply(gridToScreen(camera, SQUARES), { x: 1, y: 1 })).toEqual({ x: 220, y: 340 });
 });
 
@@ -74,10 +72,8 @@ test("clips a segment to a convex polygon in either winding", () => {
 });
 
 test("draws a line at every whole grid number across the visible map", () => {
-  // A 200×100 map drawn at natural size, all on screen.
   const lines = gridLines(SQUARES, { x: 0, y: 0, scale: 1 }, { width: 200, height: 100 }, { width: 400, height: 400 });
   expect(lines.alpha).toBe(1);
-  // Vertical lines at map x = 10, 60, 110, 160; horizontal at y = 20, 70.
   expect(lines.segments).toEqual([
     [{ x: 10, y: 0 }, { x: 10, y: 100 }],
     [{ x: 60, y: 0 }, { x: 60, y: 100 }],
@@ -89,7 +85,6 @@ test("draws a line at every whole grid number across the visible map", () => {
 });
 
 test("draws only the lines on screen, in screen pixels", () => {
-  // Zoomed in 2× on the map's top-left corner: map (0..100, 0..50) is visible.
   const lines = gridLines(SQUARES, { x: 0, y: 0, scale: 2 }, { width: 200, height: 100 }, { width: 200, height: 100 });
   expect(lines.segments).toEqual([
     [{ x: 20, y: 0 }, { x: 20, y: 100 }],
@@ -113,7 +108,6 @@ test("draws nothing when the map is off screen", () => {
 });
 
 test("draws nothing where the visible map crosses the horizon", () => {
-  // w = 1 - x / 100 reaches zero halfway across the 200 px map.
   const toGrid: Matrix = [1, 0, 0, 0, 1, 0, -0.01, 0, 1];
   const transform = invert(toGrid)!;
   const lines = gridLines(transform, { x: 0, y: 0, scale: 1 }, { width: 200, height: 100 }, { width: 400, height: 400 });
@@ -121,7 +115,6 @@ test("draws nothing where the visible map crosses the horizon", () => {
 });
 
 test("follows a rotated grid, clipped to the map", () => {
-  // Squares 20 px wide, turned 45°, centred on the 100×100 map.
   const c = Math.SQRT1_2 * 20;
   const rotated: Matrix = [c, -c, 50, c, c, 50, 0, 0, 1];
   const lines = gridLines(rotated, { x: 0, y: 0, scale: 1 }, { width: 100, height: 100 }, { width: 100, height: 100 });
@@ -134,7 +127,6 @@ test("follows a rotated grid, clipped to the map", () => {
       expect(p.y).toBeLessThanOrEqual(100 + 1e-9);
     }
   }
-  // The grid line through the centre runs corner to corner.
   expect(lines.segments).toContainEqual([
     expect.objectContaining({ x: expect.closeTo(0), y: expect.closeTo(0) }),
     expect.objectContaining({ x: expect.closeTo(100), y: expect.closeTo(100) }),

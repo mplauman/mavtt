@@ -26,16 +26,10 @@ import {
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 
-/** Key that shows or hides the map's grid for everyone. */
 export const TOGGLE_GRID_KEY = "g";
 
-/** With `Ctrl` or `Cmd`, undoes this page's last token move; with `Shift` too, redoes it. */
 export const UNDO_KEY = "z";
 
-/**
- * Reloads to pick up a frontend that speaks `serverVersion`, unless this tab
- * already tried that once (a reload that changes nothing would loop forever).
- */
 function reloadForProtocol(serverVersion: number, reload: () => void): boolean {
   if (sessionStorage.getItem(RELOADED_KEY) === String(serverVersion)) {
     return false;
@@ -48,19 +42,13 @@ function reloadForProtocol(serverVersion: number, reload: () => void): boolean {
 const reloadPage = () => window.location.reload();
 
 type Props = {
-  /** Reloads the page; replaceable for tests. */
   reload?: () => void;
 };
 
-/**
- * The room: its map, the surfaces over it, and the name prompt, all kept in
- * step with the server over one connection.
- */
 export function RoomView({ reload = reloadPage }: Props) {
   const room = useRef<Room | null>(null);
   const currentMap = useRef<string | null | undefined>(undefined);
   const nextRipple = useRef(1);
-  // `undefined` until the first snapshot arrives.
   const [mapId, setMapId] = useState<string | null>();
   const [grid, setGrid] = useState<Grid | null>(null);
   const [scenes, setScenes] = useState<{ all: SceneSummary[]; current: string | null }>({ all: [], current: null });
@@ -188,7 +176,6 @@ export function RoomView({ reload = reloadPage }: Props) {
         onMoveToken={moveToken}
         tool={tool.active}
       />
-      {/* Clicks fall through to the map except on the surfaces themselves. */}
       <div className="pointer-events-none fixed inset-0">
         <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
           <PartyPill players={players} />

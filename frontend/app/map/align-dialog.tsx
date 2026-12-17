@@ -35,23 +35,14 @@ import { gridOverlay } from "./grid-overlay";
 import { MapCanvas } from "./map-canvas";
 
 type Props = {
-  /** The dropped images, in the order they are aligned. */
   images: Blob[];
-  /** Called with the images that weren't skipped, once the last is done. */
   onConfirm: (aligned: Alignment<Blob>[]) => void;
-  /** Called when the dialog is closed or cancelled; nothing is shared. */
   onCancel: () => void;
 };
 
-/**
- * A modal dialog that steps through dropped images, each shown under a
- * fixed-size grid to pan and zoom into line with the image's own.
- */
 export function AlignDialog({ images, onConfirm, onCancel }: Props) {
   const [drop, setDrop] = useState(() => startDrop(images));
   const camera = useRef<Camera | null>(null);
-  // Whether the preview has loaded the image: until then there is no camera
-  // to read the transform from.
   const [loaded, setLoaded] = useState(false);
   const showId = useId();
   const currentId = useId();
@@ -65,7 +56,6 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
 
   const step = (skip: boolean) => {
     if (!skip && !camera.current) return;
-    // A skipped image's transform is never used.
     const transform = camera.current ? alignedTransform(camera.current) : IDENTITY;
     camera.current = null;
     setLoaded(false);
@@ -82,7 +72,6 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="w-[min(64rem,calc(100%-2rem))] max-w-none sm:max-w-none">
-        {/* Room on the right for the close button. */}
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pr-8">
           <DialogHeader>
             <DialogTitle>
@@ -92,7 +81,6 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
               Pan and zoom until the map&apos;s grid lines up with the squares.
             </DialogDescription>
           </DialogHeader>
-          {/* The map's own grid settings; making it current belongs to the drop. */}
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
               <Checkbox
@@ -124,10 +112,6 @@ export function AlignDialog({ images, onConfirm, onCancel }: Props) {
         </div>
         <div className="relative h-[min(70vh,40rem)] overflow-hidden rounded-md">
           <MapCanvas key={drop.index} image={item.image} onCameraChange={onCamera} />
-          {/*
-            Always drawn, even for a grid hidden in play: tokens are sized by
-            it either way, so this is how they will land on the map.
-          */}
           <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay()} />
         </div>
         <DialogFooter className="sm:justify-between">

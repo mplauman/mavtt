@@ -10,23 +10,17 @@ import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "../rail/assets";
 import { type DrawnToken } from "./map-canvas";
 import { MapView } from "./map-view";
 
-// The camera the alignment preview reports: map squares of 96 px line up
-// with the dialog's 48 px squares at half zoom.
 const PREVIEW_CAMERA: Camera = { x: 0.5, y: 0.5, scale: 0.5 };
-// The room's map, shown at half size from (100, 50) on screen.
 const MAP_CAMERA: Camera = { x: 100, y: 50, scale: 0.5 };
 
-// Whether the mocked preview loads its image, and so reports a camera.
 const preview = vi.hoisted(() => ({ loads: true }));
 
-// The room's map's grab handlers, for tests to press, drag and release with.
 const grabs = vi.hoisted(() => ({
   onGrab: null as ((at: Point) => boolean) | null,
   onGrabMove: null as ((at: Point) => void) | null,
   onGrabEnd: null as (() => void) | null,
 }));
 
-// PixiJS needs WebGL, which jsdom lacks; show which image and tokens would be drawn.
 vi.mock("./map-canvas", () => ({
   MapCanvas: ({
     image,
@@ -49,11 +43,9 @@ vi.mock("./map-canvas", () => ({
     ruler?: { label: string } | null;
     crosshair?: boolean;
   }) => {
-    // Only the room's map draws tokens; the dialogs' previews don't.
     const main = tokens !== undefined;
     if (main) Object.assign(grabs, { onGrab, onGrabMove, onGrabEnd });
     useEffect(() => {
-      // Like the real canvas, a camera is reported once there is an image to view.
       if (main && image) onCameraChange?.(MAP_CAMERA);
       if (!main && preview.loads) onCameraChange?.(PREVIEW_CAMERA);
     }, [main, image, onCameraChange]);
@@ -138,7 +130,6 @@ test("draws a map's grid only over that map's image", async () => {
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-grid", "10"));
 
   rerender(<MapView mapId="bb" grid={newGrid} />);
-  // The old image is still up while the new one loads.
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "3");
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-grid", "none");
 
@@ -182,7 +173,6 @@ test("the preview shows the grid even when it is hidden in play", async () => {
 });
 
 test("the square size can be picked from a list", async () => {
-  // Radix Select uses pointer capture and scrolling, which jsdom lacks.
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.scrollIntoView ??= () => {};
   fetch.mockResolvedValueOnce(uploaded(1));
@@ -265,7 +255,6 @@ test("steps through several images, leaving skipped ones out", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   fireEvent.click(screen.getByRole("button", { name: "Skip" }));
   expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "3");
-  // Making the last image current takes it away from the first.
   fireEvent.click(screen.getByLabelText("Make current"));
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
@@ -336,7 +325,6 @@ test("a scene dragged onto the map is shown, without uploading or the drop overl
 
   fireEvent.dragEnter(view, { dataTransfer });
   expect(screen.queryByText("Drop to add a map")).not.toBeInTheDocument();
-  // Accepting the drag is what lets it be dropped.
   expect(fireEvent.dragOver(view, { dataTransfer })).toBe(false);
   expect(dataTransfer.dropEffect).toBe("move");
   fireEvent.drop(view, { dataTransfer });
@@ -382,7 +370,6 @@ test("a map can't be confirmed until its preview has loaded", async () => {
   await act(async () => drop([png("a"), png("b")]));
 
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-  // Skipping needs no alignment.
   fireEvent.click(screen.getByRole("button", { name: "Skip" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
@@ -404,7 +391,6 @@ test("draws placed tokens to the map's grid, once its image is up", async () => 
   const canvas = await screen.findByTestId("canvas");
   await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
 
-  // A 100px token image on a 96px grid, its square centred on (144, 48).
   expect(JSON.parse(canvas.getAttribute("data-tokens")!)).toEqual([
     { id: "7", src: "/api/token/aa", matrix: [0.96, 0, 96, 0, 0.96, 0, 0, 0, 1] },
   ]);
@@ -422,7 +408,6 @@ test("tokens aren't drawn without a grid, or when their token is unknown", async
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-tokens", "[]");
 });
 
-// jsdom has no DragEvent, so the drop's pointer position is set by hand.
 function dropAt(target: HTMLElement, dataTransfer: object, clientX: number, clientY: number) {
   const event = createEvent.drop(target, { dataTransfer });
   Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: clientY } });
@@ -457,7 +442,6 @@ test("tokens can't be dropped before there is a map to place them on", () => {
   expect(onPlaceToken).not.toHaveBeenCalled();
 });
 
-/** The room's map with the goblin placed as placed token 7, on the 96 px square from (96, 0). */
 async function goblinOnTheMap(onMoveToken = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   render(
@@ -503,7 +487,6 @@ test("with the ruler, dragging measures in the grid's unit instead of moving tok
   );
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "true");
 
-  // Pressed on the goblin, which stays put.
   let grabbed = false;
   act(() => {
     grabbed = grabs.onGrab!({ x: 150, y: 60 });
@@ -511,7 +494,6 @@ test("with the ruler, dragging measures in the grid's unit instead of moving tok
   expect(grabbed).toBe(true);
   expect(rulerOf()).toEqual({ from: { x: 150, y: 60 }, to: { x: 150, y: 60 }, label: "0 ft" });
 
-  // Three 96 px squares across, four down.
   act(() => grabs.onGrabMove!({ x: 438, y: 444 }));
   expect(rulerOf()).toEqual({ from: { x: 150, y: 60 }, to: { x: 438, y: 444 }, label: "25 ft" });
 

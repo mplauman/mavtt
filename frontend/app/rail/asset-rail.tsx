@@ -18,13 +18,9 @@ import { type Sizing, sizeLabel } from "./token-size";
 import { type FreshImage, uploadTokens } from "./tokens";
 
 type Props = {
-  /** Every scene, in the order they were made. */
   scenes: SceneSummary[];
-  /** The current scene's id, or `null` if there is none. */
   current: string | null;
-  /** Every token, in the order they were made. */
   tokens?: TokenSummary[];
-  /** Makes a token for an image dropped on the rail, once uploaded and sized. */
   onCreateToken?: (token: NewToken) => void;
 };
 
@@ -36,7 +32,6 @@ const uploadMessages: Record<UploadError, string> = {
 
 const dragsFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
-/** One asset: its thumbnail, its name (and `detail`) once expanded, and on hover. */
 function Asset({
   name,
   detail,
@@ -68,22 +63,12 @@ function Asset({
   );
 }
 
-/**
- * The asset library along the right edge, over the map: the room's scenes,
- * each shown by its map, and its tokens. Drag a scene onto the canvas to make
- * it current for everyone, or a token onto it to place it there; drop images
- * from the desktop on the rail to add them as tokens, sized in the token
- * dialog first. Rests collapsed as a strip of thumbnails; expanding it shows
- * their names without moving them or the map, and it expands by itself while
- * files are dragged in. See docs/decisions/2026-12-13-asset-library.md.
- */
 export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props) {
   const [expanded, setExpanded] = useState(false);
   const importing = useFileDrag();
   const [over, setOver] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  // New images being sized, before they become tokens.
   const [sizing, setSizing] = useState<FreshImage[] | null>(null);
   const open = expanded || importing;
 
@@ -100,7 +85,6 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
 
   const onDrop = async (event: DragEvent) => {
     if (!dragsFiles(event)) return;
-    // Claims the drop, so the map doesn't take these images too.
     event.preventDefault();
     setOver(false);
     if (uploading || sizing) return;
@@ -112,7 +96,6 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
     if (!result.ok) {
       setUploadError(uploadMessages[result.error]);
     } else if (result.fresh.length > 0) {
-      // Images that already have tokens stay as they are; only new ones are sized.
       setSizing(result.fresh);
     }
   };
@@ -181,7 +164,6 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
                   event.dataTransfer.setData(SCENE_DRAG_TYPE, scene.id);
                   event.dataTransfer.effectAllowed = "move";
                 }}
-                // The drag was the interaction; collapse once it ends.
                 onDragEnd={() => setExpanded(false)}
               >
                 <Image
@@ -211,7 +193,6 @@ export function AssetRail({ scenes, current, tokens = [], onCreateToken }: Props
                 className="cursor-grab active:cursor-grabbing"
                 onDragStart={(event) => {
                   event.dataTransfer.setData(TOKEN_DRAG_TYPE, token.id);
-                  // The token stays in the rail; a copy lands on the map.
                   event.dataTransfer.effectAllowed = "copy";
                 }}
                 onDragEnd={() => setExpanded(false)}

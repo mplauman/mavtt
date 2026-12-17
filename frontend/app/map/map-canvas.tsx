@@ -25,17 +25,11 @@ import { type Ruler } from "./ruler";
 
 extend({ Container, Graphics, Sprite });
 
-/** A token to draw: its image's URL, and the matrix from its image pixels to map pixels. */
 export type DrawnToken = { id: string; src: string; matrix: Matrix };
 
-/** Bitmaps as PixiJS textures, ready for a sprite. */
 const toTexture = (bitmap: ImageBitmap) =>
   new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
 
-/**
- * Textures for the images at `srcs`, loaded once each and kept until
- * unmounted. Images still loading, or that failed, are missing.
- */
 function useTextures(srcs: string[]): Map<string, Texture> {
   const [textures, setTextures] = useState(() => new Map<string, Texture>());
   const started = useRef(new Set<string>());
@@ -61,12 +55,10 @@ function useTextures(srcs: string[]): Map<string, Texture> {
             return next;
           });
         })
-        // Try again the next time it is asked for.
         .catch(() => started.current.delete(src));
     }
     return () => {
       mounted = false;
-      // Loads still under way are started again if the component stays.
       started.current = new Set(loaded.current.keys());
     };
   }, [key]);
@@ -81,49 +73,24 @@ function useTextures(srcs: string[]): Map<string, Texture> {
   return textures;
 }
 
-/** Key that resets the view to show the whole map. */
 export const RESET_VIEW_KEY = "0";
 
 type Props = {
-  /** Current map image, or `null` when the room has no scene yet. */
   image: Blob | null;
-  /** The map's grid, drawn over it when shown. */
   grid?: Grid | null;
   ripples?: Ripple[];
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
-  /** Called with the view whenever it changes while a map is shown. */
   onCameraChange?: (camera: Camera) => void;
-  /**
-   * The part of the canvas, in screen pixels, that the image is fitted into
-   * when it loads, when this changes, and on `RESET_VIEW_KEY`. The whole
-   * canvas if unset.
-   */
   fitInside?: Point & Size;
-  /** Tokens placed on the map, drawn above the grid in the order given. */
   tokens?: DrawnToken[];
-  /**
-   * Called with the map point under a pointer pressed on a shown map, unless
-   * another pointer is down already. Returning `true` grabs something there:
-   * that pointer then drags it rather than the view.
-   */
   onGrab?: (at: Point) => boolean;
-  /** Called with the map point under the pointer as a grab is dragged. */
   onGrabMove?: (at: Point) => void;
-  /** Called when the grabbing pointer is released. */
   onGrabEnd?: () => void;
-  /** A ruler to draw over everything, in map pixels, labelled with its length. */
   ruler?: (Ruler & { label: string }) | null;
-  /** Shows a crosshair over a shown map, for tools that point rather than drag the view. */
   crosshair?: boolean;
 };
 
-/**
- * Draws `image` (or an empty void when `null`), its grid, placed tokens and
- * transient ripples with PixiJS, and a ruler on top. Drag to pan, or to drag whatever `onGrab`
- * takes; wheel or pinch to zoom toward the cursor; double-click to trigger a
- * ripple; press `RESET_VIEW_KEY` to fit the map again.
- */
 export function MapCanvas({
   image,
   grid = null,
@@ -146,7 +113,6 @@ export function MapCanvas({
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
   const [viewSize, setViewSize] = useState<Size>({ width: 0, height: 0 });
   const pointers = useRef(new Map<number, Point>());
-  // The pointer dragging what `onGrab` took, rather than the view.
   const grabber = useRef<number | null>(null);
   const [grabbing, setGrabbing] = useState(false);
   const [now, setNow] = useState(() => performance.now());
@@ -158,7 +124,6 @@ export function MapCanvas({
     if (texture) onCameraChange?.(camera);
   }, [texture, camera, onCameraChange]);
 
-  // Read by `resetView`, which stays the same so the image isn't reloaded.
   const fitArea = useRef(fitInside);
   const resetView = useCallback((tex: Texture) => {
     const el = containerRef.current;
@@ -174,7 +139,6 @@ export function MapCanvas({
       fitX === undefined || fitY === undefined || fitWidth === undefined || fitHeight === undefined
         ? undefined
         : { x: fitX, y: fitY, width: fitWidth, height: fitHeight };
-    // Also runs when a new texture arrives, which loading has just fitted the same way.
     if (texture) resetView(texture);
   }, [fitX, fitY, fitWidth, fitHeight, texture, resetView]);
 
@@ -206,16 +170,10 @@ export function MapCanvas({
     };
   }, [image, resetView]);
 
-  // On unmount, stop drawing before the texture below is destroyed: the app
-  // may otherwise draw one more frame with it before it is torn down.
-  // Cleanups run in order, so this one must stay first.
   useEffect(() => () => appRef.current?.ticker?.stop(), []);
 
-  // Destroy a texture only once the sprite has moved on to the next one (or
-  // the canvas is gone), so it is never drawn after being destroyed.
   useEffect(() => () => loaded?.texture.destroy(true), [loaded]);
 
-  // After the ticker is stopped above, so token textures are destroyed after it too.
   const tokenTextures = useTextures(tokens.map((t) => t.src));
   const sprites = useMemo(
     () =>
@@ -230,8 +188,6 @@ export function MapCanvas({
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    // Registered by hand: React's wheel listener is passive, so it can't stop
-    // the page from scrolling or the browser from zooming on trackpad pinch.
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       if (!texture) return;
@@ -282,7 +238,6 @@ export function MapCanvas({
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
-    // While something is grabbed, other pointers neither pan nor pinch.
     if (!texture || grabber.current !== null) return;
     const point = localPoint(event);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -339,8 +294,6 @@ export function MapCanvas({
     (g: Graphics) => {
       g.clear();
       if (!lines) return;
-      // A dark halo under a light line, 1 screen pixel at any zoom, so the
-      // grid shows on light and dark maps alike.
       for (const { width, color, alpha } of [
         { width: 3, color: 0x000000, alpha: 0.3 },
         { width: 1, color: 0xffffff, alpha: 0.6 },
@@ -386,7 +339,6 @@ export function MapCanvas({
       g.clear();
       if (!rulerEnds) return;
       const { from, to } = rulerEnds;
-      // A light line on a dark halo, the same width at any zoom, so it shows on any map.
       for (const { width, color, alpha, dot } of [
         { width: 4, color: 0x000000, alpha: 0.45, dot: 5 },
         { width: 2, color: 0xffffff, alpha: 1, dot: 3.5 },
@@ -411,11 +363,6 @@ export function MapCanvas({
         !texture ? "cursor-default" : crosshair ? "cursor-crosshair" : grabbing ? "cursor-grabbing" : "cursor-grab",
       )}
     >
-      {/*
-        Render no children until the app is initialised: @pixi/react 9.0's
-        first render awaits init and then commits the children it was given,
-        overwriting any newer ones committed meanwhile.
-      */}
       <Application resizeTo={containerRef} background="#1e1e1e" antialias onInit={onInit}>
         {ready && texture && (
           <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
@@ -423,7 +370,6 @@ export function MapCanvas({
           </pixiContainer>
         )}
         {ready && lines && lines.segments.length > 0 && <pixiGraphics draw={drawGrid} />}
-        {/* Tokens sit on the map with it, above the grid. */}
         {ready && texture && sprites.length > 0 && (
           <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
             {sprites.map(({ id, texture: tokenTexture, x, y, scale, rotation, skew }) => (

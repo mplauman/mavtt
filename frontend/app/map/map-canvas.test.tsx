@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { MapCanvas } from "./map-canvas";
 
-// jsdom has no WebGL: stand in for @pixi/react and record what it is given.
 const app = vi.hoisted(() => ({
   props: [] as { children?: ReactNode; onInit?: () => void }[],
 }));
@@ -60,7 +59,6 @@ test("draws nothing until the PixiJS app is initialised", async () => {
   await act(async () => {
     render(<MapCanvas image={new Blob(["a"])} />);
   });
-  // The texture has loaded, but the app is not ready yet.
   expect(elements(latest().children)).toHaveLength(0);
 
   await act(async () => latest().onInit?.());
@@ -150,7 +148,6 @@ test("reports the view once a map is shown", async () => {
 
   await act(async () => rerender(<MapCanvas image={new Blob(["a"])} onCameraChange={onCameraChange} />));
 
-  // The 100 px fake texture, fitted at its natural size and centred.
   expect(onCameraChange).toHaveBeenLastCalledWith({ x: 450, y: 250, scale: 1 });
 });
 
@@ -181,7 +178,6 @@ test("draws placed tokens on the map, above the grid", async () => {
         grid={{ transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: true, distance: 5, unit: "ft" }}
         tokens={[
           { id: "1", src: "/api/token/aa", matrix: [2, 0, 5, 0, 3, 7, 0, 0, 1] },
-          // Perspective can't be drawn on a sprite.
           { id: "2", src: "/api/token/aa", matrix: [1, 0, 0, 0, 1, 0, 0.01, 0, 1] },
         ]}
       />,
@@ -193,12 +189,10 @@ test("draws placed tokens on the map, above the grid", async () => {
   const sprites = elements(layers[2].props.children) as ReactElement<Record<string, unknown>>[];
   expect(sprites).toHaveLength(1);
   expect(sprites[0].props).toMatchObject({ x: 5, y: 7, scale: { x: 2, y: 3 }, rotation: 0 });
-  // Each image is fetched once, however many tokens use it.
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch).toHaveBeenCalledWith("/api/token/aa");
 });
 
-/** A shown map (the 100 px fake texture, centred at scale 1) with grab handlers. */
 async function grabbableCanvas(grabs: boolean) {
   const handlers = {
     onGrab: vi.fn(() => grabs),
@@ -224,7 +218,6 @@ test("a pointer pressed on something grabbable drags it instead of the view", as
   expect(onGrab).toHaveBeenCalledWith({ x: 10, y: 10 });
   fireEvent.pointerMove(surface, { pointerId: 1, clientX: 480, clientY: 300 });
   expect(onGrabMove).toHaveBeenCalledWith({ x: 30, y: 50 });
-  // A second finger doesn't pinch while something is held.
   fireEvent.pointerDown(surface, { pointerId: 2, clientX: 0, clientY: 0 });
   fireEvent.pointerMove(surface, { pointerId: 2, clientX: 100, clientY: 100 });
   expect(onGrab).toHaveBeenCalledTimes(1);
@@ -257,7 +250,6 @@ test("draws a ruler on top, labelled with its length where it ends", async () =>
   await act(async () => rerender(<MapCanvas image={image} />));
   expect(hasGraphics()).toBe(false);
 
-  // The 100 px fake texture is shown at its natural size from (450, 250).
   const ruler = { from: { x: 0, y: 0 }, to: { x: 30, y: 40 }, label: "25 ft" };
   await act(async () => rerender(<MapCanvas image={image} ruler={ruler} crosshair />));
 

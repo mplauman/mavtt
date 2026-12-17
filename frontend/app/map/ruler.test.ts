@@ -3,7 +3,6 @@ import { expect, test } from "vitest";
 import { type Grid } from "./grid";
 import { rulerLabel, squaresBetween } from "./ruler";
 
-// 50 px squares from (10, 20), each 5 ft.
 const SQUARES: Grid = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: false, distance: 5, unit: "ft" };
 
 test("measures straight lines in grid squares", () => {
@@ -12,7 +11,6 @@ test("measures straight lines in grid squares", () => {
 });
 
 test("follows a rotated grid", () => {
-  // Squares 100 px across, turned a quarter.
   const turned: Grid = { ...SQUARES, transform: [0, -100, 0, 100, 0, 0, 0, 0, 1] };
   expect(squaresBetween(turned, { x: 0, y: 0 }, { x: 0, y: 250 })).toBeCloseTo(2.5);
 });

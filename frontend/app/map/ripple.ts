@@ -1,7 +1,3 @@
-/**
- * Pure animation and lifecycle helpers for "look here" ripples, kept outside
- * PixiJS so they can be unit tested.
- */
 export type Ripple = {
   id: number;
   x: number;
@@ -10,7 +6,6 @@ export type Ripple = {
 };
 
 export type RingFrame = {
-  /** Radius in screen pixels (zoom-invariant). */
   radius: number;
   alpha: number;
 };
@@ -21,15 +16,10 @@ const MIN_RADIUS_PX = 6;
 const MAX_RADIUS_PX = 48;
 const RING_OFFSETS = [0, 0.28];
 
-/** Drops ripples whose animation has finished as of `now`. */
 export function activeRipples(ripples: Ripple[], now: number): Ripple[] {
   return ripples.filter((ripple) => now - ripple.startedAt < RIPPLE_DURATION_MS);
 }
 
-/**
- * Returns the screen-space concentric rings to draw at `elapsedMs` since a
- * ripple started, or an empty list before start / after completion.
- */
 export function rippleRings(elapsedMs: number): RingFrame[] {
   if (elapsedMs < 0 || elapsedMs >= RIPPLE_DURATION_MS) return [];
   const rings: RingFrame[] = [];

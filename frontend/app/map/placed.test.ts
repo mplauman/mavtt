@@ -3,10 +3,8 @@ import { expect, test } from "vitest";
 import { IDENTITY, type Matrix, apply } from "./grid";
 import { affineParts, onFootprint, placedMatrix } from "./placed";
 
-/** Squares 50 px wide, starting 10 px right and 20 px down. */
 const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
 
-/** A 1×1 token whose 200 px image has its footprint 40 px in from each side. */
 const GOBLIN = { width: 1, height: 1, transform: [120, 0, 40, 0, 120, 40, 0, 0, 1] as Matrix };
 
 const close = (p: { x: number; y: number } | null, x: number, y: number) => {
@@ -17,17 +15,14 @@ const close = (p: { x: number; y: number } | null, x: number, y: number) => {
 test("a token's footprint is centred on its spot, one square per square", () => {
   const m = placedMatrix(SQUARES, GOBLIN, { x: 135, y: 145 })!;
 
-  // The footprint's corners, in image pixels, land a square apart around the spot.
   close(apply(m, { x: 40, y: 40 }), 110, 120);
   close(apply(m, { x: 160, y: 160 }), 160, 170);
 });
 
 test("a larger token covers more squares", () => {
-  // The same art, sized as 2×2: its footprint spans the same 120 image pixels.
   const ogre = { width: 2, height: 2, transform: [60, 0, 40, 0, 60, 40, 0, 0, 1] as Matrix };
   const m = placedMatrix(SQUARES, ogre, { x: 135, y: 145 })!;
 
-  // Two squares, 100 px a side, around the spot.
   close(apply(m, { x: 40, y: 40 }), 85, 95);
   close(apply(m, { x: 160, y: 160 }), 185, 195);
 });
@@ -72,7 +67,6 @@ test("perspective can't be shown as affine parts", () => {
 test("a token is grabbed by its footprint, sized by the grid", () => {
   const ogre = { width: 2, height: 2, transform: IDENTITY };
   const at = { x: 135, y: 145 };
-  // Two 50 px squares each way, centred on its spot.
   expect(onFootprint(SQUARES, ogre, at, at)).toBe(true);
   expect(onFootprint(SQUARES, ogre, at, { x: 85, y: 195 })).toBe(true);
   expect(onFootprint(SQUARES, ogre, at, { x: 84, y: 145 })).toBe(false);

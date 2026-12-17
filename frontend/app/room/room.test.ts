@@ -22,26 +22,16 @@ class FakeSocket {
   onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
   onclose: (() => void) | null = null;
   closed = false;
-  /** Names sent in `Join` messages, in order. */
   joins: string[] = [];
-  /** Session ids sent in `Join` messages, in order. */
   sessions: Uint8Array[] = [];
-  /** Ripples sent in `Ripple` messages, in order. */
   ripples: { x: number; y: number }[] = [];
-  /** `SetGrid` messages, in order. */
   grids: { mapId: Uint8Array; grid?: ProtoGrid }[] = [];
   scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean; name: string }[] = [];
-  /** Scene ids sent in `SetCurrentScene` messages, in order. */
   shown: bigint[] = [];
-  /** `PlaceToken` messages, in order, without their random `requestId`s. */
   placements: { sceneId: bigint; tokenId: bigint; x: number; y: number; restoreId: bigint }[] = [];
-  /** The `requestId`s of `PlaceToken` messages, in order. */
   requests: bigint[] = [];
-  /** `RemoveToken` messages, in order. */
   removals: { sceneId: bigint; placedId: bigint }[] = [];
-  /** `MoveToken` messages, in order. */
   moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
-  /** `CreateToken` messages, in order. */
   tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[] }[] = [];
 
   constructor(readonly url: string) {
@@ -141,7 +131,6 @@ const tokenMoved = (sceneId: bigint, placedId: bigint, x: number, y: number): Se
   value: { $typeName: "mavtt.v1.TokenMoved", sceneId, placedId, x, y },
 });
 const player = (id: bigint, name: string): Player => ({ $typeName: "mavtt.v1.Player", id, name });
-/** A snapshot whose only scene, if any, is on map `id` and current. */
 const snapshot = (id?: Uint8Array, players: Player[] = []): ServerMessage["body"] =>
   snapshotOf(id ? [scene(id)] : [], BigInt(id ? 1 : 0), players);
 const snapshotOf = (
@@ -175,7 +164,6 @@ const sceneChanged = (sceneId: bigint): ServerMessage["body"] => ({
   value: { $typeName: "mavtt.v1.SceneChanged", sceneId },
 });
 let nextScene = 100;
-/** Announces a new scene on map `mapId` and makes it current, as the server does. */
 const showNew = (mapId: Uint8Array, grid?: ProtoGrid) => {
   const id = BigInt(nextScene++);
   latest().receive(sceneAdded(scene(mapId, grid, id)));
@@ -290,7 +278,6 @@ test("applies playerJoined and playerLeft updates", () => {
     { id: "2", name: "Grog" },
   ]);
 
-  // Re-joining with the same id updates the name in place instead of duplicating.
   latest().receive(playerJoined(player(BigInt(2), "Grog Strongjaw")));
   expect(events.onPlayers).toHaveBeenLastCalledWith([
     { id: "1", name: "Vex" },
@@ -300,7 +287,6 @@ test("applies playerJoined and playerLeft updates", () => {
   latest().receive(playerLeft(BigInt(1)));
   expect(events.onPlayers).toHaveBeenLastCalledWith([{ id: "2", name: "Grog Strongjaw" }]);
 
-  // Leaving an unknown id is a no-op.
   const calls = events.onPlayers.mock.calls.length;
   latest().receive(playerLeft(BigInt(99)));
   expect(events.onPlayers).toHaveBeenCalledTimes(calls);
@@ -344,7 +330,7 @@ test("joins again after reconnecting with the same session id", () => {
   room.join("Pike");
 
   latest().drop();
-  room.join("Pike"); // while disconnected: nothing to send it on
+  room.join("Pike");
   vi.advanceTimersByTime(500);
   expect(latest().joins).toEqual([]);
   latest().receive(hello());
@@ -365,9 +351,9 @@ test("doesn't join a server that speaks another protocol", () => {
 
 test("waits longer after each failed attempt", () => {
   connectRoom("ws://x/api/ws", events);
-  latest().drop(); // attempt 0: at most 500 ms
+  latest().drop();
   vi.advanceTimersByTime(500);
-  latest().drop(); // attempt 1: at most 1000 ms
+  latest().drop();
   vi.advanceTimersByTime(499);
   expect(FakeSocket.all).toHaveLength(2);
   vi.advanceTimersByTime(501);
@@ -426,7 +412,6 @@ test("reports each scene's grid, or none without a scene", () => {
   showNew(ID, protoGrid(SQUARES, true));
   expect(events.onGrid).toHaveBeenLastCalledWith({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
 
-  // A scene without a grid, or with a malformed one, gets the default.
   showNew(OTHER_ID);
   expect(events.onGrid).toHaveBeenLastCalledWith(DEFAULT_GRID);
   showNew(ID, protoGrid([1, 2], true));
@@ -451,7 +436,6 @@ test("sets the current map's grid once greeted", () => {
   room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
   latest().receive(hello());
   latest().receive(snapshot());
-  // No map, so no grid to set.
   room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" });
   expect(latest().grids).toEqual([]);
 
@@ -518,7 +502,6 @@ test("adds new scenes without changing the map", () => {
   events.onMap.mockClear();
 
   latest().receive(sceneAdded(scene(OTHER_ID, undefined, BigInt(2), "Caves")));
-  // A scene already listed isn't listed twice.
   latest().receive(sceneAdded(scene(OTHER_ID, undefined, BigInt(2), "Caves")));
 
   expect(events.onScenes).toHaveBeenCalledTimes(2);
@@ -537,7 +520,6 @@ test("switching back to a scene brings back its map and latest grid", () => {
   latest().receive(hello());
   latest().receive(snapshotOf([scene(ID, undefined, BigInt(1)), scene(OTHER_ID, undefined, BigInt(2))], BigInt(2)));
 
-  // A grid change to a map that isn't current is kept for later.
   latest().receive(gridChanged(ID, protoGrid(SQUARES, true)));
   latest().receive(sceneChanged(BigInt(1)));
 
@@ -563,7 +545,6 @@ test("reports the snapshot's tokens, and adds new ones", () => {
   expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", imageId: HEX, width: 1, height: 1, transform: SQUARES }]);
 
   latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear", 2)));
-  // A token already listed isn't listed twice.
   latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear", 2)));
 
   expect(events.onTokens).toHaveBeenCalledTimes(2);
@@ -600,7 +581,6 @@ test("reports the current scene's placed tokens, following placements and scene 
     { id: "2", tokenId: "7", x: 30, y: 40 },
   ]);
 
-  // A placement on another scene is kept for when it is shown.
   events.onPlaced.mockClear();
   latest().receive(tokenPlaced(BigInt(2), placedToken(BigInt(3), BigInt(7), 5, 6)));
   expect(events.onPlaced).not.toHaveBeenCalled();
@@ -622,7 +602,6 @@ test("places tokens on the current scene once there is one", () => {
   expect(latest().requests[0]).not.toBe(BigInt(0));
 });
 
-/** A snapshot whose current scene (1) has placed token 1 at (10, 20), beside scene 2. */
 const placedSnapshot = () =>
   snapshotOf(
     [scene(ID, undefined, BigInt(1), "", [placedToken(BigInt(1), BigInt(7), 10, 20)]), scene(OTHER_ID, undefined, BigInt(2))],
@@ -637,7 +616,6 @@ test("follows placed tokens as they move", () => {
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 15, 25));
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 15, y: 25 }]);
 
-  // Moves on another scene are kept quietly.
   events.onPlaced.mockClear();
   latest().receive(tokenMoved(BigInt(2), BigInt(1), 0, 0));
   expect(events.onPlaced).not.toHaveBeenCalled();
@@ -650,7 +628,6 @@ test("moves a token here at once, holding it against other moves until it is dro
 
   room.moveToken("1", { x: 11, y: 21 }, false);
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 11, y: 21 }]);
-  // Someone else's move, or this page's own coming back, doesn't pull it from under the pointer.
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 50, 50));
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 11, y: 21 }]);
 
@@ -660,7 +637,6 @@ test("moves a token here at once, holding it against other moves until it is dro
     { sceneId: BigInt(1), placedId: BigInt(1), x: 12, y: 22 },
   ]);
 
-  // Once dropped, the server's order wins again.
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 60, 70));
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 60, y: 70 }]);
 });
@@ -673,7 +649,6 @@ test("moves nothing before there is a current scene", () => {
   expect(latest().moves).toEqual([]);
 });
 
-/** Drags placed token 1 from wherever it is to `to`, as the map does. */
 const drag = (room: ReturnType<typeof connectRoom>, to: { x: number; y: number }) => {
   room.moveToken("1", { x: to.x - 1, y: to.y - 1 }, false);
   room.moveToken("1", to, false);
@@ -692,7 +667,6 @@ test("undoes and redoes whole drags, for everyone", () => {
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 30, y: 40 }]);
   room.undo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
-  // Nothing older to undo.
   room.undo();
   room.redo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 30, y: 40 }]);
@@ -714,7 +688,6 @@ test("undo stops at a token someone else has moved since", () => {
   latest().moves = [];
 
   room.undo();
-  // The older drag went with it: someone has moved the token since that too.
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 50, 60));
   room.undo();
 
@@ -792,7 +765,6 @@ test("reports whether there is anything to undo or redo", () => {
   expect(events.onHistory).toHaveBeenCalledTimes(4);
 });
 
-/** Places token 7 at `at` as placed token `id`, as the server announces it back to this page. */
 const placeOwn = (room: ReturnType<typeof connectRoom>, id: bigint, at: { x: number; y: number }) => {
   room.placeToken("7", at);
   latest().receive(tokenPlaced(BigInt(1), placedToken(id, BigInt(7), at.x, at.y), latest().requests.at(-1)));
@@ -824,7 +796,6 @@ test("undoing a placement removes it for everyone, and redoing puts it back with
     { id: "2", tokenId: "7", x: 30, y: 40 },
   ]);
   expect(latest().placements.at(-1)).toEqual({ sceneId: BigInt(1), tokenId: BigInt(7), x: 30, y: 40, restoreId: BigInt(2) });
-  // The server's echo of the restored placement changes nothing.
   latest().receive(tokenPlaced(BigInt(1), placedToken(BigInt(2), BigInt(7), 30, 40)));
   expect(events.onPlaced).toHaveBeenLastCalledWith([
     { id: "1", tokenId: "7", x: 10, y: 20 },

@@ -14,7 +14,6 @@ test("asset names come from file names, without the extension", () => {
 
 test("asset names are cut to 64 characters", () => {
   expect(assetName(`${"é".repeat(70)}.jpg`)).toBe("é".repeat(64));
-  // Cutting never leaves trailing space.
   expect(assetName(`${"x".repeat(63)} tail.png`)).toBe("x".repeat(63));
 });
 

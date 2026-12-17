@@ -2,13 +2,10 @@ import { cn } from "cn";
 
 type Props = {
   children: React.ReactNode;
-  /** An error, announced right away; otherwise a polite status update. */
   alert?: boolean;
-  /** Out of the way at the top, rather than in the middle. */
   top?: boolean;
 };
 
-/** A short message floating over the map; clicks pass through to it. */
 export function Notice({ children, alert = false, top = false }: Props) {
   return (
     <p

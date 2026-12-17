@@ -56,7 +56,6 @@ test("zoomAt clamps the scale and still keeps the cursor fixed", () => {
 
   const tooFar = zoomAt(camera, cursor, 1000);
   expect(tooFar.scale).toBe(MAX_SCALE);
-  // At scale 1 with no offset, the map point under the cursor is the cursor.
   expect(toScreen(tooFar, cursor)).toEqual(cursor);
 
   expect(zoomAt(camera, cursor, 0.0001).scale).toBe(MIN_SCALE);
@@ -76,7 +75,6 @@ test("pinch follows the fingers' midpoint and spread", () => {
   const result = pinch(camera, from, to);
 
   expect(result.scale).toBeCloseTo(2);
-  // The map point that was under the first midpoint is under the new one.
   const after = toScreen(result, { x: 150, y: 100 });
   expect(after.x).toBeCloseTo(200);
   expect(after.y).toBeCloseTo(200);

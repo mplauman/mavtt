@@ -13,10 +13,6 @@ type Props = {
 
 const byName = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
-/**
- * A summary of who's here, like a system tray icon: for now, how many. Opens
- * a flyout listing them alphabetically. See docs/decisions/2026-12-13-party-pill.md.
- */
 export function PartyPill({ players }: Props) {
   const sorted = players.toSorted((a, b) => byName.compare(a.name, b.name));
   return (

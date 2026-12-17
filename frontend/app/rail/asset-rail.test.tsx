@@ -10,13 +10,10 @@ import { fittedTransform, footprintRect } from "./token-size";
 
 const SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
 
-// The camera the sizing preview reports.
 const PREVIEW_CAMERA: Camera = { x: 100, y: 120, scale: 0.25 };
 
-// Whether the mocked preview loads its image, and so reports a camera.
 const preview = vi.hoisted(() => ({ loads: true }));
 
-// PixiJS needs WebGL, which jsdom lacks; show what the preview would fit.
 vi.mock("../map/map-canvas", async () => {
   const { useEffect } = await import("react");
   return {
@@ -147,7 +144,6 @@ test("images dropped on the rail are claimed, sized, then made tokens", async ()
   await act(async () => fireEvent.drop(rail, { dataTransfer }));
   expect(claimed).toBe(true);
 
-  // Nothing is shared until the token is sized.
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Size token")).toBeInTheDocument();
   expect(within(dialog).getByRole("combobox", { name: "Token size" })).toHaveTextContent("1×1");
@@ -168,7 +164,6 @@ test("images dropped on the rail are claimed, sized, then made tokens", async ()
 });
 
 test("a token's size can be picked from a list", async () => {
-  // Radix Select uses pointer capture and scrolling, which jsdom lacks.
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.scrollIntoView ??= () => {};
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(uploaded(5)));
@@ -222,7 +217,6 @@ test("a token can't be confirmed until its preview has loaded", async () => {
 });
 
 test("cancelling sizing makes no tokens, and the next drop works again", async () => {
-  // A fresh response each time: a body can only be read once.
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => uploaded(1)));
   const onCreateToken = vi.fn();
   render(<AssetRail scenes={[]} current={null} onCreateToken={onCreateToken} />);

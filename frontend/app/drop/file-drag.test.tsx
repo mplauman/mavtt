@@ -14,7 +14,6 @@ test("is on while files are dragged over the window", () => {
   expect(screen.getByTestId("probe")).toHaveTextContent("false");
 
   fireEvent.dragEnter(window, files);
-  // Moving onto a child element enters it before leaving the last one.
   fireEvent.dragEnter(window, files);
   fireEvent.dragLeave(window, files);
   expect(screen.getByTestId("probe")).toHaveTextContent("true");

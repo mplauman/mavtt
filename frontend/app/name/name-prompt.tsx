@@ -17,14 +17,9 @@ import { Label } from "@/components/ui/label";
 import { MAX_NAME_LENGTH, cleanName, loadName, saveName } from "./name";
 
 type Props = {
-  /** Called with the chosen name once the prompt closes. */
   onName?: (name: string) => void;
 };
 
-/**
- * Asks for a name on every visit, filled in with the last one so returning
- * players can just confirm it. Reloading the page is how you change it.
- */
 export function NamePrompt({ onName }: Props) {
   const [open, setOpen] = useState(true);
   const [value, setValue] = useState(loadName);
@@ -39,8 +34,6 @@ export function NamePrompt({ onName }: Props) {
   };
 
   return (
-    // No `onOpenChange`: a name is required, so only submitting closes it,
-    // not Escape or a click outside.
     <Dialog open={open}>
       <DialogContent showCloseButton={false}>
         <form onSubmit={submit} className="grid gap-4">
@@ -56,7 +49,6 @@ export function NamePrompt({ onName }: Props) {
               maxLength={MAX_NAME_LENGTH}
               autoComplete="nickname"
               onChange={(event) => setValue(event.target.value)}
-              // Typing replaces the remembered name; Enter keeps it.
               onFocus={(event) => event.currentTarget.select()}
             />
           </div>

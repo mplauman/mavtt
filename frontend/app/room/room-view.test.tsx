@@ -8,10 +8,8 @@ import type { Ripple } from "../map/ripple";
 import type { NewToken, Placed, RoomEvents, TokenSummary } from "./room";
 import { RoomView } from "./room-view";
 
-// A token image one pixel per footprint square.
 const TOKEN_SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
 
-// The map has its own tests; record what it receives and let tests trigger ripples.
 const map = vi.hoisted(() => ({
   onRipple: null as ((point: Point) => void) | null,
   ripples: [] as Ripple[],
@@ -64,10 +62,8 @@ vi.mock("../map/map-view", () => ({
   },
 }));
 
-// The Asset Rail's sizing dialog previews with PixiJS, which jsdom can't load.
 vi.mock("../map/map-canvas", () => ({ MapCanvas: () => null }));
 
-// Stand in for the WebSocket: tests play the room's part through `room`.
 const room = vi.hoisted(() => ({
   events: null as RoomEvents | null,
   join: (() => {}) as (name: string) => void,
@@ -180,7 +176,6 @@ test("reloads once on a protocol mismatch, then asks for a refresh", () => {
   expect(reload).toHaveBeenCalledTimes(1);
   first.unmount();
 
-  // The reloaded page still disagrees with the server: don't loop.
   render(<RoomView reload={reload} />);
   roomSays((r) => r.onIncompatible(2));
   expect(reload).toHaveBeenCalledTimes(1);
@@ -189,7 +184,6 @@ test("reloads once on a protocol mismatch, then asks for a refresh", () => {
 
 test("shows remote ripples, sends local ripples, and clears them on map change", () => {
   render(<RoomView />);
-  // Before the first snapshot arrives, local ripples are ignored.
   act(() => map.onRipple?.({ x: 1, y: 2 }));
   expect(room.ripple).not.toHaveBeenCalled();
 
@@ -219,7 +213,6 @@ test("passes the map's grid to the map", () => {
 test("G shows or hides the grid for everyone", () => {
   render(<RoomView />);
   fireEvent.keyDown(window, { key: "g" });
-  // No map yet, so no grid to toggle.
   expect(room.setGrid).not.toHaveBeenCalled();
 
   roomSays((r) => {
@@ -229,7 +222,6 @@ test("G shows or hides the grid for everyone", () => {
   fireEvent.keyDown(window, { key: "g" });
   expect(room.setGrid).toHaveBeenLastCalledWith({ ...SQUARES, show: true });
 
-  // The change only shows once the room confirms it.
   roomSays((r) => r.onGrid({ ...SQUARES, show: true }));
   fireEvent.keyDown(window, { key: "G" });
   expect(room.setGrid).toHaveBeenLastCalledWith(SQUARES);
@@ -302,7 +294,6 @@ test("the map draws the current scene's placed tokens, and places and moves them
   expect(room.moveToken).toHaveBeenCalledWith("7", { x: 5, y: 6 }, true);
 });
 
-// The name prompt hides the rest of the page from assistive tech until a name is chosen.
 test("the Tool Dock picks what dragging the map does, starting with moving", () => {
   render(<RoomView />);
   const tools = screen.getByRole("radiogroup", { name: "Tools", hidden: true });
@@ -312,7 +303,6 @@ test("the Tool Dock picks what dragging the map does, starting with moving", () 
   expect(map.tool).toBe("ruler");
   expect(within(tools).getByRole("radio", { name: "Ruler", hidden: true })).toHaveAttribute("aria-checked", "true");
 
-  // Clicking the active tool keeps it.
   fireEvent.click(within(tools).getByRole("radio", { name: "Ruler", hidden: true }));
   expect(map.tool).toBe("ruler");
 
@@ -348,7 +338,6 @@ test("Ctrl or Cmd+Z undoes, and with Shift redoes", () => {
   fireEvent.keyDown(window, { key: "Z", metaKey: true, shiftKey: true });
   expect(room.redo).toHaveBeenCalledTimes(1);
 
-  // Plain Z, Alt, and text fields' own undo are left alone.
   fireEvent.keyDown(window, { key: "z" });
   fireEvent.keyDown(window, { key: "z", ctrlKey: true, altKey: true });
   fireEvent.keyDown(screen.getByLabelText("Name"), { key: "z", ctrlKey: true });

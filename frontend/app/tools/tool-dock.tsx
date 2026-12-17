@@ -14,29 +14,20 @@ const TOOLS: { tool: Tool; name: string; hotkey: string; Icon: typeof HandIcon }
   { tool: "ruler", name: "Ruler", hotkey: "Hold R", Icon: RulerIcon },
 ];
 
-/** How the undo shortcut is written here: `⌘Z` on Apple devices, else `Ctrl+Z`. */
 const undoKeys = () =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent)
     ? { undo: "⌘Z", redo: "⇧⌘Z" }
     : { undo: "Ctrl+Z", redo: "Shift+Ctrl+Z" };
 
 type Props = {
-  /** The tool in use, shown as active. */
   active: Tool;
-  /** Called with the tool picked. */
   onChoose: (tool: Tool) => void;
-  /** Whether there is a move to undo, and one to redo. */
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
 };
 
-/**
- * A vertical column of tools, one active at a time, each naming its hotkey
- * in a tooltip, and below them undo. Redo, needed less often, peeks out
- * beside undo while it is hovered. See docs/design-language.md.
- */
 export function ToolDock({ active, onChoose, canUndo = false, canRedo = false, onUndo, onRedo }: Props) {
   const keys = undoKeys();
   return (
@@ -48,7 +39,6 @@ export function ToolDock({ active, onChoose, canUndo = false, canRedo = false, o
           spacing={1}
           aria-label="Tools"
           value={active}
-          // Clicking the active tool again keeps it, so one is always active.
           onValueChange={(value) => value && onChoose(value as Tool)}
         >
           {TOOLS.map(({ tool, name, hotkey, Icon }) => (
@@ -65,7 +55,6 @@ export function ToolDock({ active, onChoose, canUndo = false, canRedo = false, o
           ))}
         </ToggleGroup>
         <div role="separator" className="mx-1 h-px bg-foreground/10" />
-        {/* Undo is dimmed rather than disabled when there's nothing to undo, so it still opens redo on hover. */}
         <HoverCard openDelay={150} closeDelay={200}>
           <HoverCardTrigger asChild>
             <Button

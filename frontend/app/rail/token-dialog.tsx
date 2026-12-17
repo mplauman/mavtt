@@ -32,24 +32,14 @@ import {
 } from "./token-size";
 
 type Props = {
-  /** The dropped images, in the order they are sized. */
   images: Blob[];
-  /** Called with the images that weren't skipped, once the last is done. */
   onConfirm: (sized: Sizing<Blob>[]) => void;
-  /** Called when the dialog is closed or cancelled; nothing is shared. */
   onCancel: () => void;
 };
 
-/**
- * A modal dialog that steps through images dropped on the Asset Rail: pick
- * each token's footprint, then pan and zoom its image until it sits in those
- * squares. Loosely like the alignment dialog for maps.
- */
 export function TokenDialog({ images, onConfirm, onCancel }: Props) {
   const [drop, setDrop] = useState(() => startSizing(images));
   const camera = useRef<Camera | null>(null);
-  // Whether the preview has loaded the image: until then there is no camera
-  // to read the transform from.
   const [loaded, setLoaded] = useState(false);
   const item = drop.items[drop.index];
   const several = drop.items.length > 1;
@@ -62,7 +52,6 @@ export function TokenDialog({ images, onConfirm, onCancel }: Props) {
 
   const step = (skip: boolean) => {
     if (!item || (!skip && !camera.current)) return;
-    // A skipped image's transform is never used.
     const transform = camera.current ? fittedTransform(camera.current, item.squares) : IDENTITY;
     camera.current = null;
     setLoaded(false);
@@ -79,7 +68,6 @@ export function TokenDialog({ images, onConfirm, onCancel }: Props) {
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
       <DialogContent className="w-auto max-w-none sm:max-w-none">
-        {/* Room on the right for the close button. */}
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pr-8">
           <DialogHeader>
             <DialogTitle>Size token{several && ` ${drop.index + 1} of ${drop.items.length}`}</DialogTitle>
@@ -103,7 +91,6 @@ export function TokenDialog({ images, onConfirm, onCancel }: Props) {
         </div>
         <div className="relative mx-auto overflow-hidden rounded-md" style={{ width: PREVIEW_PX, height: PREVIEW_PX }}>
           <MapCanvas key={drop.index} image={item.image} fitInside={rect} onCameraChange={onCamera} />
-          {/* The footprint, outlined, with everything around it dimmed a little. */}
           <div
             aria-hidden
             data-testid="footprint"
@@ -116,7 +103,6 @@ export function TokenDialog({ images, onConfirm, onCancel }: Props) {
               boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.3)",
             }}
           />
-          {/* The whole grid, lined up with the footprint, to judge art that spills past it. */}
           <div aria-hidden data-testid="sizing-grid" className="pointer-events-none absolute inset-0" style={gridOverlay(rect)} />
         </div>
         <DialogFooter>
