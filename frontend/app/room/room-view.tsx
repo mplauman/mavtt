@@ -22,6 +22,7 @@ import {
   type TokenMove,
   type Room,
   type RoomStatus,
+  type MapSummary,
   type SceneSummary,
   type TokenSummary,
   connectRoom,
@@ -57,6 +58,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [ownGrid, setOwnGrid] = useState<{ base: boolean; show: boolean } | null>(null);
   const [scenes, setScenes] = useState<{ all: SceneSummary[]; current: string | null }>({ all: [], current: null });
   const [tokens, setTokens] = useState<TokenSummary[]>([]);
+  const [maps, setMaps] = useState<MapSummary[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
@@ -86,6 +88,7 @@ export function RoomView({ reload = reloadPage }: Props) {
       onGrid: setGrid,
       onScenes: (all, current) => setScenes({ all, current }),
       onTokens: setTokens,
+      onMaps: setMaps,
       onPlaced: setPlaced,
       onPlayers: setPlayers,
       onHistory: (canUndo, canRedo) => setHistory({ canUndo, canRedo }),
@@ -156,6 +159,9 @@ export function RoomView({ reload = reloadPage }: Props) {
   }, []);
 
   const showScene = useCallback((id: string) => room.current?.showScene(id), []);
+  const sceneFromMap = useCallback((mapId: string) => room.current?.sceneFromMap(mapId), []);
+  const setMapGrid = useCallback((mapId: string, next: Grid) => room.current?.setMapGrid(mapId, next), []);
+  const deleteMap = useCallback((mapId: string) => room.current?.deleteMap(mapId), []);
 
   const createToken = useCallback((token: NewToken) => room.current?.createToken(token), []);
   const sceneGrid = useCallback((sceneId: string) => room.current?.sceneGrid(sceneId) ?? null, []);
@@ -200,6 +206,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         onExpireRipples={pruneRipples}
         onCreateScenes={createScenes}
         onShowScene={showScene}
+        onSceneFromMap={sceneFromMap}
         tokens={tokens}
         placed={placed}
         onPlaceToken={placeToken}
@@ -222,6 +229,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         <AssetRail
           scenes={scenes.all}
           current={scenes.current}
+          maps={maps}
           tokens={tokens}
           onCreateToken={createToken}
           sceneGrid={sceneGrid}
@@ -232,6 +240,8 @@ export function RoomView({ reload = reloadPage }: Props) {
           tokenUsage={tokenUsage}
           onDeleteScene={deleteScene}
           onDeleteToken={deleteToken}
+          onSetMapGrid={setMapGrid}
+          onDeleteMap={deleteMap}
         />
         {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}
         {outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}

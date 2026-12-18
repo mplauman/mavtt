@@ -7,7 +7,7 @@ import { type Camera } from "../map/camera";
 import { alignedTransform } from "../map/align";
 import { DEFAULT_GRID } from "../map/grid";
 import { AssetRail } from "./asset-rail";
-import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
+import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
 import { fittedTransform, footprintRect } from "./token-size";
 
 const SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
@@ -38,7 +38,10 @@ vi.mock("../map/map-canvas", async () => {
 
 beforeEach(() => {
   preview.loads = true;
+  localStorage.clear();
 });
+
+const openSection = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 const SCENES = [
   { id: "1", name: "Town", mapId: "aa" },
@@ -47,6 +50,7 @@ const SCENES = [
 
 test("lists the scenes with their maps, marking the current one", () => {
   render(<AssetRail scenes={SCENES} current="2" />);
+  openSection("Scenes");
   const list = screen.getByRole("list", { name: "Scenes" });
 
   const [town, untitled] = within(list).getAllByRole("listitem");
@@ -59,6 +63,7 @@ test("lists the scenes with their maps, marking the current one", () => {
 
 test("shows names only once expanded", () => {
   render(<AssetRail scenes={SCENES} current={null} />);
+  openSection("Scenes");
   expect(screen.queryByText("Town")).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
@@ -70,6 +75,7 @@ test("shows names only once expanded", () => {
 
 test("dragging a scene carries its id, and collapses the rail once it ends", () => {
   render(<AssetRail scenes={SCENES} current={null} />);
+  openSection("Scenes");
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
   const data = new Map<string, string>();
   const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" };
@@ -111,6 +117,7 @@ const files = (list: File[]) => ({ types: ["Files"], files: list, dropEffect: "n
 
 test("expands while files are dragged in, inviting them as tokens", () => {
   render(<AssetRail scenes={SCENES} current={null} />);
+  openSection("Scenes");
 
   fireEvent.dragEnter(window, { dataTransfer: files([]) });
   expect(screen.getByText("Drop images here to add tokens")).toBeInTheDocument();
@@ -256,6 +263,7 @@ test("editing a scene realigns its map from where its grid was", async () => {
   const grid = { ...DEFAULT_GRID, transform: alignedTransform({ x: 10, y: 20, scale: 2 }), show: true };
   const onSetGrid = vi.fn();
   render(<AssetRail scenes={SCENES} current={null} sceneGrid={() => grid} onSetGrid={onSetGrid} />);
+  openSection("Scenes");
   expect(screen.queryByRole("button", { name: "Edit Town" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
 
@@ -304,6 +312,7 @@ test("editing a token resizes it", async () => {
 test("explains an asset image that won't load", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 404 })));
   render(<AssetRail scenes={SCENES} current={null} sceneGrid={() => DEFAULT_GRID} onSetGrid={vi.fn()} />);
+  openSection("Scenes");
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Town" })));
@@ -433,4 +442,115 @@ test("editing a token steps through every variant at one size", async () => {
     ],
   });
   vi.unstubAllGlobals();
+});
+
+const MAPS = [
+  { id: "aa", name: "Town map", grid: DEFAULT_GRID },
+  { id: "ee", name: "", grid: DEFAULT_GRID },
+];
+
+const GOBLIN = { id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }] };
+
+test("scenes, maps and tokens sit under headings, with only tokens open at first", () => {
+  render(<AssetRail scenes={SCENES} current={null} maps={MAPS} tokens={[GOBLIN]} />);
+  expect(screen.getByRole("button", { name: "Scenes" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "Maps" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: "Tokens" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.queryByRole("list", { name: "Scenes" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Maps" })).not.toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Tokens" })).toBeInTheDocument();
+
+  openSection("Tokens");
+  expect(screen.queryByRole("list", { name: "Tokens" })).not.toBeInTheDocument();
+});
+
+test("headings stay open or closed the way they were left", () => {
+  const { unmount } = render(<AssetRail scenes={SCENES} current={null} maps={MAPS} tokens={[GOBLIN]} />);
+  openSection("Maps");
+  openSection("Tokens");
+  unmount();
+
+  render(<AssetRail scenes={SCENES} current={null} maps={MAPS} tokens={[GOBLIN]} />);
+  expect(screen.getByRole("list", { name: "Maps" })).toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Tokens" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Scenes" })).not.toBeInTheDocument();
+});
+
+test("headings of empty sections are left out", () => {
+  render(<AssetRail scenes={[]} current={null} tokens={[GOBLIN]} />);
+  expect(screen.queryByRole("button", { name: "Scenes" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Maps" })).not.toBeInTheDocument();
+});
+
+test("closed tokens open while files are dragged in", () => {
+  render(<AssetRail scenes={[]} current={null} tokens={[GOBLIN]} />);
+  openSection("Tokens");
+
+  fireEvent.dragEnter(window, { dataTransfer: files([]) });
+  expect(screen.getByRole("list", { name: "Tokens" })).toBeInTheDocument();
+
+  fireEvent.dragLeave(window, { dataTransfer: files([]) });
+  expect(screen.queryByRole("list", { name: "Tokens" })).not.toBeInTheDocument();
+});
+
+test("lists the maps with their images", () => {
+  render(<AssetRail scenes={[]} current={null} maps={MAPS} />);
+  openSection("Maps");
+  const [town, untitled] = within(screen.getByRole("list", { name: "Maps" })).getAllByRole("listitem");
+  expect(town).toHaveAccessibleName("Town map");
+  expect(town.querySelector("img")).toHaveAttribute("src", "/api/map/aa");
+  expect(untitled).toHaveAccessibleName("Untitled map");
+});
+
+test("dragging a map carries its id as a copy, and collapses the rail once it ends", () => {
+  render(<AssetRail scenes={[]} current={null} maps={MAPS} />);
+  openSection("Maps");
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  const data = new Map<string, string>();
+  const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" };
+  const town = screen.getByRole("listitem", { name: "Town map" });
+
+  fireEvent.dragStart(town, { dataTransfer });
+  expect(data.get(MAP_DRAG_TYPE)).toBe("aa");
+  expect(dataTransfer.effectAllowed).toBe("copy");
+
+  fireEvent.dragEnd(town, { dataTransfer });
+  expect(screen.getByRole("button", { name: "Expand Asset Rail" })).toBeInTheDocument();
+});
+
+test("editing a map realigns it from its grid", async () => {
+  const fetch = vi.fn().mockResolvedValue(image());
+  vi.stubGlobal("fetch", fetch);
+  const grid = { ...DEFAULT_GRID, transform: alignedTransform({ x: 10, y: 20, scale: 2 }) };
+  const onSetMapGrid = vi.fn();
+  render(<AssetRail scenes={[]} current={null} maps={[{ id: "aa", name: "Town map", grid }]} onSetMapGrid={onSetMapGrid} />);
+  openSection("Maps");
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Town map" })));
+  expect(fetch).toHaveBeenCalledWith("/api/map/aa", expect.anything());
+  const dialog = screen.getByRole("dialog");
+  expect(JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!)).toMatchObject({ scale: 2 });
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(onSetMapGrid).toHaveBeenCalledWith("aa", { ...grid, transform: alignedTransform(PREVIEW_CAMERA) });
+  vi.unstubAllGlobals();
+});
+
+test("deleting a map says how many scenes go with it", () => {
+  const onDeleteMap = vi.fn();
+  const scenes = [...SCENES, { id: "3", name: "Town again", mapId: "aa" }];
+  render(<AssetRail scenes={scenes} current={null} maps={MAPS} onDeleteMap={onDeleteMap} />);
+  openSection("Maps");
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete Town map" }));
+  expect(screen.getByRole("dialog", { name: "Delete Town map?" })).toHaveTextContent("used by 2 scenes");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onDeleteMap).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete Untitled map" }));
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("scene");
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(onDeleteMap).toHaveBeenCalledWith("ee");
 });

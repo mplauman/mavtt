@@ -15,6 +15,7 @@ const map = vi.hoisted(() => ({
   ripples: [] as Ripple[],
   grid: null as Grid | null,
   onShowScene: null as ((id: string) => void) | null,
+  onSceneFromMap: null as ((mapId: string) => void) | null,
   onCreateScenes: null as ((scenes: NewScene[]) => void) | null,
   tokens: [] as TokenSummary[],
   placed: [] as Placed[],
@@ -30,6 +31,7 @@ vi.mock("../map/map-view", () => ({
     ripples = [],
     onRipple,
     onShowScene,
+    onSceneFromMap,
     onCreateScenes,
     tokens = [],
     placed = [],
@@ -43,6 +45,7 @@ vi.mock("../map/map-view", () => ({
     ripples?: Ripple[];
     onRipple?: (point: Point) => void;
     onShowScene?: (id: string) => void;
+    onSceneFromMap?: (mapId: string) => void;
     onCreateScenes?: (scenes: NewScene[]) => void;
     tokens?: TokenSummary[];
     placed?: Placed[];
@@ -57,6 +60,7 @@ vi.mock("../map/map-view", () => ({
     map.ripples = ripples;
     map.onRipple = onRipple ?? null;
     map.onShowScene = onShowScene ?? null;
+    map.onSceneFromMap = onSceneFromMap ?? null;
     map.onCreateScenes = onCreateScenes ?? null;
     map.tokens = tokens;
     map.placed = placed;
@@ -82,6 +86,8 @@ const room = vi.hoisted(() => ({
   tokenUsage: (() => ({ placements: 0, scenes: 0 })) as (tokenId: string) => { placements: number; scenes: number },
   deleteToken: (() => {}) as (tokenId: string) => void,
   deleteScene: (() => {}) as (sceneId: string) => void,
+  sceneFromMap: (() => {}) as (mapId: string) => void,
+  deleteMap: (() => {}) as (mapId: string) => void,
   undo: () => {},
   redo: () => {},
   stop: () => {},
@@ -102,6 +108,8 @@ vi.mock("./room", async (importOriginal) => ({
     room.tokenUsage = vi.fn(() => ({ placements: 3, scenes: 2 }));
     room.deleteToken = vi.fn();
     room.deleteScene = vi.fn();
+    room.sceneFromMap = vi.fn();
+    room.deleteMap = vi.fn();
     room.undo = vi.fn();
     room.redo = vi.fn();
     room.stop = vi.fn();
@@ -118,6 +126,8 @@ vi.mock("./room", async (importOriginal) => ({
       tokenUsage: room.tokenUsage,
       deleteToken: room.deleteToken,
       deleteScene: room.deleteScene,
+      sceneFromMap: room.sceneFromMap,
+      deleteMap: room.deleteMap,
       undo: room.undo,
       redo: room.redo,
       stop: room.stop,
@@ -133,6 +143,7 @@ beforeEach(() => {
   map.ripples = [];
   map.grid = null;
   map.onShowScene = null;
+  map.onSceneFromMap = null;
   map.onCreateScenes = null;
   map.tokens = [];
   map.placed = [];
@@ -306,6 +317,7 @@ test("the Asset Rail lists the room's scenes", () => {
       "2",
     ),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Scenes", hidden: true }));
   const rail = screen.getByRole("list", { name: "Scenes", hidden: true });
   expect(within(rail).getAllByRole("listitem", { hidden: true }).map((item) => item.getAttribute("aria-label"))).toEqual([
     "Town",
@@ -437,6 +449,7 @@ test("deleting a scene from the Asset Rail deletes it for everyone once confirme
   fireEvent.submit(screen.getByLabelText("Name"));
   roomSays((r) => r.onScenes([{ id: "1", name: "Town", mapId: "aa" }], "1"));
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  fireEvent.click(screen.getByRole("button", { name: "Scenes" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Delete Town" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -446,4 +459,24 @@ test("deleting a scene from the Asset Rail deletes it for everyone once confirme
   expect(screen.getByRole("dialog", { name: "Delete Town?" })).toHaveTextContent("Its map is kept");
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(room.deleteScene).toHaveBeenCalledWith("1");
+});
+
+test("a map dropped on the canvas makes a scene from it for everyone", () => {
+  render(<RoomView />);
+  act(() => map.onSceneFromMap?.("aa"));
+  expect(room.sceneFromMap).toHaveBeenCalledWith("aa");
+});
+
+test("the Asset Rail lists the room's maps, and deleting one reaches the room", () => {
+  render(<RoomView />);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
+  fireEvent.submit(screen.getByLabelText("Name"));
+  roomSays((r) => r.onMaps([{ id: "aa", name: "Town map", grid: { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" } }]));
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  fireEvent.click(screen.getByRole("button", { name: "Maps" }));
+
+  expect(screen.getByRole("listitem", { name: "Town map" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Delete Town map" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(room.deleteMap).toHaveBeenCalledWith("aa");
 });

@@ -38,8 +38,8 @@ export async function putImage(
   }
 }
 
-export async function uploadMap(image: Blob): Promise<UploadResult> {
-  const result = await putImage(mapUploadUrl(), image, MAX_MAP_BYTES);
+export async function uploadMap(image: Blob, name = ""): Promise<UploadResult> {
+  const result = await putImage(mapUploadUrl(name), image, MAX_MAP_BYTES);
   if (!result.ok) return result;
   const reply = fromBinary(MapUploadedSchema, result.body);
   return { ok: true, id: reply.map?.id ?? new Uint8Array(), hasScene: reply.hasScene };

@@ -1,6 +1,7 @@
 const API_BASE = "/api";
 
-export const mapUploadUrl = (): string => `${API_BASE}/map`;
+export const mapUploadUrl = (name = ""): string =>
+  name ? `${API_BASE}/map?name=${encodeURIComponent(name)}` : `${API_BASE}/map`;
 
 export const mapUrl = (id: string): string => `${API_BASE}/map/${id}`;
 

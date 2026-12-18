@@ -3,7 +3,7 @@ use std::{fs, path::Path, sync::Arc, time::Duration};
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Path as UrlPath, State},
+    extract::{DefaultBodyLimit, Path as UrlPath, RawQuery, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, put},
@@ -108,12 +108,17 @@ async fn serve_image(room: Arc<Room>, kind: Kind, id: &str) -> Response {
         .into_response()
 }
 
-async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
+async fn put_map(
+    State(room): State<Arc<Room>>,
+    RawQuery(query): RawQuery,
+    bytes: Bytes,
+) -> Response {
     let id = match store_image(&room, Kind::Map, bytes).await {
         Ok(id) => id,
         Err(status) => return status.into_response(),
     };
-    let has_scene = room.add_map(id);
+    let name = query.as_deref().and_then(name_param).unwrap_or_default();
+    let has_scene = room.add_map(id, &name);
     protobuf(proto::MapUploaded {
         map: Some(proto::MapRef { id: id.to_vec() }),
         has_scene,
@@ -165,6 +170,29 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+fn name_param(query: &str) -> Option<String> {
+    let value = query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("name="))?;
+    let mut bytes = Vec::with_capacity(value.len());
+    let mut rest = value.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        match first {
+            b'+' => bytes.push(b' '),
+            b'%' => {
+                let digits = tail.get(..2)?;
+                let text = std::str::from_utf8(digits).ok()?;
+                bytes.push(u8::from_str_radix(text, 16).ok()?);
+                rest = &tail[2..];
+                continue;
+            }
+            other => bytes.push(other),
+        }
+        rest = tail;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 pub(crate) fn parse_hex(text: &str) -> Option<[u8; 32]> {

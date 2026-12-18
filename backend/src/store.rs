@@ -14,7 +14,7 @@ const ROOM_KEY: &str = "room";
 
 type Migration = fn(&WriteTransaction) -> Result<(), Error>;
 
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: &[Migration] = &[name_maps_after_their_scenes];
 
 pub const VERSION: u32 = MIGRATIONS.len() as u32 + 1;
 
@@ -157,6 +157,24 @@ impl Store {
     }
 }
 
+fn name_maps_after_their_scenes(txn: &WriteTransaction) -> Result<(), Error> {
+    let mut scenes: Vec<(u64, StoredScene)> = read_all(&txn.open_table(SCENES)?, Some)?;
+    scenes.sort_by_key(|(id, _)| *id);
+    let mut maps = txn.open_table(MAPS)?;
+    let stored: Vec<(Vec<u8>, StoredMap)> = read_all(&maps, |key: &[u8]| Some(key.to_vec()))?;
+    for (id, mut map) in stored {
+        if !map.name.is_empty() {
+            continue;
+        }
+        let Some((_, scene)) = scenes.iter().find(|(_, s)| s.map_id == id) else {
+            continue;
+        };
+        map.name = scene.name.clone();
+        maps.insert(id.as_slice(), map.encode_to_vec().as_slice())?;
+    }
+    Ok(())
+}
+
 fn read_room(txn: &WriteTransaction) -> Result<Option<StoredRoom>, Error> {
     let table = txn.open_table(ROOM)?;
     let room = table.get(ROOM_KEY)?;
@@ -278,6 +296,44 @@ mod tests {
         assert_eq!(saved.maps.len(), 1);
         assert_eq!(saved.scenes, vec![(2, scene("Cave"))]);
         assert_eq!(saved.tokens[0].1.name, "Hero");
+    }
+
+    #[test]
+    fn version_one_maps_are_named_after_their_first_scene() {
+        let dir = TempDir::new();
+        {
+            let db = Database::create(dir.db()).unwrap();
+            let txn = db.begin_write().unwrap();
+            let first = StoredRoom {
+                version: 1,
+                ..StoredRoom::default()
+            };
+            txn.open_table(ROOM)
+                .unwrap()
+                .insert(ROOM_KEY, first.encode_to_vec().as_slice())
+                .unwrap();
+            {
+                let mut maps = txn.open_table(MAPS).unwrap();
+                for id in [[1; 32], [2; 32]] {
+                    maps.insert(
+                        id.as_slice(),
+                        StoredMap::default().encode_to_vec().as_slice(),
+                    )
+                    .unwrap();
+                }
+                let mut scenes = txn.open_table(SCENES).unwrap();
+                for (id, name) in [(3, "Later"), (2, "Town")] {
+                    scenes
+                        .insert(id, scene(name).encode_to_vec().as_slice())
+                        .unwrap();
+                }
+            }
+            txn.commit().unwrap();
+        }
+        let (_, saved) = Store::open(&dir.db()).unwrap();
+        assert_eq!(saved.room.unwrap().version, VERSION);
+        let names: Vec<_> = saved.maps.iter().map(|(_, m)| m.name.as_str()).collect();
+        assert_eq!(names, ["Town", ""]);
     }
 
     #[test]

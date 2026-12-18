@@ -1,7 +1,15 @@
 "use client";
 
 import { cn } from "cn";
-import { LayersIcon, PanelRightCloseIcon, PanelRightOpenIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  LayersIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
+  PencilIcon,
+  Trash2Icon,
+} from "lucide-react";
 import Image from "next/image";
 import { type ComponentProps, type DragEvent, type ReactNode, useState } from "react";
 
@@ -23,8 +31,17 @@ import { AlignDialog } from "../map/align-dialog";
 import type { Grid, Matrix } from "../map/grid";
 import { Notice } from "../map/notice";
 import { type UploadError, fetchMap } from "../map/upload";
-import type { NewToken, NewVariant, SceneSummary, TokenFit, TokenSummary, TokenUsage } from "../room/room";
-import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName } from "./assets";
+import type {
+  MapSummary,
+  NewToken,
+  NewVariant,
+  SceneSummary,
+  TokenFit,
+  TokenSummary,
+  TokenUsage,
+} from "../room/room";
+import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName } from "./assets";
+import { type OpenSections, type Section, loadSections, saveSections } from "./sections";
 import { TokenDialog } from "./token-dialog";
 import { type Sizing as SizedImage, sizeLabel } from "./token-size";
 import { type FreshImage, uploadTokens } from "./tokens";
@@ -32,6 +49,7 @@ import { type FreshImage, uploadTokens } from "./tokens";
 type Props = {
   scenes: SceneSummary[];
   current: string | null;
+  maps?: MapSummary[];
   tokens?: TokenSummary[];
   onCreateToken?: (token: NewToken) => void;
   sceneGrid?: (sceneId: string) => Grid | null;
@@ -42,14 +60,17 @@ type Props = {
   tokenUsage?: (tokenId: string, variantId?: string) => TokenUsage;
   onDeleteScene?: (sceneId: string) => void;
   onDeleteToken?: (tokenId: string) => void;
+  onSetMapGrid?: (mapId: string, grid: Grid) => void;
+  onDeleteMap?: (mapId: string) => void;
 };
 
 type Editing =
-  | { kind: "scene"; id: string; image: Blob; grid: Grid }
+  | { kind: "scene" | "map"; id: string; image: Blob; grid: Grid }
   | { kind: "token"; id: string; images: Blob[]; squares: number; variants: { id: string; transform: Matrix }[] };
 
 type Deleting =
   | { kind: "scene" | "token"; id: string; name: string; usage: TokenUsage | null }
+  | { kind: "map"; id: string; name: string; scenes: number }
   | { kind: "variant"; id: string; tokenId: string; name: string; usage: TokenUsage | null };
 
 type Sizing = { fresh: FreshImage[]; token: TokenSummary | null };
@@ -58,7 +79,13 @@ const TOKEN_ID_ATTRIBUTE = "data-token-id";
 
 const times = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-function deleteMessage({ kind, usage }: Deleting): string {
+function deleteMessage(deleting: Deleting): string {
+  if (deleting.kind === "map") {
+    if (deleting.scenes === 0) return "This removes the map for everyone, and can't be undone.";
+    const scenes = times(deleting.scenes, "scene");
+    return `It's used by ${scenes}. Deleting it removes ${deleting.scenes === 1 ? "that scene" : "those scenes"} and the tokens placed on them too, for everyone, and can't be undone.`;
+  }
+  const { kind, usage } = deleting;
   if (kind === "scene") return "This removes the scene and the tokens placed on it for everyone, and can't be undone. Its map is kept.";
   const what = kind === "variant" ? "variant" : "token";
   const verb = kind === "variant" ? "Removing" : "Deleting";
@@ -131,6 +158,42 @@ function Variants({
   );
 }
 
+function RailSection({
+  name,
+  open,
+  expanded,
+  onToggle,
+  children,
+}: {
+  name: string;
+  open: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={name} className="flex flex-col gap-2">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-expanded={open}
+            aria-label={name}
+            className="flex-row-reverse justify-start gap-1 self-stretch text-muted-foreground"
+            onClick={onToggle}
+          >
+            {open ? <ChevronDownIcon /> : <ChevronLeftIcon />}
+            {expanded && <span>{name}</span>}
+          </Button>
+        </TooltipTrigger>
+        {!expanded && <TooltipContent side="left">{name}</TooltipContent>}
+      </Tooltip>
+      {open && children}
+    </section>
+  );
+}
+
 function Asset({
   name,
   detail,
@@ -182,6 +245,7 @@ function Asset({
 export function AssetRail({
   scenes,
   current,
+  maps = [],
   tokens = [],
   onCreateToken,
   sceneGrid,
@@ -192,8 +256,11 @@ export function AssetRail({
   tokenUsage,
   onDeleteScene,
   onDeleteToken,
+  onSetMapGrid,
+  onDeleteMap,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [sections, setSections] = useState<OpenSections>(() => loadSections());
   const importing = useFileDrag();
   const [over, setOver] = useState(false);
   const [overToken, setOverToken] = useState<string | null>(null);
@@ -204,6 +271,21 @@ export function AssetRail({
   const [loadError, setLoadError] = useState(false);
   const [deleting, setDeleting] = useState<Deleting | null>(null);
   const open = expanded || importing;
+
+  const toggle = (section: Section) => {
+    const next = { ...sections, [section]: !sections[section] };
+    setSections(next);
+    saveSections(next);
+  };
+
+  const editMap = async (map: MapSummary) => {
+    setLoadError(false);
+    try {
+      setEditing({ kind: "map", id: map.id, image: await fetchMap(map.id), grid: map.grid });
+    } catch {
+      setLoadError(true);
+    }
+  };
 
   const editScene = async (scene: SceneSummary) => {
     const grid = sceneGrid?.(scene.id);
@@ -229,6 +311,7 @@ export function AssetRail({
   const confirmDelete = () => {
     if (deleting?.kind === "scene") onDeleteScene?.(deleting.id);
     if (deleting?.kind === "token") onDeleteToken?.(deleting.id);
+    if (deleting?.kind === "map") onDeleteMap?.(deleting.id);
     if (deleting?.kind === "variant") onRemoveVariant?.(deleting.tokenId, deleting.id);
     setDeleting(null);
   };
@@ -328,111 +411,167 @@ export function AssetRail({
           </p>
         )}
         <div className="flex min-h-0 w-full flex-col gap-2 overflow-y-auto">
-          <ul aria-label="Scenes" className="flex flex-col gap-2">
-            {scenes.map((scene) => (
-              <Asset
-                key={scene.id}
-                name={scene.name || "Untitled scene"}
-                expanded={open}
-                onEdit={onSetGrid && (() => editScene(scene))}
-                onDelete={
-                  onDeleteScene &&
-                  (() => setDeleting({ kind: "scene", id: scene.id, name: scene.name || "Untitled scene", usage: null }))
-                }
-                draggable
-                aria-current={scene.id === current ? "true" : undefined}
-                className="cursor-grab active:cursor-grabbing"
-                onDragStart={(event) => {
-                  event.dataTransfer.setData(SCENE_DRAG_TYPE, scene.id);
-                  event.dataTransfer.effectAllowed = "move";
-                }}
-                onDragEnd={() => setExpanded(false)}
-              >
-                <Image
-                  src={mapUrl(scene.mapId)}
-                  alt=""
-                  width={40}
-                  height={40}
-                  unoptimized
-                  draggable={false}
-                  className={cn(
-                    "size-10 shrink-0 rounded object-cover ring-1 ring-foreground/10",
-                    scene.id === current && "ring-2 ring-primary",
-                  )}
-                />
-              </Asset>
-            ))}
-          </ul>
-          {scenes.length > 0 && tokens.length > 0 && <hr className="border-foreground/10" />}
-          <ul aria-label="Tokens" className="flex flex-col gap-2">
-            {tokens.map((token) => (
-              <Asset
-                key={token.id}
-                name={token.name || "Untitled token"}
-                detail={sizeLabel(token.width, token.height)}
-                expanded={open}
-                onEdit={onSizeToken && (() => editToken(token))}
-                onDelete={
-                  onDeleteToken &&
-                  (() =>
-                    setDeleting({
-                      kind: "token",
-                      id: token.id,
-                      name: token.name || "Untitled token",
-                      usage: tokenUsage?.(token.id) ?? null,
-                    }))
-                }
-                extra={
-                  token.variants.length > 1 && (
-                    <Variants
-                      token={token}
-                      onRemove={
-                        onRemoveVariant &&
-                        ((variantId) =>
-                          setDeleting({
-                            kind: "variant",
-                            id: variantId,
-                            tokenId: token.id,
-                            name: token.name || "Untitled token",
-                            usage: tokenUsage?.(token.id, variantId) ?? null,
-                          }))
-                      }
+          {scenes.length > 0 && (
+            <RailSection name="Scenes" open={sections.scenes} expanded={open} onToggle={() => toggle("scenes")}>
+              <ul aria-label="Scenes" className="flex flex-col gap-2">
+                {scenes.map((scene) => (
+                  <Asset
+                    key={scene.id}
+                    name={scene.name || "Untitled scene"}
+                    expanded={open}
+                    onEdit={onSetGrid && (() => editScene(scene))}
+                    onDelete={
+                      onDeleteScene &&
+                      (() => setDeleting({ kind: "scene", id: scene.id, name: scene.name || "Untitled scene", usage: null }))
+                    }
+                    draggable
+                    aria-current={scene.id === current ? "true" : undefined}
+                    className="cursor-grab active:cursor-grabbing"
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(SCENE_DRAG_TYPE, scene.id);
+                      event.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => setExpanded(false)}
+                  >
+                    <Image
+                      src={mapUrl(scene.mapId)}
+                      alt=""
+                      width={40}
+                      height={40}
+                      unoptimized
+                      draggable={false}
+                      className={cn(
+                        "size-10 shrink-0 rounded object-cover ring-1 ring-foreground/10",
+                        scene.id === current && "ring-2 ring-primary",
+                      )}
                     />
-                  )
-                }
-                {...{ [TOKEN_ID_ATTRIBUTE]: token.id }}
-                draggable
-                className={cn("cursor-grab active:cursor-grabbing", overToken === token.id && "ring-2 ring-primary")}
-                onDragStart={(event) => {
-                  event.dataTransfer.setData(TOKEN_DRAG_TYPE, token.id);
-                  event.dataTransfer.effectAllowed = "copy";
-                }}
-                onDragEnd={() => setExpanded(false)}
-              >
-                <Image
-                  src={tokenImageUrl(token.variants[0]?.imageId ?? "")}
-                  alt=""
-                  width={40}
-                  height={40}
-                  unoptimized
-                  draggable={false}
-                  className="size-10 shrink-0 object-contain"
-                />
-              </Asset>
-            ))}
-          </ul>
+                  </Asset>
+                ))}
+              </ul>
+            </RailSection>
+          )}
+          {maps.length > 0 && (
+            <RailSection name="Maps" open={sections.maps} expanded={open} onToggle={() => toggle("maps")}>
+              <ul aria-label="Maps" className="flex flex-col gap-2">
+                {maps.map((map) => (
+                  <Asset
+                    key={map.id}
+                    name={map.name || "Untitled map"}
+                    expanded={open}
+                    onEdit={onSetMapGrid && (() => editMap(map))}
+                    onDelete={
+                      onDeleteMap &&
+                      (() =>
+                        setDeleting({
+                          kind: "map",
+                          id: map.id,
+                          name: map.name || "Untitled map",
+                          scenes: scenes.filter((scene) => scene.mapId === map.id).length,
+                        }))
+                    }
+                    draggable
+                    className="cursor-grab active:cursor-grabbing"
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(MAP_DRAG_TYPE, map.id);
+                      event.dataTransfer.effectAllowed = "copy";
+                    }}
+                    onDragEnd={() => setExpanded(false)}
+                  >
+                    <Image
+                      src={mapUrl(map.id)}
+                      alt=""
+                      width={40}
+                      height={40}
+                      unoptimized
+                      draggable={false}
+                      className="size-10 shrink-0 rounded object-cover ring-1 ring-foreground/10"
+                    />
+                  </Asset>
+                ))}
+              </ul>
+            </RailSection>
+          )}
+          {tokens.length > 0 && (
+            <RailSection
+              name="Tokens"
+              open={sections.tokens || importing}
+              expanded={open}
+              onToggle={() => toggle("tokens")}
+            >
+              <ul aria-label="Tokens" className="flex flex-col gap-2">
+                {tokens.map((token) => (
+                  <Asset
+                    key={token.id}
+                    name={token.name || "Untitled token"}
+                    detail={sizeLabel(token.width, token.height)}
+                    expanded={open}
+                    onEdit={onSizeToken && (() => editToken(token))}
+                    onDelete={
+                      onDeleteToken &&
+                      (() =>
+                        setDeleting({
+                          kind: "token",
+                          id: token.id,
+                          name: token.name || "Untitled token",
+                          usage: tokenUsage?.(token.id) ?? null,
+                        }))
+                    }
+                    extra={
+                      token.variants.length > 1 && (
+                        <Variants
+                          token={token}
+                          onRemove={
+                            onRemoveVariant &&
+                            ((variantId) =>
+                              setDeleting({
+                                kind: "variant",
+                                id: variantId,
+                                tokenId: token.id,
+                                name: token.name || "Untitled token",
+                                usage: tokenUsage?.(token.id, variantId) ?? null,
+                              }))
+                          }
+                        />
+                      )
+                    }
+                    {...{ [TOKEN_ID_ATTRIBUTE]: token.id }}
+                    draggable
+                    className={cn("cursor-grab active:cursor-grabbing", overToken === token.id && "ring-2 ring-primary")}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(TOKEN_DRAG_TYPE, token.id);
+                      event.dataTransfer.effectAllowed = "copy";
+                    }}
+                    onDragEnd={() => setExpanded(false)}
+                  >
+                    <Image
+                      src={tokenImageUrl(token.variants[0]?.imageId ?? "")}
+                      alt=""
+                      width={40}
+                      height={40}
+                      unoptimized
+                      draggable={false}
+                      className="size-10 shrink-0 object-contain"
+                    />
+                  </Asset>
+                ))}
+              </ul>
+            </RailSection>
+          )}
         </div>
       </aside>
       {uploading && <Notice>Uploading…</Notice>}
       {uploadError && <Notice alert>{uploadError}</Notice>}
       {loadError && <Notice alert>Could not load the image.</Notice>}
-      {editing?.kind === "scene" && (
+      {(editing?.kind === "scene" || editing?.kind === "map") && (
         <AlignDialog
           images={[editing.image]}
           grid={editing.grid}
           onConfirm={(aligned) => {
             setEditing(null);
-            if (aligned[0]) onSetGrid?.(editing.id, aligned[0].grid);
+            const grid = aligned[0]?.grid;
+            if (!grid) return;
+            if (editing.kind === "map") onSetMapGrid?.(editing.id, grid);
+            else onSetGrid?.(editing.id, grid);
           }}
           onCancel={() => setEditing(null)}
         />

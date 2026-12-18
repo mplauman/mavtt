@@ -2,19 +2,20 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    AddVariants, ClientMessage, CreateScene, CreateToken, DeleteScene, DeleteToken, Grid,
-    GridChanged, Hello, Join, MapRef, MapUploaded, Move, MoveTokens, NewVariant, PlaceToken,
-    PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, RemoveToken, RemoveVariant,
-    Ripple, Scene, SceneAdded, SceneChanged, SceneDeleted, ServerMessage, SetCurrentScene, SetGrid,
-    SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
-    TokenUploaded, TokensMoved, Variant, VariantFit, client_message, server_message::Body,
+    AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene, DeleteToken,
+    Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapDeleted, MapRef, MapUploaded, Move,
+    MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
+    ProtocolVersion, RemoveToken, RemoveVariant, Ripple, Scene, SceneAdded, SceneChanged,
+    SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SizeToken, Snapshot, Token, TokenAdded,
+    TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved, Variant,
+    VariantFit, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket, stream::MaybeTlsStream};
 
 use crate::common::{
-    JPEG, PNG, STATIC_DIR, TempDir, WEBP, get, map_id, map_path, put_map, put_token, send,
+    JPEG, PNG, STATIC_DIR, TempDir, WEBP, get, map_id, map_path, put_named_map, put_token, send,
     token_path,
 };
 
@@ -90,9 +91,13 @@ impl Server {
     }
 
     fn upload(&self, bytes: &[u8]) -> bool {
+        self.upload_named(bytes, "")
+    }
+
+    fn upload_named(&self, bytes: &[u8], name: &str) -> bool {
         let reply = self
             .runtime
-            .block_on(send(&self.router, put_map(bytes.to_vec())));
+            .block_on(send(&self.router, put_named_map(bytes.to_vec(), name)));
         assert_eq!(reply.status, StatusCode::OK);
         MapUploaded::decode(&reply.body[..]).unwrap().has_scene
     }
@@ -298,6 +303,12 @@ impl Client {
         self.ask(client_message::Body::DeleteScene(DeleteScene { scene_id }));
     }
 
+    fn delete_map(&mut self, map: &[u8]) {
+        self.ask(client_message::Body::DeleteMap(DeleteMap {
+            map_id: map_id(map),
+        }));
+    }
+
     fn set_current_scene(&mut self, scene_id: u64) {
         let set = ClientMessage {
             body: Some(client_message::Body::SetCurrentScene(SetCurrentScene {
@@ -307,6 +318,13 @@ impl Client {
         self.0
             .send(Message::Binary(set.encode_to_vec().into()))
             .unwrap();
+    }
+
+    fn expect_new_map(&mut self, map: &[u8]) {
+        assert_eq!(
+            self.next(),
+            map_added(map_asset(map, "", grid(IDENTITY, false)))
+        );
     }
 
     fn expect_new_current(&mut self, scene: Scene) {
@@ -392,12 +410,41 @@ fn grid_changed(map: &[u8], grid: Grid) -> ServerMessage {
 }
 
 fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
+    let mut maps: Vec<MapAsset> = Vec::new();
+    for scene in &scenes {
+        let id = scene.map.as_ref().unwrap().id.clone();
+        if !maps.iter().any(|m| m.id == id) {
+            maps.push(MapAsset {
+                id,
+                name: String::new(),
+                grid: scene.grid.clone(),
+            });
+        }
+    }
+    snapshot_with(scenes, current, maps)
+}
+
+fn snapshot_with(scenes: Vec<Scene>, current: u64, mut maps: Vec<MapAsset>) -> ServerMessage {
+    maps.sort_by(|a, b| a.id.cmp(&b.id));
     body(Body::Snapshot(Snapshot {
         players: Vec::new(),
         scenes,
         current_scene: current,
         tokens: Vec::new(),
+        maps,
     }))
+}
+
+fn map_asset(map: &[u8], name: &str, grid: Grid) -> MapAsset {
+    MapAsset {
+        id: map_id(map),
+        name: name.to_owned(),
+        grid: Some(grid),
+    }
+}
+
+fn map_added(map: MapAsset) -> ServerMessage {
+    body(Body::MapAdded(MapAdded { map: Some(map) }))
 }
 
 fn variant(id: u64, image: &[u8], transform: &[f64]) -> Variant {
@@ -462,22 +509,31 @@ fn new_map_starts_a_scene_for_every_connection() {
 
     server.show(PNG);
 
-    first.expect_new_current(scene(1, PNG));
-    second.expect_new_current(scene(1, PNG));
+    for client in [&mut first, &mut second] {
+        client.expect_new_map(PNG);
+        client.expect_new_current(scene(1, PNG));
+    }
 }
 
 #[test]
-fn uploading_the_current_map_again_changes_nothing() {
+fn showing_a_map_again_makes_another_scene_with_it() {
     let server = Server::start();
     let mut client = server.connect();
     client.next();
 
     server.show(PNG);
-    server.show(PNG);
     server.show(JPEG);
+    server.show(PNG);
 
+    client.expect_new_map(PNG);
     client.expect_new_current(scene(1, PNG));
+    client.expect_new_map(JPEG);
     client.expect_new_current(scene(2, JPEG));
+    client.expect_new_current(scene(3, PNG));
+    assert_eq!(
+        server.connect().next(),
+        snapshot(vec![scene(1, PNG), scene(2, JPEG), scene(3, PNG)], 3)
+    );
 }
 
 #[test]
@@ -615,6 +671,7 @@ fn unjoined_disconnect_never_broadcasts_leave() {
     std::thread::sleep(Duration::from_millis(50));
     server.show(PNG);
 
+    observer.expect_new_map(PNG);
     observer.expect_new_current(scene(1, PNG));
 }
 
@@ -645,6 +702,7 @@ fn reconnecting_within_grace_keeps_the_player_without_flicker() {
 
     std::thread::sleep(Duration::from_millis(250));
     server.show(PNG);
+    observer.expect_new_map(PNG);
     observer.expect_new_current(scene(1, PNG));
 }
 
@@ -690,6 +748,7 @@ fn ripple_broadcasts_to_other_connections_without_echo() {
         }))
     );
     server.show(PNG);
+    sender.expect_new_map(PNG);
     sender.expect_new_current(scene(1, PNG));
 }
 
@@ -738,32 +797,59 @@ fn the_grid_stays_with_its_map() {
     client.next();
 
     server.show(JPEG);
+    client.expect_new_map(JPEG);
     client.expect_new_current(scene(2, JPEG));
 
     server.drop_map(PNG, &SQUARES, true, true);
-    assert_eq!(client.next(), scene_changed(1));
+    let squares = grid(SQUARES, true);
+    client.expect_new_current(scene_with(3, PNG, squares.clone()));
     assert_eq!(
         server.connect().next(),
         snapshot(
-            vec![scene_with(1, PNG, grid(SQUARES, true)), scene(2, JPEG)],
-            1
+            vec![
+                scene_with(1, PNG, squares.clone()),
+                scene(2, JPEG),
+                scene_with(3, PNG, squares)
+            ],
+            3
         )
     );
 }
 
 #[test]
-fn uploading_alone_shows_nothing() {
+fn uploading_adds_the_map_for_everyone_without_a_scene() {
     let server = Server::start();
     let mut client = server.connect();
-    let mut other = server.connect();
     client.next();
-    other.next();
 
-    server.upload(PNG);
-    other.ripple(1.0, 2.0);
+    server.upload_named(PNG, "Goblin Caves");
+    server.upload_named(PNG, "Another name");
 
-    assert_eq!(client.next(), body(Body::Ripple(Ripple { x: 1.0, y: 2.0 })));
-    assert_eq!(server.connect().next(), snapshot(Vec::new(), 0));
+    let caves = map_asset(PNG, "Goblin Caves", grid(IDENTITY, false));
+    assert_eq!(client.next(), map_added(caves.clone()));
+    assert_eq!(
+        server.connect().next(),
+        snapshot_with(Vec::new(), 0, vec![caves])
+    );
+}
+
+#[test]
+fn map_names_are_trimmed_and_long_ones_dropped() {
+    let server = Server::start();
+    server.upload_named(PNG, " Caves ");
+    server.upload_named(JPEG, &"é".repeat(65));
+
+    assert_eq!(
+        server.connect().next(),
+        snapshot_with(
+            Vec::new(),
+            0,
+            vec![
+                map_asset(PNG, "Caves", grid(IDENTITY, false)),
+                map_asset(JPEG, "", grid(IDENTITY, false))
+            ]
+        )
+    );
 }
 
 #[test]
@@ -774,6 +860,8 @@ fn a_new_scene_arrives_with_its_grid() {
 
     server.drop_map(PNG, &SQUARES, true, true);
 
+    client.expect_new_map(PNG);
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
     client.expect_new_current(scene_with(1, PNG, grid(SQUARES, true)));
 }
 
@@ -787,6 +875,8 @@ fn scenes_that_are_not_made_current_are_added_for_everyone() {
     server.drop_map(JPEG, &SQUARES, true, false);
 
     let jpeg = scene_with(2, JPEG, grid(SQUARES, true));
+    client.expect_new_map(JPEG);
+    assert_eq!(client.next(), grid_changed(JPEG, grid(SQUARES, true)));
     assert_eq!(client.next(), scene_added(jpeg.clone()));
     assert_eq!(
         server.connect().next(),
@@ -795,7 +885,7 @@ fn scenes_that_are_not_made_current_are_added_for_everyone() {
 }
 
 #[test]
-fn realigning_the_current_map_changes_its_grid() {
+fn a_new_scene_with_another_grid_realigns_its_map() {
     let server = Server::start();
     server.show(PNG);
     let mut client = server.connect();
@@ -804,6 +894,10 @@ fn realigning_the_current_map_changes_its_grid() {
     server.drop_map(PNG, &SQUARES, true, false);
 
     assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
+    assert_eq!(
+        client.next(),
+        scene_added(scene_with(2, PNG, grid(SQUARES, true)))
+    );
 }
 
 #[test]
@@ -825,6 +919,7 @@ fn scenes_for_maps_the_room_does_not_hold_or_unusable_grids_are_ignored() {
     );
     client.create_scene(PNG, Some(grid(SQUARES, false)), true, "");
 
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, false)));
     client.expect_new_current(scene_with(1, PNG, grid(SQUARES, false)));
 }
 
@@ -888,25 +983,6 @@ fn an_unchanged_grid_is_not_sent_again() {
 }
 
 #[test]
-fn dropping_a_map_that_has_a_scene_brings_that_scene_back() {
-    let server = Server::start();
-    let mut client = server.connect();
-    client.next();
-
-    server.show(PNG);
-    server.show(JPEG);
-    server.show(PNG);
-
-    client.expect_new_current(scene(1, PNG));
-    client.expect_new_current(scene(2, JPEG));
-    assert_eq!(client.next(), scene_changed(1));
-    assert_eq!(
-        server.connect().next(),
-        snapshot(vec![scene(1, PNG), scene(2, JPEG)], 1)
-    );
-}
-
-#[test]
 fn any_scenes_grid_can_be_set() {
     let server = Server::start();
     server.show(PNG);
@@ -922,17 +998,15 @@ fn any_scenes_grid_can_be_set() {
 }
 
 #[test]
-fn grids_of_maps_without_a_scene_are_ignored() {
+fn grids_of_maps_without_a_scene_can_be_set() {
     let server = Server::start();
-    server.show(PNG);
     server.upload(JPEG);
     let mut client = server.connect();
     client.next();
 
     client.set_grid(JPEG, &SQUARES, true);
-    client.set_grid(PNG, &SQUARES, true);
 
-    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
+    assert_eq!(client.next(), grid_changed(JPEG, grid(SQUARES, true)));
 }
 
 #[test]
@@ -954,12 +1028,17 @@ fn a_scene_made_without_a_grid_keeps_the_maps_grid() {
 
     client.create_scene(PNG, None, true, "");
 
-    assert_eq!(client.next(), scene_changed(1));
+    let squares = grid(SQUARES, true);
+    client.expect_new_current(scene_with(3, PNG, squares.clone()));
     assert_eq!(
         server.connect().next(),
         snapshot(
-            vec![scene_with(1, PNG, grid(SQUARES, true)), scene(2, JPEG)],
-            1
+            vec![
+                scene_with(1, PNG, squares.clone()),
+                scene(2, JPEG),
+                scene_with(3, PNG, squares)
+            ],
+            3
         )
     );
 }
@@ -978,6 +1057,7 @@ fn the_grid_carries_its_scale() {
 
     client.create_scene(PNG, Some(leagues.clone()), true, "");
 
+    assert_eq!(client.next(), grid_changed(PNG, leagues.clone()));
     client.expect_new_current(scene_with(1, PNG, leagues));
 }
 
@@ -1028,9 +1108,13 @@ fn scenes_keep_the_name_they_were_made_with() {
         name: "Goblin Caves".to_owned(),
         ..scene(1, PNG)
     };
+    let elsewhere = Scene {
+        name: "Somewhere else".to_owned(),
+        ..scene(2, PNG)
+    };
     assert_eq!(client.next(), scene_added(caves.clone()));
-    assert_eq!(client.next(), scene_changed(1));
-    assert_eq!(server.connect().next(), snapshot(vec![caves], 1));
+    client.expect_new_current(elsewhere.clone());
+    assert_eq!(server.connect().next(), snapshot(vec![caves, elsewhere], 2));
 }
 
 #[test]
@@ -1729,8 +1813,57 @@ fn deleting_a_scene_keeps_its_map() {
         client.next(),
         body(Body::SceneDeleted(SceneDeleted { scene_id: 1 }))
     );
-    assert_eq!(server.connect().next(), snapshot(vec![scene(2, JPEG)], 2));
+    assert_eq!(
+        server.connect().next(),
+        snapshot_with(
+            vec![scene(2, JPEG)],
+            2,
+            vec![
+                map_asset(PNG, "", grid(IDENTITY, false)),
+                map_asset(JPEG, "", grid(IDENTITY, false))
+            ]
+        )
+    );
     assert_eq!(server.status_of(&map_path(PNG)), StatusCode::OK);
+    assert!(!server.upload(PNG));
+}
+
+#[test]
+fn deleting_a_map_deletes_it_and_every_scene_on_it_for_everyone() {
+    let server = Server::start();
+    server.show(PNG);
+    server.show(JPEG);
+    server.show(PNG);
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.delete_map(WEBP);
+    sender.delete_map(PNG);
+
+    for client in [&mut sender, &mut observer] {
+        assert_eq!(
+            client.next(),
+            body(Body::SceneDeleted(SceneDeleted { scene_id: 1 }))
+        );
+        assert_eq!(
+            client.next(),
+            body(Body::SceneDeleted(SceneDeleted { scene_id: 3 }))
+        );
+        assert_eq!(
+            client.next(),
+            body(Body::MapDeleted(MapDeleted {
+                map_id: map_id(PNG)
+            }))
+        );
+    }
+    assert_eq!(server.connect().next(), snapshot(vec![scene(2, JPEG)], 0));
+    assert_eq!(server.status_of(&map_path(PNG)), StatusCode::NOT_FOUND);
+
+    let server = server.restart();
+    assert_eq!(server.connect().next(), snapshot(vec![scene(2, JPEG)], 0));
+    assert_eq!(server.status_of(&map_path(PNG)), StatusCode::NOT_FOUND);
     assert!(!server.upload(PNG));
 }
 
@@ -1748,7 +1881,17 @@ fn deleting_the_current_scene_leaves_no_scene() {
         client.next(),
         body(Body::SceneDeleted(SceneDeleted { scene_id: 2 }))
     );
-    assert_eq!(server.connect().next(), snapshot(vec![scene(1, PNG)], 0));
+    assert_eq!(
+        server.connect().next(),
+        snapshot_with(
+            vec![scene(1, PNG)],
+            0,
+            vec![
+                map_asset(PNG, "", grid(IDENTITY, false)),
+                map_asset(JPEG, "", grid(IDENTITY, false))
+            ]
+        )
+    );
 }
 
 #[test]
@@ -1757,14 +1900,14 @@ fn changes_are_numbered_and_snapshots_say_how_far_they_reach() {
     assert_eq!(server.connect().next_sequenced().seq, 0);
     server.show(PNG);
     let mut client = server.connect();
-    assert_eq!(client.next_sequenced().seq, 2);
+    assert_eq!(client.next_sequenced().seq, 3);
 
     client.set_grid(PNG, &SQUARES, true);
 
     let changed = client.next_sequenced();
     assert!(matches!(changed.body, Some(Body::GridChanged(_))));
-    assert_eq!(changed.seq, 3);
-    assert_eq!(server.connect().next_sequenced().seq, 3);
+    assert_eq!(changed.seq, 4);
+    assert_eq!(server.connect().next_sequenced().seq, 4);
 }
 
 #[test]
@@ -1781,7 +1924,7 @@ fn ripples_are_not_numbered() {
     let ripple = observer.next_sequenced();
     assert!(matches!(ripple.body, Some(Body::Ripple(_))));
     assert_eq!(ripple.seq, 0);
-    assert_eq!(server.connect().next_sequenced().seq, 2);
+    assert_eq!(server.connect().next_sequenced().seq, 3);
 }
 
 #[test]
@@ -1803,6 +1946,7 @@ fn a_joiners_snapshot_reaches_the_join_others_were_told_about() {
 #[test]
 fn the_room_survives_a_restart() {
     let server = Server::start();
+    server.upload_named(PNG, "Town");
     server.show(PNG);
     server.show(JPEG);
     server.upload_token(WEBP);
@@ -1829,6 +1973,14 @@ fn the_room_survives_a_restart() {
             }],
             current_scene: 2,
             tokens: vec![token(1, WEBP, "Goblin")],
+            maps: {
+                let mut maps = vec![
+                    map_asset(PNG, "Town", grid(IDENTITY, false)),
+                    map_asset(JPEG, "", grid(IDENTITY, false)),
+                ];
+                maps.sort_by(|a, b| a.id.cmp(&b.id));
+                maps
+            },
         }))
     );
     assert_eq!(server.status_of(&map_path(PNG)), StatusCode::OK);

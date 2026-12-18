@@ -76,6 +76,20 @@ pub fn put_map(body: impl Into<Body>) -> Request<Body> {
     Request::put("/api/map").body(body.into()).unwrap()
 }
 
+pub fn put_named_map(body: impl Into<Body>, name: &str) -> Request<Body> {
+    let query: String = name
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' => (b as char).to_string(),
+            b' ' => "+".to_owned(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    Request::put(format!("/api/map?name={query}"))
+        .body(body.into())
+        .unwrap()
+}
+
 pub fn put_token(body: impl Into<Body>) -> Request<Body> {
     Request::put("/api/token").body(body.into()).unwrap()
 }

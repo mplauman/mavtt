@@ -9,19 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Edit and delete assets**
-  - Outcome: scenes and tokens in the Asset Rail get edit and delete
-    buttons. Edit reopens the alignment dialog for a scene's map, or the
-    sizing dialog for a token. Delete asks to confirm first. Neither is
-    undoable: the library sits outside play. Deleting the current scene
-    leaves everyone with no scene
-  - Work: messages to change a token's size and to delete scenes and tokens;
-    the buttons and the confirmation
-  - Decisions: none open. Deleting a token removes its placements from every
-    scene, and the confirmation says how many there are on how many scenes.
-    Deleting a scene deletes its map image too. Any scene's grid can be
-    edited, not only the current one's; an edited token's size applies to
-    its placements everywhere
 - [x] **Token variants**
   - Outcome: a token holds one or more images. Dropping images onto a token
     in the Asset Rail adds them as variants, and dragging the token onto the
@@ -47,6 +34,18 @@ decisions it needs before the work starts.
     Maps outlive their scenes: deleting a scene keeps its map image, for new
     scenes or as training data, which replaces part of
     [asset editing](../docs/decisions/2026-12-18-asset-editing.md)
+- [x] **Maps in the Asset Rail**
+  - Outcome: the Asset Rail lists maps beside scenes and tokens, under
+    collapsible Scenes, Maps and Tokens headings (only Tokens open at first).
+    Dragging a map onto the canvas makes a new scene with it. Maps can be
+    realigned and deleted
+  - Work: maps with names in the snapshot and their own messages; every
+    `CreateScene` making a new scene; `DeleteMap`; a migration naming stored
+    maps; the headings, remembered per browser
+  - Decisions: none open. Maps are named after their files, and every scene
+    made is a new one, even from a dropped image whose map has scenes
+    ([maps as assets](../docs/decisions/2026-12-18-maps-as-assets.md)).
+    Deleting a map deletes its scenes
 
 ## Inbox
 
@@ -68,11 +67,7 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - A pop-out asset manager for upkeep the Asset Rail shouldn't carry: bulk
   editing, detailed variant and metadata editing, cleanup. The rail only
   needs entry points into it
-- Maps as assets in the Asset Rail alongside scenes (revisits "Maps are not
-  assets" in [asset library](../docs/decisions/2026-12-13-asset-library.md)):
-  dragging a map onto the canvas creates a new scene with it (e.g. reuse a
-  gridded-square image to spin up fresh scenes to draw on). The grid stays
-  on the map; a scene could later get an optional grid that overrides it
+- A scene's own grid, overriding its map's, for scenes that share a map
 - GM view: a local mode for the GM's tools and view of the screen (e.g. see
   hidden tokens faded, edit fog), not a permission. No password or server-side
   role; anyone can switch to it. Enables invisible tokens and maybe fog of war

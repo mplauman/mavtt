@@ -146,6 +146,10 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             connection.room.delete_scene(delete.scene_id);
                             None
                         }
+                        Ok(Some(client_message::Body::DeleteMap(delete))) => {
+                            connection.room.delete_map(&delete.map_id);
+                            None
+                        }
                         Ok(Some(client_message::Body::SetCurrentScene(set))) => {
                             connection.room.set_current_scene(set.scene_id);
                             None

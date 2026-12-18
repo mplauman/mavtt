@@ -3,6 +3,7 @@ import { type MessageInitShape, create, fromBinary, toBinary } from "@bufbuild/p
 import {
   ClientMessageSchema,
   type Grid as ProtoGrid,
+  type MapAsset,
   type PlacedToken,
   PlacedTokenSchema,
   type Player as ProtoPlayer,
@@ -20,6 +21,8 @@ export type RoomStatus = "connecting" | "connected" | "reconnecting";
 export type Player = { id: string; name: string };
 
 export type SceneSummary = { id: string; name: string; mapId: string };
+
+export type MapSummary = { id: string; name: string; grid: Grid };
 
 export type VariantSummary = { id: string; imageId: string; transform: Matrix };
 
@@ -47,6 +50,7 @@ export type RoomEvents = {
   onMap(id: string | null): void;
   onGrid(grid: Grid | null): void;
   onScenes(scenes: SceneSummary[], current: string | null): void;
+  onMaps(maps: MapSummary[]): void;
   onTokens(tokens: TokenSummary[]): void;
   onPlaced(placed: Placed[]): void;
   onPlayers(players: Player[]): void;
@@ -62,6 +66,9 @@ export type Room = {
   setGrid(grid: Grid, sceneId?: string): void;
   sceneGrid(sceneId: string): Grid | null;
   createScene(mapId: Uint8Array, grid: Grid | null, current: boolean, name: string): void;
+  sceneFromMap(mapId: string): void;
+  setMapGrid(mapId: string, grid: Grid): void;
+  deleteMap(mapId: string): void;
   showScene(id: string): void;
   createToken(token: NewToken): void;
   sizeToken(tokenId: string, fit: TokenFit): void;
@@ -102,6 +109,10 @@ const fromGrid = (grid: Grid) => ({
   unit: grid.unit,
 });
 
+export function fromHex(hex: string): Uint8Array {
+  return Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
+}
+
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
 
@@ -129,6 +140,11 @@ const toSummary = (scene: Scene): SceneSummary => ({
   mapId: scene.map ? toHex(scene.map.id) : "",
 });
 
+const toMapSummary = (map: MapAsset): MapSummary => ({ id: toHex(map.id), name: map.name, grid: toGrid(map.grid) });
+
+const byName = (a: MapAsset, b: MapAsset) =>
+  a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || toHex(a.id).localeCompare(toHex(b.id));
+
 function upsertPlayer(list: Player[], player: Player): Player[] {
   const index = list.findIndex((p) => p.id === player.id);
   if (index === -1) return [...list, player];
@@ -144,6 +160,7 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
   let scenes: Scene[] = [];
   let currentScene = BigInt(0);
   let tokens: Token[] = [];
+  let maps: MapAsset[] = [];
   const held = new Map<bigint, Spot>();
   let history: History = EMPTY;
   const requests = new Set<bigint>();
@@ -173,6 +190,10 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
   };
 
   const reportTokens = () => events.onTokens(tokens.map(toTokenSummary));
+
+  const reportMaps = () => events.onMaps(maps.map(toMapSummary));
+
+  const mapOf = (mapId: string) => maps.find((m) => toHex(m.id) === mapId);
 
   const current = () => scenes.find((s) => s.id === currentScene && s.map);
 
@@ -267,8 +288,10 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
           scenes = message.body.value.scenes;
           enterScene(message.body.value.currentScene);
           tokens = message.body.value.tokens;
+          maps = [...message.body.value.maps].sort(byName);
           events.onStatus("connected");
           reportScenes();
+          reportMaps();
           reportTokens();
           showCurrent();
           events.onPlayers(currentPlayers);
@@ -279,6 +302,20 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
             scenes = [...scenes, added];
             reportScenes();
           }
+          break;
+        }
+        case "mapAdded": {
+          const added = message.body.value.map;
+          if (added && !maps.some((m) => sameBytes(m.id, added.id))) {
+            maps = [...maps, added].sort(byName);
+            reportMaps();
+          }
+          break;
+        }
+        case "mapDeleted": {
+          const { mapId } = message.body.value;
+          maps = maps.filter((m) => !sameBytes(m.id, mapId));
+          reportMaps();
           break;
         }
         case "tokenAdded": {
@@ -367,6 +404,8 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
         case "gridChanged": {
           const { mapId, grid } = message.body.value;
           scenes = scenes.map((s) => (s.map && sameBytes(s.map.id, mapId) ? { ...s, grid } : s));
+          maps = maps.map((m) => (sameBytes(m.id, mapId) ? { ...m, grid } : m));
+          reportMaps();
           if (currentMap && sameBytes(mapId, currentMap)) {
             events.onGrid(toGrid(grid));
           }
@@ -466,6 +505,19 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
           },
         },
       }),
+    sceneFromMap: (mapId) => {
+      const map = mapOf(mapId);
+      if (!map) return;
+      send({ body: { case: "createScene", value: { mapId: map.id, current: true, name: map.name } } });
+    },
+    setMapGrid: (mapId, grid) => {
+      const map = mapOf(mapId);
+      if (map) send({ body: { case: "setGrid", value: { mapId: map.id, grid: fromGrid(grid) } } });
+    },
+    deleteMap: (mapId) => {
+      const map = mapOf(mapId);
+      if (map) send({ body: { case: "deleteMap", value: { mapId: map.id } } });
+    },
     createToken: (token) =>
       send({ body: { case: "createToken", value: { ...token, transform: [...token.transform] } } }),
     sizeToken: (tokenId, { width, height, fits }) =>

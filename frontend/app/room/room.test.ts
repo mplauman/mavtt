@@ -4,6 +4,7 @@ import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   ClientMessageSchema,
   type Grid as ProtoGrid,
+  type MapAsset,
   type PlacedToken,
   type Player,
   type Scene,
@@ -77,7 +78,8 @@ class FakeSocket {
       message.body.case === "addVariants" ||
       message.body.case === "removeVariant" ||
       message.body.case === "deleteToken" ||
-      message.body.case === "deleteScene"
+      message.body.case === "deleteScene" ||
+      message.body.case === "deleteMap"
     ) {
       const value: Record<string, unknown> = { ...message.body.value };
       delete value.$typeName;
@@ -153,9 +155,16 @@ const snapshotOf = (
   currentScene: bigint,
   players: Player[] = [],
   tokens: Token[] = [],
+  maps: MapAsset[] = [],
 ): ServerMessage["body"] => ({
   case: "snapshot",
-  value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players, tokens },
+  value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players, tokens, maps },
+});
+const mapAsset = (id: Uint8Array, name: string, grid?: ProtoGrid): MapAsset => ({
+  $typeName: "mavtt.v1.MapAsset",
+  id,
+  name,
+  grid,
 });
 const variant = (id: bigint, imageId: Uint8Array): Variant => ({
   $typeName: "mavtt.v1.Variant",
@@ -217,6 +226,7 @@ beforeEach(() => {
     onGrid: vi.fn<RoomEvents["onGrid"]>(),
     onScenes: vi.fn<RoomEvents["onScenes"]>(),
     onTokens: vi.fn<RoomEvents["onTokens"]>(),
+    onMaps: vi.fn<RoomEvents["onMaps"]>(),
     onPlaced: vi.fn<RoomEvents["onPlaced"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onHistory: vi.fn<RoomEvents["onHistory"]>(),
@@ -1137,4 +1147,41 @@ test("deletes scenes, leaving no scene when the current one goes", () => {
   expect(events.onScenes).toHaveBeenLastCalledWith([], null);
   expect(events.onMap).toHaveBeenLastCalledWith(null);
   expect(events.onPlaced).toHaveBeenLastCalledWith([]);
+});
+
+const THIRD_ID = new Uint8Array(32).fill(0x01);
+
+test("reports the room's maps sorted by name, and keeps them up to date", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshotOf([], BigInt(0), [], [], [mapAsset(ID, "town"), mapAsset(OTHER_ID, "Caves", protoGrid(SQUARES, true))]));
+  expect(events.onMaps).toHaveBeenLastCalledWith([
+    { id: "cd".repeat(32), name: "Caves", grid: { transform: SQUARES, show: true, distance: 5, unit: "ft" } },
+    { id: HEX, name: "town", grid: DEFAULT_GRID },
+  ]);
+
+  latest().receive({ case: "mapAdded", value: { $typeName: "mavtt.v1.MapAdded", map: mapAsset(THIRD_ID, "Dungeon") } });
+  expect(events.onMaps.mock.lastCall?.[0].map((m) => m.name)).toEqual(["Caves", "Dungeon", "town"]);
+
+  latest().receive(gridChanged(ID, protoGrid(SQUARES, false)));
+  expect(events.onMaps.mock.lastCall?.[0][2].grid.transform).toEqual(SQUARES);
+
+  latest().receive({ case: "mapDeleted", value: { $typeName: "mavtt.v1.MapDeleted", mapId: OTHER_ID } });
+  expect(events.onMaps.mock.lastCall?.[0].map((m) => m.name)).toEqual(["Dungeon", "town"]);
+});
+
+test("a map makes a new current scene named after it, and can be realigned or deleted", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshotOf([], BigInt(0), [], [], [mapAsset(ID, "Town map")]));
+
+  room.sceneFromMap(HEX);
+  room.sceneFromMap("ff".repeat(32));
+  expect(latest().scenes).toEqual([{ mapId: ID, grid: undefined, current: true, name: "Town map" }]);
+
+  room.setMapGrid(HEX, { transform: SQUARES, show: true, distance: 5, unit: "ft" });
+  expect(latest().grids).toEqual([{ mapId: ID, grid: protoGrid(SQUARES, true) }]);
+
+  room.deleteMap(HEX);
+  expect(latest().library).toEqual([{ case: "deleteMap", mapId: ID }]);
 });

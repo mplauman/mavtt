@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 12;
+  PROTOCOL_VERSION_CURRENT = 13;
 }
 
 message ServerMessage {
@@ -26,6 +26,8 @@ message ServerMessage {
     TokenChanged token_changed = 14;
     TokenDeleted token_deleted = 15;
     SceneDeleted scene_deleted = 16;
+    MapAdded map_added = 18;
+    MapDeleted map_deleted = 19;
   }
 }
 
@@ -39,6 +41,7 @@ message Snapshot {
   repeated Scene scenes = 3;
   uint64 current_scene = 4;
   repeated Token tokens = 5;
+  repeated MapAsset maps = 6;
 }
 
 message Player {
@@ -148,6 +151,20 @@ message MapRef {
   bytes id = 1;
 }
 
+message MapAsset {
+  bytes id = 1;
+  string name = 2;
+  Grid grid = 3;
+}
+
+message MapAdded {
+  MapAsset map = 1;
+}
+
+message MapDeleted {
+  bytes map_id = 1;
+}
+
 message ClientMessage {
   reserved 8;
   oneof body {
@@ -165,6 +182,7 @@ message ClientMessage {
     DeleteScene delete_scene = 13;
     AddVariants add_variants = 14;
     RemoveVariant remove_variant = 15;
+    DeleteMap delete_map = 16;
   }
 }
 
@@ -227,6 +245,10 @@ message DeleteToken {
 
 message DeleteScene {
   uint64 scene_id = 1;
+}
+
+message DeleteMap {
+  bytes map_id = 1;
 }
 
 message PlaceToken {

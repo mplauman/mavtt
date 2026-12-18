@@ -31,15 +31,18 @@ follows from that.
   into the Party Pill for people who use hotkeys; it then still shows when a
   tool other than the default is active.
 - **Asset Rail**: the [asset library](decisions/2026-12-13-asset-library.md)
-  of tokens and scenes, full height along the right edge, over the map. Rests
-  as a slim strip of thumbnails ready to drag, and expands to browse, showing
-  names beside the thumbnails without moving them. Drag an asset onto the
+  of scenes, maps and tokens, full height along the right edge, over the map.
+  Rests as a slim strip of thumbnails ready to drag, and expands to browse,
+  showing names beside the thumbnails without moving them. Scenes, Maps and
+  Tokens each sit under a **section heading** that opens or closes them;
+  Tokens starts open, the others closed
+  ([decision](decisions/2026-12-18-maps-as-assets.md)). Drag an asset onto the
   canvas to use it.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
 - **Alignment dialog**: opens after dropping new maps, to line each one's grid
-  up before anyone sees it, or from a scene's edit button to fix it; closes on
-  confirm or cancel.
+  up before anyone sees it, or from a scene's or map's edit button to fix it;
+  closes on confirm or cancel.
 - **Sizing dialog**: opens after dropping new token images on the Asset Rail,
   or on a token there to add them as its variants, to fit each one to its
   squares before anyone sees it, or from a token's edit button to fix it;
@@ -57,8 +60,8 @@ follows from that.
   is cancelled, unless pinned.
 - **Peek**: hovering a collapsed surface shows it until the pointer leaves.
 - **Import mode**: while an image file is dragged in from the desktop, the
-  Asset Rail expands to show where it can be dropped: on the rail for a new
-  token, on a token for new variants of it. The canvas stays a drop
+  Asset Rail expands, opening Tokens, to show where it can be dropped: on the
+  rail for a new token, on a token for new variants of it. The canvas stays a drop
   target for new scenes ([decision](decisions/2026-12-12-desktop-image-drops.md)).
   The rail auto-collapses on drop or cancel.
 

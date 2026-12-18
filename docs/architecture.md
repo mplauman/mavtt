@@ -11,7 +11,8 @@ and the frontend's static files for every other path.
 The [room](../backend/src/room.rs) holds maps and scenes
 ([decision](decisions/2026-12-17-many-scenes-revised.md)), kept on disk as
 described under [storage](#storage). Each map
-keeps its grid; each scene has a server-assigned id and a name, and refers to
+keeps a name and its grid, shared by every scene on it
+([decision](decisions/2026-12-18-maps-as-assets.md)); each scene has a server-assigned id and a name, and refers to
 a map. One scene is current. Token images are kept apart from maps; each token
 has a server-assigned id, a name, a footprint in squares, and one or more
 variants, each with a server-assigned id, its image and how that image fits
@@ -25,11 +26,13 @@ middle of its footprint in map pixels
 edited and deleted ([decision](decisions/2026-12-18-asset-editing.md)):
 deleting a token drops its images and its placements everywhere, and deleting
 a scene keeps its map and grid
-([decision](decisions/2026-12-18-persistence.md)). Removing a variant drops
+([decision](decisions/2026-12-18-persistence.md)). Maps can be realigned and
+deleted too; deleting a map deletes its image and every scene on it. Removing a variant drops
 its image and its placements everywhere.
-Uploading a map only stores it, reporting whether it has a scene; a
-client then makes (or reuses) a scene for it, optionally current
-([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is a
+Uploading a map stores it and tells everyone, reporting whether it has a
+scene; a client then makes a new scene for it, optionally current
+([decision](decisions/2026-12-12-map-upload-revised.md)). Every scene made is
+a new one, even for a map that has scenes already. Every change is a
 pure step on its state that returns the events to broadcast to the room's
 WebSocket connections ([decision](decisions/2026-12-18-commands-and-events.md)). It also lists the players: connections
 that have joined with a name, told apart by a server-assigned id and matched
@@ -44,7 +47,7 @@ Everything stored lives in the directory `DATA_DIR` names
 
 - `room.redb`, a [redb](https://github.com/cberner/redb) database written by
   [`store.rs`](../backend/src/store.rs): the room (version, current scene, id
-  counters), maps with their grids, scenes with their placements, and tokens
+  counters), maps with their names and grids, scenes with their placements, and tokens
   with their variants, each a message from
   [`store.proto`](../proto/mavtt/v1/store.proto)
 - `maps/<sha256>` and `tokens/<sha256>`, the uploaded images, written by
@@ -52,14 +55,15 @@ Everything stored lives in the directory `DATA_DIR` names
 
 The room still holds every record in memory. Each change marks the records it
 touched, and about a second later one transaction saves them; shutdown saves
-whatever is left. Startup migrates older data, refuses newer data, and
-deletes token images no token uses.
+whatever is left, deleting the images of deleted maps first. Startup migrates
+older data, refuses newer data, and deletes token images no token uses.
 
 ### API
 
-- `PUT /api/map` - store the raw image in the body without showing it:
-  PNG, JPEG or WebP, at most 50 MiB
-  ([decision](decisions/2026-12-12-map-upload-revised.md));
+- `PUT /api/map?name=<name>` - store the raw image in the body as a map
+  without making a scene: PNG, JPEG or WebP, at most 50 MiB
+  ([decision](decisions/2026-12-12-map-upload-revised.md)). A new map takes
+  the URL-encoded name, trimmed, if it is at most 64 characters;
   `200` with a protobuf `MapUploaded` (its id, and whether it has a scene) on
   success, `413` if too large, `415` if not a supported image
 - `GET /api/map/<id>` - the map whose SHA-256 is `<id>` (64 lowercase hex
@@ -81,8 +85,9 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 
 1. `Hello` with the protocol version
 2. `Snapshot` of the room: every scene, the current scene's id (0 if none),
-   every token, and the players. Scenes carry their id, name, map, map's grid
-   ([decision](decisions/2026-12-16-grid-transform.md)) and placed tokens
+   every map, every token, and the players. Scenes carry their id, name, map,
+   map's grid ([decision](decisions/2026-12-16-grid-transform.md)) and placed
+   tokens; maps their id, name and grid
 3. `SceneAdded` whenever someone makes a new scene, with `CreateScene`
 4. `SceneChanged` with the scene's id whenever another scene becomes current,
    with `CreateScene` or `SetCurrentScene`; always after that scene's
@@ -110,7 +115,11 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 14. `TokenDeleted` with the token's id whenever someone deletes it, with
     `DeleteToken`; its placements are gone from every scene
 15. `SceneDeleted` with the scene's id whenever someone deletes it, with
-    `DeleteScene`; if it was current, no scene is
+    `DeleteScene` or `DeleteMap`; if it was current, no scene is
+16. `MapAdded` with the map's id, name and grid whenever someone uploads a
+    map the room didn't hold
+17. `MapDeleted` with the map's id whenever someone deletes it, with
+    `DeleteMap`, after a `SceneDeleted` for each of its scenes
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -125,17 +134,17 @@ connection without storing it.
 
 The client sends `SetGrid` with a map id and the whole grid: transform, show
 flag (the map's default) and scale (distance per square and unit), from
-editing any scene. The server ignores it unless the map
-has a scene, the transform is 9 finite numbers with a non-zero
+editing any scene or map. The server ignores it unless it holds the map, the
+transform is 9 finite numbers with a non-zero
 determinant (empty means identity), the distance is a finite number above 0
 and the unit is at most 16 characters.
 
 The client sends `CreateScene` with an uploaded map's id, its grid (unset
 keeps the map's own), whether to make it current, and a name for a new scene:
-once the alignment dialog is confirmed, or to switch to a dropped map that
-already has a scene. The server ignores it unless it holds the map, the grid,
-if set, is usable, and the name is at most 64 characters once trimmed. A map
-that already has a scene keeps it, with its name.
+once the alignment dialog is confirmed, for a dropped map that already has a
+scene, or with the map's name when a map is dragged from the Asset Rail onto
+the canvas. The server ignores it unless it holds the map, the grid, if set,
+is usable, and the name is at most 64 characters once trimmed.
 
 The client sends `CreateToken` with an uploaded token image's id, a name, its
 footprint (width and height in squares) and a transform from footprint points
@@ -160,8 +169,9 @@ server ignores unknown tokens, unchanged sizes and fits, sizes `CreateToken`
 would refuse and messages with any unusable fit, and fits for variants the
 token doesn't have.
 
-The client sends `DeleteToken` or `DeleteScene` with an id once a deletion is
-confirmed in the Asset Rail. The server ignores ids it doesn't hold.
+The client sends `DeleteToken`, `DeleteScene` or `DeleteMap` with an id once a
+deletion is confirmed in the Asset Rail. The server ignores ids it doesn't
+hold.
 
 The client sends `SetCurrentScene` with a scene's id when a scene is dragged
 from the Asset Rail onto the canvas. The server ignores ids it doesn't hold.
@@ -208,12 +218,13 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
-  ripples, grid changes, new scenes, scene switches, new tokens,
+  ripples, grid changes, new scenes (from a map by its name, too), scene
+  switches, new tokens,
   placements of random variants and moves, removes tokens, resizes and
-  deletes tokens and scenes, adds and removes variants, undoes and redoes this
+  deletes tokens, scenes and maps, adds and removes variants, undoes and redoes this
   page's own token placements, moves and deletes (forgetting all of that
   history once a token or variant in it is removed), and
-  reports the scenes, tokens, the current map id and grid, the current
+  reports the scenes, maps (by name), tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. `G` shows or
@@ -232,20 +243,25 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   ([decision](decisions/2026-12-12-player-names.md))
 - [`AssetRail`](../frontend/app/rail/asset-rail.tsx), full height on the
   right over the map, lists the room's scenes by their map images, the current
-  one outlined, then its tokens by their first variant, with names in a
-  tooltip. Scenes and tokens can be dragged onto the map. Expanding it shows
+  one outlined, then its maps, then its tokens by their first variant, with
+  names in a tooltip. Each group sits under a heading that opens and closes
+  it; Scenes and Maps start closed and Tokens open, each browser remembers
+  them ([`sections.ts`](../frontend/app/rail/sections.ts)), Tokens opens in
+  import mode, and empty groups have no heading. Scenes, maps and tokens can
+  be dragged onto the map. Expanding it shows
   the names beside the thumbnails; it collapses again after a drag. While
   files are dragged in it expands to invite them (import mode); new images
   dropped on it open the sizing dialog and become tokens once it is
   confirmed, or variants of the token they were dropped on, fitted at its
-  size, and the map leaves those drops alone. Expanded, each scene and token
-  has edit and delete buttons: edit reopens the alignment or sizing dialog
-  where it was left, for every variant of a token, and delete asks to confirm,
-  saying how many placements a token has on how many scenes. A token with
+  size, and the map leaves those drops alone. Expanded, each scene, map and
+  token has edit and delete buttons: edit reopens the alignment or sizing
+  dialog where it was left, for every variant of a token, and delete asks to
+  confirm, saying how many placements a token has on how many scenes, or how
+  many scenes go with a map. A token with
   several variants also shows their count, which opens a flyout listing them;
   removing one asks to confirm the same way.
-  [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene and token
-  drag types, kept apart from desktop file drops, and names assets after
+  [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene, map and
+  token drag types, kept apart from desktop file drops, and names assets after
   their files;
   [`tokens.ts`](../frontend/app/rail/tokens.ts) uploads dropped images
 - [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
@@ -270,10 +286,12 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   [`tools.ts`](../frontend/app/tools/tools.ts) holds the chosen tool, and
   switches to the ruler while `R` is held
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id
-  and uploads images dropped onto the page, unless the Asset Rail took them. A map that already has a scene
-  switches to it; new ones open the alignment dialog, and become scenes on
-  confirm. A scene dragged from the Asset Rail onto it becomes current; a
-  token dragged onto a shown map is placed where it lands. Dragging a placed
+  and uploads images dropped onto the page, named after their files, unless
+  the Asset Rail took them. A map that already has a scene gets another one
+  straight away; new ones open the alignment dialog, and become scenes on
+  confirm. A scene dragged from the Asset Rail onto it becomes current; a map
+  dragged onto it becomes a new current scene; a token dragged onto a shown
+  map is placed where it lands. Dragging a placed
   token by its footprint moves it for everyone, with the rest of the
   selection if it's selected, showing only the mover a ruler from where it
   started; dragging elsewhere pans. With
@@ -289,7 +307,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   load. Top right, the map's grid settings: show grid in play, the map's
   default for everyone (unticked by default), and a list sets what a square measures (5ft by default). Bottom
   left, make current is ticked on the first map (hidden when editing a
-  scene, which starts from its map's grid), and on at most one
+  scene or map, which starts from the map's grid), and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
   grid transform and back, and holds the dialog's steps, independent of React;
   [`grid-overlay.ts`](../frontend/app/map/grid-overlay.ts) draws the dialogs'

@@ -4,7 +4,7 @@ import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useR
 
 import { tokenImageUrl } from "../api";
 import { hasFiles, useFileDrag } from "../drop/file-drag";
-import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, isDrag } from "../rail/assets";
+import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, droppedMapId, isDrag } from "../rail/assets";
 import type { Placed, TokenMove, TokenSummary } from "../room/room";
 import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
@@ -40,6 +40,7 @@ type Props = {
   onExpireRipples?: (now: number) => void;
   onCreateScenes?: (scenes: NewScene[]) => void;
   onShowScene?: (id: string) => void;
+  onSceneFromMap?: (mapId: string) => void;
   tokens?: TokenSummary[];
   placed?: Placed[];
   onPlaceToken?: (tokenId: string, at: Point) => void;
@@ -56,6 +57,7 @@ export function MapView({
   onExpireRipples,
   onCreateScenes,
   onShowScene,
+  onSceneFromMap,
   tokens = [],
   placed = [],
   onPlaceToken,
@@ -252,26 +254,35 @@ export function MapView({
       setUploadError(null);
       setUploading(true);
       const ids = new Map<Blob, Uint8Array>();
-      const known: Uint8Array[] = [];
+      const known: { id: Uint8Array; image: Blob }[] = [];
       for (const image of images) {
-        const result = await uploadMap(image);
+        const result = await uploadMap(image, nameOf(image));
         if (!result.ok) {
           busy.current = false;
           setUploading(false);
           setUploadError(uploadMessages[result.error]);
           return;
         }
-        if (result.hasScene) known.push(result.id);
+        if (result.hasScene) known.push({ id: result.id, image });
         else ids.set(image, result.id);
       }
       setUploading(false);
 
       const fresh = images.filter((image) => ids.has(image));
+      if (known.length > 0) {
+        createScenes.current?.(
+          known.map(({ id, image }, i) => ({
+            mapId: id,
+            grid: null,
+            current: fresh.length === 0 && i === 0,
+            name: nameOf(image),
+          })),
+        );
+      }
       if (fresh.length > 0) {
         setDropped({ images: fresh, ids });
       } else {
         busy.current = false;
-        createScenes.current?.([{ mapId: known[0], grid: null, current: true, name: "" }]);
       }
     };
 
@@ -301,12 +312,14 @@ export function MapView({
   };
 
   const accepts = (event: ReactDragEvent) =>
-    isDrag(event.dataTransfer, SCENE_DRAG_TYPE) || (shown && isDrag(event.dataTransfer, TOKEN_DRAG_TYPE));
+    isDrag(event.dataTransfer, SCENE_DRAG_TYPE) ||
+    isDrag(event.dataTransfer, MAP_DRAG_TYPE) ||
+    (shown && isDrag(event.dataTransfer, TOKEN_DRAG_TYPE));
 
   const onAssetDragOver = (event: ReactDragEvent) => {
     if (!accepts(event)) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = isDrag(event.dataTransfer, TOKEN_DRAG_TYPE) ? "copy" : "move";
+    event.dataTransfer.dropEffect = isDrag(event.dataTransfer, SCENE_DRAG_TYPE) ? "move" : "copy";
   };
 
   const onAssetDrop = (event: ReactDragEvent) => {
@@ -314,6 +327,8 @@ export function MapView({
     event.preventDefault();
     const sceneId = droppedId(event.dataTransfer, SCENE_DRAG_TYPE);
     if (sceneId) onShowScene?.(sceneId);
+    const mapId = droppedMapId(event.dataTransfer);
+    if (mapId) onSceneFromMap?.(mapId);
     const tokenId = droppedId(event.dataTransfer, TOKEN_DRAG_TYPE);
     if (tokenId && camera.current) {
       const rect = event.currentTarget.getBoundingClientRect();

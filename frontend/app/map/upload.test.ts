@@ -21,6 +21,15 @@ test("uploadMap sends the image as the body of a PUT and returns its id", async 
   expect(fetch).toHaveBeenCalledWith("/api/map", { method: "PUT", body: image });
 });
 
+test("uploadMap names the map in the query", async () => {
+  const body = toBinary(MapUploadedSchema, create(MapUploadedSchema, { map: { id: new Uint8Array([1]) } }));
+  const fetch = vi.fn().mockResolvedValue(new Response(body.slice(), { status: 200 }));
+  vi.stubGlobal("fetch", fetch);
+
+  await uploadMap(image, "Goblin Caves & Co");
+  expect(fetch).toHaveBeenCalledWith("/api/map?name=Goblin%20Caves%20%26%20Co", { method: "PUT", body: image });
+});
+
 test.each([
   [413, "too-large"],
   [415, "unsupported"],

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { type Camera, type Point } from "./camera";
 import { type Grid } from "./grid";
-import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "../rail/assets";
+import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "../rail/assets";
 import { type DrawnToken } from "./map-canvas";
 import { MapView } from "./map-view";
 
@@ -166,7 +166,7 @@ test("uploads a drop and opens the alignment dialog without sharing a scene", as
 
   await act(async () => drop([file]));
 
-  expect(fetch).toHaveBeenCalledWith("/api/map", { method: "PUT", body: file });
+  expect(fetch).toHaveBeenCalledWith("/api/map?name=map", { method: "PUT", body: file });
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Align map")).toBeInTheDocument();
   expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-size", "7");
@@ -236,28 +236,29 @@ test("cancelling makes no scenes, and the next drop works again", async () => {
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
 
-test("a map that already has a scene switches to it without the dialog", async () => {
+test("a map that already has a scene makes another scene with its grid, without the dialog", async () => {
   fetch.mockResolvedValueOnce(uploaded(4, true));
   const onCreateScenes = vi.fn();
   render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
 
-  await act(async () => drop([png("old map")]));
+  await act(async () => drop([png("old map", "Town.png")]));
 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([4]), grid: null, current: true, name: "" }]);
+  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([4]), grid: null, current: true, name: "Town" }]);
 });
 
-test("only new maps in a drop are aligned", async () => {
+test("only new maps in a drop are aligned; known ones get scenes straight away", async () => {
   fetch.mockResolvedValueOnce(uploaded(1, true)).mockResolvedValueOnce(uploaded(2));
   const onCreateScenes = vi.fn();
   render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
 
-  await act(async () => drop([png("old"), png("brand new")]));
+  await act(async () => drop([png("old", "Old.png"), png("brand new")]));
 
+  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([1]), grid: null, current: false, name: "Old" }]);
   expect(screen.getByText("Align map")).toBeInTheDocument();
   expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "9");
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-  expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([2]), grid: ALIGNED, current: true, name: "map" }]);
+  expect(onCreateScenes).toHaveBeenLastCalledWith([{ mapId: new Uint8Array([2]), grid: ALIGNED, current: true, name: "map" }]);
 });
 
 test("steps through several images, leaving skipped ones out", async () => {
@@ -345,6 +346,25 @@ test("a scene dragged onto the map is shown, without uploading or the drop overl
   fireEvent.drop(view, { dataTransfer });
 
   expect(onShowScene).toHaveBeenCalledWith("2");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("a map dragged onto the canvas makes a scene from it", () => {
+  const onSceneFromMap = vi.fn();
+  render(<MapView mapId={null} onSceneFromMap={onSceneFromMap} />);
+  const view = screen.getByTestId("map-view");
+  const id = "ab".repeat(32);
+  const dataTransfer = {
+    types: [MAP_DRAG_TYPE],
+    getData: (type: string) => (type === MAP_DRAG_TYPE ? id : ""),
+    dropEffect: "none",
+  };
+
+  expect(fireEvent.dragOver(view, { dataTransfer })).toBe(false);
+  expect(dataTransfer.dropEffect).toBe("copy");
+  fireEvent.drop(view, { dataTransfer });
+
+  expect(onSceneFromMap).toHaveBeenCalledWith(id);
   expect(fetch).not.toHaveBeenCalled();
 });
 
