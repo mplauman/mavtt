@@ -146,6 +146,7 @@ export function connectRoom(url: string, events: RoomEvents): Room {
   let retry: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
   let stopped = false;
+  let lastSeq = BigInt(0);
 
   const stop = () => {
     stopped = true;
@@ -239,6 +240,12 @@ export function connectRoom(url: string, events: RoomEvents): Room {
     socket.binaryType = "arraybuffer";
     socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       const message = fromBinary(ServerMessageSchema, new Uint8Array(event.data));
+      if (message.body.case === "snapshot") {
+        lastSeq = message.seq;
+      } else if (message.seq !== BigInt(0)) {
+        if (message.seq <= lastSeq) return;
+        lastSeq = message.seq;
+      }
       switch (message.body.case) {
         case "hello":
           if (message.body.value.protocolVersion !== ProtocolVersion.CURRENT) {

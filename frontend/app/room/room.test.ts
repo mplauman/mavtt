@@ -84,8 +84,8 @@ class FakeSocket {
     }
   }
 
-  receive(body: ServerMessage["body"]) {
-    const bytes = toBinary(ServerMessageSchema, create(ServerMessageSchema, { body }));
+  receive(body: ServerMessage["body"], seq = BigInt(0)) {
+    const bytes = toBinary(ServerMessageSchema, create(ServerMessageSchema, { body, seq }));
     this.onmessage?.({ data: bytes.slice().buffer });
   }
 
@@ -275,6 +275,49 @@ test("reports the snapshot's players", () => {
   expect(events.onPlayers).toHaveBeenCalledWith([
     { id: "3", name: "Vex" },
     { id: "1", name: "Grog" },
+  ]);
+});
+
+test("ignores changes a snapshot already includes", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot(undefined, [player(BigInt(1), "Vex")]), BigInt(5));
+  events.onPlayers.mockClear();
+
+  latest().receive(playerJoined(player(BigInt(2), "Grog")), BigInt(4));
+  latest().receive(playerJoined(player(BigInt(3), "Pike")), BigInt(5));
+  expect(events.onPlayers).not.toHaveBeenCalled();
+
+  latest().receive(playerJoined(player(BigInt(2), "Grog")), BigInt(6));
+  latest().receive(playerJoined(player(BigInt(3), "Pike")), BigInt(6));
+  expect(events.onPlayers).toHaveBeenLastCalledWith([
+    { id: "1", name: "Vex" },
+    { id: "2", name: "Grog" },
+  ]);
+});
+
+test("unnumbered messages are always applied", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot(), BigInt(5));
+
+  latest().receive(rippleMsg(1, 2));
+  expect(events.onRipple).toHaveBeenCalledWith({ x: 1, y: 2 });
+});
+
+test("a snapshot from a restarted server starts the count again", () => {
+  connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshot(), BigInt(9));
+  latest().drop();
+  vi.runOnlyPendingTimers();
+  latest().receive(hello());
+  latest().receive(snapshot(undefined, [player(BigInt(1), "Vex")]));
+
+  latest().receive(playerJoined(player(BigInt(2), "Grog")), BigInt(1));
+  expect(events.onPlayers).toHaveBeenLastCalledWith([
+    { id: "1", name: "Vex" },
+    { id: "2", name: "Grog" },
   ]);
 });
 

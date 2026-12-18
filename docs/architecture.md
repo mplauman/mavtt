@@ -152,8 +152,9 @@ server ignores it unless that scene is current and it holds the placement.
 Every message the server sends carries a room-wide `seq`: each change to the
 room takes the next number, a `Snapshot` has the number of the last change it
 includes, and `Hello` and `Ripple` have 0
-([decision](decisions/2026-12-18-sequence-numbers.md)). Clients don't use it
-yet.
+([decision](decisions/2026-12-18-sequence-numbers.md)). The client ignores
+numbered changes at or below the last it applied or got in a `Snapshot`, so
+changes queued before a `Join`'s `Snapshot` aren't applied twice.
 
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
