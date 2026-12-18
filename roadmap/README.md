@@ -68,6 +68,9 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   editing, detailed variant and metadata editing, cleanup. The rail only
   needs entry points into it
 - A scene's own grid, overriding its map's, for scenes that share a map
+- Thumbnails for the Asset Rail: scene and map rows show the full map image,
+  so a large map slows the browser to a crawl. Something small, made once per
+  image, instead of every full map sitting in memory; maybe tokens too
 - GM view: a local mode for the GM's tools and view of the screen (e.g. see
   hidden tokens faded, edit fog), not a permission. No password or server-side
   role; anyone can switch to it. Enables invisible tokens and maybe fog of war
