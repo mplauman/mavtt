@@ -97,8 +97,8 @@ server ignores non-finite coordinates and broadcasts the `Ripple` to every other
 connection without storing it.
 
 The client sends `SetGrid` with a map id and the whole grid: transform, show
-flag and scale (distance per square and unit), from the `G` key for the
-current map or from editing any scene. The server ignores it unless the map
+flag (the map's default) and scale (distance per square and unit), from
+editing any scene. The server ignores it unless the map
 has a scene, the transform is 9 finite numbers with a non-zero
 determinant (empty means identity), the distance is a finite number above 0
 and the unit is at most 16 characters.
@@ -176,7 +176,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. `G` shows or
-  hides the grid for everyone. `Ctrl`/`Cmd`+`Z` undoes this page's last token
+  hides the grid on this page only, starting from the map's show flag and
+  going back to it when the map or that flag changes
+  ([decision](decisions/2026-12-18-local-grid-toggle.md)). `Ctrl`/`Cmd`+`Z` undoes this page's last token
   placement, move or delete and `Shift`+`Ctrl`/`Cmd`+`Z` redoes it, as the Tool Dock's buttons do
   ([decision](decisions/2026-12-17-undo.md)). It shows
   "Reconnecting…" while disconnected; if the server speaks a different
@@ -239,8 +241,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn
   since tokens are sized by it; Next and Confirm wait for the preview to
-  load. Top right, the map's grid settings: show grid in play (unticked by
-  default), and a list sets what a square measures (5ft by default). Bottom
+  load. Top right, the map's grid settings: show grid in play, the map's
+  default for everyone (unticked by default), and a list sets what a square measures (5ft by default). Bottom
   left, make current is ticked on the first map (hidden when editing a
   scene, which starts from its map's grid), and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { roomUrl } from "../api";
 import { type Point } from "../map/camera";
@@ -53,6 +53,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const nextRipple = useRef(1);
   const [mapId, setMapId] = useState<string | null>();
   const [grid, setGrid] = useState<Grid | null>(null);
+  const [ownGrid, setOwnGrid] = useState<{ base: boolean; show: boolean } | null>(null);
   const [scenes, setScenes] = useState<{ all: SceneSummary[]; current: string | null }>({ all: [], current: null });
   const [tokens, setTokens] = useState<TokenSummary[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
@@ -77,6 +78,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         if (currentMap.current !== id) {
           currentMap.current = id;
           setMapId(id);
+          setOwnGrid(null);
           setRipples([]);
         }
       },
@@ -101,16 +103,22 @@ export function RoomView({ reload = reloadPage }: Props) {
     };
   }, [reload, addRipple]);
 
+  const shownGrid = useMemo(() => {
+    if (!grid) return null;
+    const own = ownGrid && ownGrid.base === grid.show;
+    return own && ownGrid.show !== grid.show ? { ...grid, show: ownGrid.show } : grid;
+  }, [grid, ownGrid]);
+
   useEffect(() => {
-    if (!grid) return;
+    if (!grid || !shownGrid) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== TOGGLE_GRID_KEY || event.repeat || typing(event)) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      room.current?.setGrid({ ...grid, show: !grid.show });
+      setOwnGrid({ base: grid.show, show: !shownGrid.show });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [grid]);
+  }, [grid, shownGrid]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -177,7 +185,7 @@ export function RoomView({ reload = reloadPage }: Props) {
     <>
       <MapView
         mapId={mapId}
-        grid={grid}
+        grid={shownGrid}
         ripples={ripples}
         onRipple={sendRipple}
         onExpireRipples={pruneRipples}

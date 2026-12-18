@@ -226,25 +226,63 @@ test("passes the map's grid to the map", () => {
   expect(map.grid).toEqual(SQUARES);
 });
 
-test("G shows or hides the grid for everyone", () => {
+test("G shows or hides the grid on this page only", () => {
   render(<RoomView />);
   fireEvent.keyDown(window, { key: "g" });
-  expect(room.setGrid).not.toHaveBeenCalled();
+  expect(map.grid).toBeNull();
 
   roomSays((r) => {
     r.onMap("ab12");
     r.onGrid(SQUARES);
   });
   fireEvent.keyDown(window, { key: "g" });
-  expect(room.setGrid).toHaveBeenLastCalledWith({ ...SQUARES, show: true });
+  expect(map.grid).toEqual({ ...SQUARES, show: true });
 
-  roomSays((r) => r.onGrid({ ...SQUARES, show: true }));
   fireEvent.keyDown(window, { key: "G" });
-  expect(room.setGrid).toHaveBeenLastCalledWith(SQUARES);
+  expect(map.grid).toEqual(SQUARES);
 
+  fireEvent.keyDown(window, { key: "g" });
   fireEvent.keyDown(window, { key: "g", ctrlKey: true });
   fireEvent.keyDown(window, { key: "g", repeat: true });
-  expect(room.setGrid).toHaveBeenCalledTimes(2);
+  expect(map.grid).toEqual({ ...SQUARES, show: true });
+  expect(room.setGrid).not.toHaveBeenCalled();
+});
+
+test("the grid starts from each map's own setting", () => {
+  render(<RoomView />);
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onGrid(SQUARES);
+  });
+  fireEvent.keyDown(window, { key: "g" });
+  expect(map.grid?.show).toBe(true);
+
+  roomSays((r) => {
+    r.onMap("cd34");
+    r.onGrid(SQUARES);
+  });
+  expect(map.grid?.show).toBe(false);
+
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onGrid(SQUARES);
+  });
+  expect(map.grid?.show).toBe(false);
+});
+
+test("the map's grid setting replaces this page's choice when it changes", () => {
+  render(<RoomView />);
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onGrid(SQUARES);
+  });
+  fireEvent.keyDown(window, { key: "g" });
+  roomSays((r) => r.onGrid({ ...SQUARES, show: true }));
+  fireEvent.keyDown(window, { key: "g" });
+  expect(map.grid?.show).toBe(false);
+
+  roomSays((r) => r.onGrid({ ...SQUARES, distance: 10, show: true }));
+  expect(map.grid).toEqual({ ...SQUARES, distance: 10, show: false });
 });
 
 test("typing G in a text field leaves the grid alone", () => {
@@ -254,7 +292,7 @@ test("typing G in a text field leaves the grid alone", () => {
     r.onGrid(SQUARES);
   });
   fireEvent.keyDown(screen.getByLabelText("Name"), { key: "g" });
-  expect(room.setGrid).not.toHaveBeenCalled();
+  expect(map.grid).toEqual(SQUARES);
 });
 
 test("the Asset Rail lists the room's scenes", () => {
