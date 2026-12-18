@@ -91,4 +91,16 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   - Keep that in mind when designing tokens and persistence: `hidden` and fog
     belong to the scene, GM/player view is local state like the camera
   - Would soften the "Participant roles" non-goal; reword it when this lands
+- Sequence numbers on room changes: a room-wide `seq` on each broadcast and
+  on `Snapshot`. Cheap now, and the base for resuming after a reconnect
+  (changes since N instead of a fresh snapshot), observers joining from a
+  cached snapshot, and "saved up to N" once persistence arrives
+- Commands in, events out: split each `Room` method into a pure step that
+  applies a command to the state and returns its events, and a separate
+  broadcast. Easier to unit test the checks now; later the same rules can run
+  in a room actor, replay from a log, or sit behind another transport.
+  Grows in importance as the room does
+- One place for API URLs: `/api/...` is hard-coded across several frontend
+  files; a small helper would make a room prefix (`/r/<room>/api/...`) or a
+  CDN base for images a one-line change
 
