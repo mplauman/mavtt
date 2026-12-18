@@ -23,8 +23,9 @@ edited and deleted; deleting one drops its image too, and a token's
 placements everywhere ([decision](decisions/2026-12-18-asset-editing.md)).
 Uploading a map only stores it, reporting whether it has a scene; a
 client then makes (or reuses) a scene for it, optionally current
-([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is
-broadcast to the room's WebSocket connections. It also lists the players: connections
+([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is a
+pure step on its state that returns the events to broadcast to the room's
+WebSocket connections ([decision](decisions/2026-12-18-commands-and-events.md)). It also lists the players: connections
 that have joined with a name, told apart by a server-assigned id and matched
 across reconnects by a per-tab `session_id`
 ([party pill](decisions/2026-12-13-party-pill.md),

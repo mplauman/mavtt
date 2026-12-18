@@ -95,9 +95,4 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   on `Snapshot`. Cheap now, and the base for resuming after a reconnect
   (changes since N instead of a fresh snapshot), observers joining from a
   cached snapshot, and "saved up to N" once persistence arrives
-- Commands in, events out: split each `Room` method into a pure step that
-  applies a command to the state and returns its events, and a separate
-  broadcast. Easier to unit test the checks now; later the same rules can run
-  in a room actor, replay from a log, or sit behind another transport.
-  Grows in importance as the room does
 

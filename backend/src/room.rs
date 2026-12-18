@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        RwLock,
+        RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicU64, Ordering},
     },
     time::Duration,
@@ -214,179 +214,152 @@ impl State {
     }
 }
 
-impl Room {
-    pub fn with_leave_grace(leave_grace: Duration) -> Self {
+struct Event {
+    except: Option<u64>,
+    body: Body,
+}
+
+impl Event {
+    fn to_all(body: Body) -> Self {
+        Self { except: None, body }
+    }
+
+    fn to_others(id: u64, body: Body) -> Self {
         Self {
-            state: RwLock::default(),
-            next_connection: AtomicU64::new(1),
-            changes: broadcast::channel(CHANGE_BUFFER).0,
-            closing: watch::channel(false).0,
-            leave_grace,
+            except: Some(id),
+            body,
         }
     }
+}
 
-    pub fn leave_grace(&self) -> Duration {
-        self.leave_grace
-    }
-
-    pub fn map(&self, id: &[u8; 32]) -> Option<Image> {
-        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
-        state.maps.get(id).map(|stored| stored.map.clone())
-    }
-
-    pub fn add_map(&self, map: Image) -> bool {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let id = map.id;
-        state.maps.entry(id).or_insert_with(|| StoredMap {
-            map,
-            grid: Grid::default(),
-        });
-        state.scenes.iter().any(|s| s.map_id == id)
-    }
-
-    pub fn create_scene(
-        &self,
+impl State {
+    fn create_scene(
+        &mut self,
         map_id: &[u8],
         grid: Option<&proto::Grid>,
         current: bool,
         name: &str,
-    ) {
+    ) -> Vec<Event> {
         let grid = match grid.map(Grid::from_proto) {
-            Some(None) => return,
+            Some(None) => return Vec::new(),
             Some(Some(grid)) => Some(grid),
             None => None,
         };
         let Some(name) = clean_asset_name(name) else {
-            return;
+            return Vec::new();
         };
         let Ok(id) = <[u8; 32]>::try_from(map_id) else {
-            return;
+            return Vec::new();
         };
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let Some(stored) = state.maps.get_mut(&id) else {
-            return;
+        let Some(stored) = self.maps.get_mut(&id) else {
+            return Vec::new();
         };
         let grid = grid.unwrap_or_else(|| stored.grid.clone());
         let grid_changed = stored.grid != grid;
         stored.grid = grid.clone();
-        let (scene_id, added) = state.scene_for(id, name);
-        let mut bodies = Vec::new();
+        let (scene_id, added) = self.scene_for(id, name);
+        let mut events = Vec::new();
         if added {
-            let entry = state.scenes.last();
-            if let Some(scene) = entry.and_then(|entry| state.scene(entry)) {
-                bodies.push(Body::SceneAdded(SceneAdded { scene: Some(scene) }));
+            let entry = self.scenes.last();
+            if let Some(scene) = entry.and_then(|entry| self.scene(entry)) {
+                events.push(Event::to_all(Body::SceneAdded(SceneAdded {
+                    scene: Some(scene),
+                })));
             }
         } else if grid_changed {
-            bodies.push(Body::GridChanged(GridChanged {
+            events.push(Event::to_all(Body::GridChanged(GridChanged {
                 map_id: id.to_vec(),
                 grid: Some(grid.to_proto()),
-            }));
+            })));
         }
-        if current && state.current != Some(scene_id) {
-            state.current = Some(scene_id);
-            bodies.push(Body::SceneChanged(SceneChanged { scene_id }));
+        if current && self.current != Some(scene_id) {
+            self.current = Some(scene_id);
+            events.push(Event::to_all(Body::SceneChanged(SceneChanged { scene_id })));
         }
-        for body in bodies {
-            self.broadcast(body);
-        }
+        events
     }
 
-    pub fn token_image(&self, id: &[u8; 32]) -> Option<Image> {
-        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
-        state.token_images.get(id).cloned()
-    }
-
-    pub fn add_token_image(&self, image: Image) -> bool {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let id = image.id;
-        state.token_images.entry(id).or_insert(image);
-        state.tokens.iter().any(|t| t.image_id == id)
-    }
-
-    pub fn create_token(&self, new: &NewToken) {
+    fn create_token(&mut self, new: &NewToken) -> Vec<Event> {
         let Some(name) = clean_asset_name(new.name) else {
-            return;
+            return Vec::new();
         };
         let Some(transform) = parse_transform(new.transform) else {
-            return;
+            return Vec::new();
         };
         if !positive(new.width) || !positive(new.height) {
-            return;
+            return Vec::new();
         }
         let Ok(image_id) = <[u8; 32]>::try_from(new.image_id) else {
-            return;
+            return Vec::new();
         };
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if !state.token_images.contains_key(&image_id)
-            || state.tokens.iter().any(|t| t.image_id == image_id)
+        if !self.token_images.contains_key(&image_id)
+            || self.tokens.iter().any(|t| t.image_id == image_id)
         {
-            return;
+            return Vec::new();
         }
         let token = TokenEntry {
-            id: state.next_token,
+            id: self.next_token,
             image_id,
             name,
             width: new.width,
             height: new.height,
             transform,
         };
-        state.next_token += 1;
+        self.next_token += 1;
         let added = token.to_proto();
-        state.tokens.push(token);
-        self.broadcast(Body::TokenAdded(TokenAdded { token: Some(added) }));
+        self.tokens.push(token);
+        vec![Event::to_all(Body::TokenAdded(TokenAdded {
+            token: Some(added),
+        }))]
     }
 
-    pub fn size_token(&self, size: &SizeToken) {
+    fn size_token(&mut self, size: &SizeToken) -> Vec<Event> {
         let Some(transform) = parse_transform(&size.transform) else {
-            return;
+            return Vec::new();
         };
         if !positive(size.width) || !positive(size.height) {
-            return;
+            return Vec::new();
         }
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let Some(token) = state.tokens.iter_mut().find(|t| t.id == size.token_id) else {
-            return;
+        let Some(token) = self.tokens.iter_mut().find(|t| t.id == size.token_id) else {
+            return Vec::new();
         };
         if token.width == size.width && token.height == size.height && token.transform == transform
         {
-            return;
+            return Vec::new();
         }
         token.width = size.width;
         token.height = size.height;
         token.transform = transform;
-        let changed = token.to_proto();
-        self.broadcast(Body::TokenChanged(TokenChanged {
-            token: Some(changed),
-        }));
+        vec![Event::to_all(Body::TokenChanged(TokenChanged {
+            token: Some(token.to_proto()),
+        }))]
     }
 
-    pub fn delete_token(&self, token_id: u64) {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let Some(index) = state.tokens.iter().position(|t| t.id == token_id) else {
-            return;
+    fn delete_token(&mut self, token_id: u64) -> Vec<Event> {
+        let Some(index) = self.tokens.iter().position(|t| t.id == token_id) else {
+            return Vec::new();
         };
-        let token = state.tokens.remove(index);
-        state.token_images.remove(&token.image_id);
-        for scene in &mut state.scenes {
+        let token = self.tokens.remove(index);
+        self.token_images.remove(&token.image_id);
+        for scene in &mut self.scenes {
             scene.placed.retain(|p| p.token_id != token_id);
         }
-        self.broadcast(Body::TokenDeleted(TokenDeleted { token_id }));
+        vec![Event::to_all(Body::TokenDeleted(TokenDeleted { token_id }))]
     }
 
-    pub fn delete_scene(&self, scene_id: u64) {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let Some(index) = state.scenes.iter().position(|s| s.id == scene_id) else {
-            return;
+    fn delete_scene(&mut self, scene_id: u64) -> Vec<Event> {
+        let Some(index) = self.scenes.iter().position(|s| s.id == scene_id) else {
+            return Vec::new();
         };
-        let scene = state.scenes.remove(index);
-        state.maps.remove(&scene.map_id);
-        if state.current == Some(scene_id) {
-            state.current = None;
+        let scene = self.scenes.remove(index);
+        self.maps.remove(&scene.map_id);
+        if self.current == Some(scene_id) {
+            self.current = None;
         }
-        self.broadcast(Body::SceneDeleted(SceneDeleted { scene_id }));
+        vec![Event::to_all(Body::SceneDeleted(SceneDeleted { scene_id }))]
     }
 
-    pub fn place_token(&self, place: &PlaceToken) {
+    fn place_token(&mut self, place: &PlaceToken) -> Vec<Event> {
         let PlaceToken {
             scene_id,
             token_id,
@@ -396,72 +369,69 @@ impl Room {
             restore_id,
         } = *place;
         if !x.is_finite() || !y.is_finite() {
-            return;
+            return Vec::new();
         }
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if state.current != Some(scene_id) || !state.tokens.iter().any(|t| t.id == token_id) {
-            return;
+        if self.current != Some(scene_id) || !self.tokens.iter().any(|t| t.id == token_id) {
+            return Vec::new();
         }
         let restoring = restore_id != 0;
         if restoring
-            && (restore_id >= state.next_placed
-                || state
+            && (restore_id >= self.next_placed
+                || self
                     .scenes
                     .iter()
                     .any(|s| s.placed.iter().any(|p| p.id == restore_id)))
         {
-            return;
+            return Vec::new();
         }
         let placed = PlacedToken {
             id: if restoring {
                 restore_id
             } else {
-                state.next_placed
+                self.next_placed
             },
             token_id,
             x,
             y,
         };
-        let Some(scene) = state.scenes.iter_mut().find(|s| s.id == scene_id) else {
-            return;
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return Vec::new();
         };
         scene.placed.push(placed);
         if !restoring {
-            state.next_placed += 1;
+            self.next_placed += 1;
         }
-        self.broadcast(Body::TokenPlaced(TokenPlaced {
+        vec![Event::to_all(Body::TokenPlaced(TokenPlaced {
             scene_id,
             placed: Some(placed),
             request_id,
-        }));
+        }))]
     }
 
-    pub fn remove_token(&self, scene_id: u64, placed_id: u64) {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if state.current != Some(scene_id) {
-            return;
+    fn remove_token(&mut self, scene_id: u64, placed_id: u64) -> Vec<Event> {
+        if self.current != Some(scene_id) {
+            return Vec::new();
         }
-        let Some(scene) = state.scenes.iter_mut().find(|s| s.id == scene_id) else {
-            return;
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return Vec::new();
         };
         let count = scene.placed.len();
         scene.placed.retain(|p| p.id != placed_id);
         if scene.placed.len() == count {
-            return;
+            return Vec::new();
         }
-        self.broadcast(Body::TokenRemoved(TokenRemoved {
+        vec![Event::to_all(Body::TokenRemoved(TokenRemoved {
             scene_id,
             placed_id,
-        }));
+        }))]
     }
 
-    pub fn move_tokens(&self, scene_id: u64, moves: &[Move]) {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if state.current != Some(scene_id) {
-            return;
+    fn move_tokens(&mut self, scene_id: u64, moves: &[Move]) -> Vec<Event> {
+        if self.current != Some(scene_id) {
+            return Vec::new();
         }
-        let Some(scene) = state.scenes.iter_mut().find(|s| s.id == scene_id) else {
-            return;
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return Vec::new();
         };
         let mut moved = Vec::new();
         for &mv in moves {
@@ -476,43 +446,25 @@ impl Room {
             moved.push(mv);
         }
         if moved.is_empty() {
-            return;
+            return Vec::new();
         }
-        self.broadcast(Body::TokensMoved(TokensMoved {
+        vec![Event::to_all(Body::TokensMoved(TokensMoved {
             scene_id,
             moves: moved,
-        }));
+        }))]
     }
 
-    pub fn set_current_scene(&self, scene_id: u64) {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if state.current == Some(scene_id) || !state.scenes.iter().any(|s| s.id == scene_id) {
-            return;
+    fn set_current_scene(&mut self, scene_id: u64) -> Vec<Event> {
+        if self.current == Some(scene_id) || !self.scenes.iter().any(|s| s.id == scene_id) {
+            return Vec::new();
         }
-        state.current = Some(scene_id);
-        self.broadcast(Body::SceneChanged(SceneChanged { scene_id }));
+        self.current = Some(scene_id);
+        vec![Event::to_all(Body::SceneChanged(SceneChanged { scene_id }))]
     }
 
-    fn broadcast(&self, body: Body) {
-        let _ = self.changes.send(Change {
-            except: None,
-            message: message(body),
-        });
-    }
-
-    pub fn subscribe(&self) -> (ServerMessage, broadcast::Receiver<Change>) {
-        let state = self.state.read().unwrap_or_else(|e| e.into_inner());
-        (snapshot(&state), self.changes.subscribe())
-    }
-
-    pub fn connection_id(&self) -> u64 {
-        self.next_connection.fetch_add(1, Ordering::Relaxed)
-    }
-
-    pub fn join(&self, id: u64, name: &str, session_id: &[u8]) -> Option<ServerMessage> {
+    fn join(&mut self, id: u64, name: &str, session_id: &[u8]) -> Option<Vec<Event>> {
         let name = clean_name(name)?;
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let existing = state.players.iter_mut().find(|entry| {
+        let existing = self.players.iter_mut().find(|entry| {
             entry.connection_id == id || (!session_id.is_empty() && entry.session_id == session_id)
         });
         let joined = match existing {
@@ -529,7 +481,7 @@ impl Room {
             }
             None => {
                 let player = Player { id, name };
-                state.players.push(PlayerEntry {
+                self.players.push(PlayerEntry {
                     player: player.clone(),
                     session_id: session_id.to_vec(),
                     connection_id: id,
@@ -538,77 +490,209 @@ impl Room {
                 Some(player)
             }
         };
-        if let Some(player) = joined {
-            let _ = self.changes.send(Change {
-                except: Some(id),
-                message: message(Body::PlayerJoined(PlayerJoined {
-                    player: Some(player),
-                })),
-            });
-        }
-        Some(snapshot(&state))
+        Some(
+            joined
+                .map(|player| {
+                    Event::to_others(
+                        id,
+                        Body::PlayerJoined(PlayerJoined {
+                            player: Some(player),
+                        }),
+                    )
+                })
+                .into_iter()
+                .collect(),
+        )
     }
 
-    pub fn set_grid(&self, map_id: &[u8], grid: &proto::Grid) {
+    fn set_grid(&mut self, map_id: &[u8], grid: &proto::Grid) -> Vec<Event> {
         let Some(grid) = Grid::from_proto(grid) else {
-            return;
+            return Vec::new();
         };
         let Ok(id) = <[u8; 32]>::try_from(map_id) else {
-            return;
+            return Vec::new();
         };
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        if !state.scenes.iter().any(|s| s.map_id == id) {
-            return;
+        if !self.scenes.iter().any(|s| s.map_id == id) {
+            return Vec::new();
         }
-        let Some(stored) = state.maps.get_mut(&id) else {
-            return;
+        let Some(stored) = self.maps.get_mut(&id) else {
+            return Vec::new();
         };
         if stored.grid == grid {
-            return;
+            return Vec::new();
         }
         stored.grid = grid.clone();
-        self.broadcast(Body::GridChanged(GridChanged {
+        vec![Event::to_all(Body::GridChanged(GridChanged {
             map_id: map_id.to_vec(),
             grid: Some(grid.to_proto()),
-        }));
+        }))]
     }
 
-    pub fn ripple(&self, id: u64, x: f64, y: f64) {
-        if !x.is_finite() || !y.is_finite() {
-            return;
-        }
-        let _ = self.changes.send(Change {
-            except: Some(id),
-            message: message(Body::Ripple(Ripple { x, y })),
-        });
-    }
-
-    pub fn disconnect(&self, id: u64) -> bool {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let Some(entry) = state.players.iter_mut().find(|p| p.connection_id == id) else {
+    fn disconnect(&mut self, id: u64) -> bool {
+        let Some(entry) = self.players.iter_mut().find(|p| p.connection_id == id) else {
             return false;
         };
         entry.disconnected = true;
         true
     }
 
-    pub fn expire_leave(&self, id: u64) {
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let Some(index) = state
+    fn expire_leave(&mut self, id: u64) -> Vec<Event> {
+        let Some(index) = self
             .players
             .iter()
             .position(|p| p.connection_id == id && p.disconnected)
         else {
-            return;
+            return Vec::new();
         };
-        let removed = state.players.remove(index);
-        let change = Change {
-            except: None,
-            message: message(Body::PlayerLeft(PlayerLeft {
-                id: removed.player.id,
-            })),
-        };
-        let _ = self.changes.send(change);
+        let removed = self.players.remove(index);
+        vec![Event::to_all(Body::PlayerLeft(PlayerLeft {
+            id: removed.player.id,
+        }))]
+    }
+}
+
+fn ripple(id: u64, x: f64, y: f64) -> Vec<Event> {
+    if !x.is_finite() || !y.is_finite() {
+        return Vec::new();
+    }
+    vec![Event::to_others(id, Body::Ripple(Ripple { x, y }))]
+}
+
+impl Room {
+    pub fn with_leave_grace(leave_grace: Duration) -> Self {
+        Self {
+            state: RwLock::default(),
+            next_connection: AtomicU64::new(1),
+            changes: broadcast::channel(CHANGE_BUFFER).0,
+            closing: watch::channel(false).0,
+            leave_grace,
+        }
+    }
+
+    pub fn leave_grace(&self) -> Duration {
+        self.leave_grace
+    }
+
+    fn read(&self) -> RwLockReadGuard<'_, State> {
+        self.state.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn write(&self) -> RwLockWriteGuard<'_, State> {
+        self.state.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn apply(&self, step: impl FnOnce(&mut State) -> Vec<Event>) {
+        let mut state = self.write();
+        let events = step(&mut state);
+        self.publish(events);
+    }
+
+    fn publish(&self, events: Vec<Event>) {
+        for event in events {
+            let _ = self.changes.send(Change {
+                except: event.except,
+                message: message(event.body),
+            });
+        }
+    }
+
+    pub fn map(&self, id: &[u8; 32]) -> Option<Image> {
+        self.read().maps.get(id).map(|stored| stored.map.clone())
+    }
+
+    pub fn add_map(&self, map: Image) -> bool {
+        let mut state = self.write();
+        let id = map.id;
+        state.maps.entry(id).or_insert_with(|| StoredMap {
+            map,
+            grid: Grid::default(),
+        });
+        state.scenes.iter().any(|s| s.map_id == id)
+    }
+
+    pub fn create_scene(
+        &self,
+        map_id: &[u8],
+        grid: Option<&proto::Grid>,
+        current: bool,
+        name: &str,
+    ) {
+        self.apply(|state| state.create_scene(map_id, grid, current, name));
+    }
+
+    pub fn token_image(&self, id: &[u8; 32]) -> Option<Image> {
+        self.read().token_images.get(id).cloned()
+    }
+
+    pub fn add_token_image(&self, image: Image) -> bool {
+        let mut state = self.write();
+        let id = image.id;
+        state.token_images.entry(id).or_insert(image);
+        state.tokens.iter().any(|t| t.image_id == id)
+    }
+
+    pub fn create_token(&self, new: &NewToken) {
+        self.apply(|state| state.create_token(new));
+    }
+
+    pub fn size_token(&self, size: &SizeToken) {
+        self.apply(|state| state.size_token(size));
+    }
+
+    pub fn delete_token(&self, token_id: u64) {
+        self.apply(|state| state.delete_token(token_id));
+    }
+
+    pub fn delete_scene(&self, scene_id: u64) {
+        self.apply(|state| state.delete_scene(scene_id));
+    }
+
+    pub fn place_token(&self, place: &PlaceToken) {
+        self.apply(|state| state.place_token(place));
+    }
+
+    pub fn remove_token(&self, scene_id: u64, placed_id: u64) {
+        self.apply(|state| state.remove_token(scene_id, placed_id));
+    }
+
+    pub fn move_tokens(&self, scene_id: u64, moves: &[Move]) {
+        self.apply(|state| state.move_tokens(scene_id, moves));
+    }
+
+    pub fn set_current_scene(&self, scene_id: u64) {
+        self.apply(|state| state.set_current_scene(scene_id));
+    }
+
+    pub fn subscribe(&self) -> (ServerMessage, broadcast::Receiver<Change>) {
+        let state = self.read();
+        (snapshot(&state), self.changes.subscribe())
+    }
+
+    pub fn connection_id(&self) -> u64 {
+        self.next_connection.fetch_add(1, Ordering::Relaxed)
+    }
+
+    pub fn join(&self, id: u64, name: &str, session_id: &[u8]) -> Option<ServerMessage> {
+        let mut state = self.write();
+        let events = state.join(id, name, session_id)?;
+        self.publish(events);
+        Some(snapshot(&state))
+    }
+
+    pub fn set_grid(&self, map_id: &[u8], grid: &proto::Grid) {
+        self.apply(|state| state.set_grid(map_id, grid));
+    }
+
+    pub fn ripple(&self, id: u64, x: f64, y: f64) {
+        self.apply(|_| ripple(id, x, y));
+    }
+
+    pub fn disconnect(&self, id: u64) -> bool {
+        self.write().disconnect(id)
+    }
+
+    pub fn expire_leave(&self, id: u64) {
+        self.apply(|state| state.expire_leave(id));
     }
 
     pub fn close(&self) {
@@ -655,4 +739,177 @@ fn snapshot(state: &State) -> ServerMessage {
 
 pub fn message(body: Body) -> ServerMessage {
     ServerMessage { body: Some(body) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MAP: [u8; 32] = [1; 32];
+    const IMAGE: [u8; 32] = [2; 32];
+
+    fn image(id: [u8; 32]) -> Image {
+        Image {
+            id,
+            bytes: Bytes::new(),
+            content_type: "image/png",
+        }
+    }
+
+    fn state_with_a_placed_token() -> State {
+        let mut state = State::default();
+        state.maps.insert(
+            MAP,
+            StoredMap {
+                map: image(MAP),
+                grid: Grid::default(),
+            },
+        );
+        state.token_images.insert(IMAGE, image(IMAGE));
+        state.create_scene(&MAP, None, true, "Town");
+        state.create_token(&NewToken {
+            image_id: &IMAGE,
+            name: "Hero",
+            width: 1.0,
+            height: 1.0,
+            transform: &[],
+        });
+        state.place_token(&PlaceToken {
+            scene_id: 1,
+            token_id: 1,
+            x: 10.0,
+            y: 20.0,
+            request_id: 0,
+            restore_id: 0,
+        });
+        state
+    }
+
+    fn bodies(events: Vec<Event>) -> Vec<(Option<u64>, Body)> {
+        events.into_iter().map(|e| (e.except, e.body)).collect()
+    }
+
+    #[test]
+    fn a_new_current_scene_is_added_then_made_current() {
+        let mut state = State::default();
+        state.maps.insert(
+            MAP,
+            StoredMap {
+                map: image(MAP),
+                grid: Grid::default(),
+            },
+        );
+        let events = bodies(state.create_scene(&MAP, None, true, " Town "));
+        let [
+            (None, Body::SceneAdded(added)),
+            (None, Body::SceneChanged(changed)),
+        ] = &events[..]
+        else {
+            panic!("unexpected events");
+        };
+        assert_eq!(added.scene.as_ref().map(|s| s.name.as_str()), Some("Town"));
+        assert_eq!(changed.scene_id, 1);
+        assert_eq!(state.current, Some(1));
+    }
+
+    #[test]
+    fn scenes_for_maps_the_room_does_not_hold_change_nothing() {
+        let mut state = State::default();
+        assert!(state.create_scene(&MAP, None, true, "Town").is_empty());
+        assert!(state.scenes.is_empty());
+        assert_eq!(state.current, None);
+    }
+
+    #[test]
+    fn a_group_move_keeps_only_its_usable_moves() {
+        let mut state = state_with_a_placed_token();
+        let moves = [
+            Move {
+                placed_id: 1,
+                x: 30.0,
+                y: 40.0,
+            },
+            Move {
+                placed_id: 9,
+                x: 0.0,
+                y: 0.0,
+            },
+            Move {
+                placed_id: 1,
+                x: f64::NAN,
+                y: 0.0,
+            },
+        ];
+        let events = bodies(state.move_tokens(1, &moves));
+        let [(None, Body::TokensMoved(moved))] = &events[..] else {
+            panic!("unexpected events");
+        };
+        assert_eq!(moved.moves, moves[..1]);
+        let placed = state.scenes[0].placed[0];
+        assert_eq!((placed.x, placed.y), (30.0, 40.0));
+    }
+
+    #[test]
+    fn moves_on_a_scene_that_is_not_current_change_nothing() {
+        let mut state = state_with_a_placed_token();
+        state.current = None;
+        let moves = [Move {
+            placed_id: 1,
+            x: 30.0,
+            y: 40.0,
+        }];
+        assert!(state.move_tokens(1, &moves).is_empty());
+        assert_eq!(state.scenes[0].placed[0].x, 10.0);
+    }
+
+    #[test]
+    fn only_removed_placement_ids_can_be_restored() {
+        let mut state = state_with_a_placed_token();
+        let restore = |restore_id| PlaceToken {
+            scene_id: 1,
+            token_id: 1,
+            x: 0.0,
+            y: 0.0,
+            request_id: 0,
+            restore_id,
+        };
+        assert!(state.place_token(&restore(1)).is_empty());
+        assert!(state.place_token(&restore(2)).is_empty());
+        state.remove_token(1, 1);
+        assert_eq!(state.place_token(&restore(1)).len(), 1);
+        assert_eq!(state.scenes[0].placed[0].id, 1);
+        assert_eq!(state.next_placed, 2);
+    }
+
+    #[test]
+    fn deleting_a_token_drops_its_image_and_placements() {
+        let mut state = state_with_a_placed_token();
+        let events = bodies(state.delete_token(1));
+        assert!(matches!(
+            &events[..],
+            [(None, Body::TokenDeleted(TokenDeleted { token_id: 1 }))]
+        ));
+        assert!(state.tokens.is_empty());
+        assert!(state.token_images.is_empty());
+        assert!(state.scenes[0].placed.is_empty());
+    }
+
+    #[test]
+    fn joining_tells_only_the_others_and_renaming_to_the_same_name_tells_no_one() {
+        let mut state = State::default();
+        assert!(state.join(1, "  ", b"tab").is_none());
+        let events = bodies(state.join(1, "Ann", b"tab").unwrap_or_default());
+        assert!(matches!(&events[..], [(Some(1), Body::PlayerJoined(_))]));
+        assert!(state.join(2, "Ann", b"tab").unwrap_or_default().is_empty());
+        assert_eq!(state.players[0].connection_id, 2);
+    }
+
+    #[test]
+    fn ripples_go_to_the_others_unless_not_finite() {
+        assert!(matches!(
+            &bodies(ripple(3, 1.0, 2.0))[..],
+            [(Some(3), Body::Ripple(_))]
+        ));
+        assert!(ripple(3, f64::INFINITY, 2.0).is_empty());
+    }
 }
