@@ -91,8 +91,4 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   - Keep that in mind when designing tokens and persistence: `hidden` and fog
     belong to the scene, GM/player view is local state like the camera
   - Would soften the "Participant roles" non-goal; reword it when this lands
-- Sequence numbers on room changes: a room-wide `seq` on each broadcast and
-  on `Snapshot`. Cheap now, and the base for resuming after a reconnect
-  (changes since N instead of a fresh snapshot), observers joining from a
-  cached snapshot, and "saved up to N" once persistence arrives
 

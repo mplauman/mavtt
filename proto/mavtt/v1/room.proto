@@ -9,6 +9,7 @@ enum ProtocolVersion {
 
 message ServerMessage {
   reserved 11;
+  uint64 seq = 17;
   oneof body {
     Hello hello = 1;
     Snapshot snapshot = 2;

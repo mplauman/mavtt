@@ -103,6 +103,13 @@ struct Client(WebSocket<MaybeTlsStream<TcpStream>>);
 
 impl Client {
     fn next(&mut self) -> ServerMessage {
+        ServerMessage {
+            seq: 0,
+            ..self.next_sequenced()
+        }
+    }
+
+    fn next_sequenced(&mut self) -> ServerMessage {
         match self.0.read().unwrap() {
             Message::Binary(bytes) => ServerMessage::decode(bytes).unwrap(),
             other => panic!("expected a binary frame, got {other:?}"),
@@ -296,7 +303,10 @@ impl Client {
 }
 
 fn body(body: Body) -> ServerMessage {
-    ServerMessage { body: Some(body) }
+    ServerMessage {
+        seq: 0,
+        body: Some(body),
+    }
 }
 
 const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -1575,4 +1585,53 @@ fn deleting_the_current_scene_leaves_no_scene() {
         body(Body::SceneDeleted(SceneDeleted { scene_id: 2 }))
     );
     assert_eq!(server.connect().next(), snapshot(vec![scene(1, PNG)], 0));
+}
+
+#[test]
+fn changes_are_numbered_and_snapshots_say_how_far_they_reach() {
+    let server = Server::start();
+    assert_eq!(server.connect().next_sequenced().seq, 0);
+    server.show(PNG);
+    let mut client = server.connect();
+    assert_eq!(client.next_sequenced().seq, 2);
+
+    client.set_grid(PNG, &SQUARES, true);
+
+    let changed = client.next_sequenced();
+    assert!(matches!(changed.body, Some(Body::GridChanged(_))));
+    assert_eq!(changed.seq, 3);
+    assert_eq!(server.connect().next_sequenced().seq, 3);
+}
+
+#[test]
+fn ripples_are_not_numbered() {
+    let server = Server::start();
+    server.show(PNG);
+    let mut sender = server.connect();
+    let mut observer = server.connect();
+    sender.next();
+    observer.next();
+
+    sender.ripple(1.0, 2.0);
+
+    let ripple = observer.next_sequenced();
+    assert!(matches!(ripple.body, Some(Body::Ripple(_))));
+    assert_eq!(ripple.seq, 0);
+    assert_eq!(server.connect().next_sequenced().seq, 2);
+}
+
+#[test]
+fn a_joiners_snapshot_reaches_the_join_others_were_told_about() {
+    let server = Server::start();
+    let mut joiner = server.connect();
+    let mut observer = server.connect();
+    joiner.next();
+    observer.next();
+
+    joiner.join("Ann");
+
+    let joined = observer.next_sequenced();
+    assert!(matches!(joined.body, Some(Body::PlayerJoined(_))));
+    assert_eq!(joined.seq, 1);
+    assert_eq!(joiner.next_sequenced().seq, 1);
 }

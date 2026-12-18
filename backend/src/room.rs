@@ -152,6 +152,7 @@ struct State {
     next_token: u64,
     next_placed: u64,
     players: Vec<PlayerEntry>,
+    seq: u64,
 }
 
 #[derive(Clone)]
@@ -180,6 +181,7 @@ impl Default for State {
             next_token: 1,
             next_placed: 1,
             players: Vec::new(),
+            seq: 0,
         }
     }
 }
@@ -217,17 +219,31 @@ impl State {
 struct Event {
     except: Option<u64>,
     body: Body,
+    lasting: bool,
 }
 
 impl Event {
     fn to_all(body: Body) -> Self {
-        Self { except: None, body }
+        Self {
+            except: None,
+            body,
+            lasting: true,
+        }
     }
 
     fn to_others(id: u64, body: Body) -> Self {
         Self {
             except: Some(id),
             body,
+            lasting: true,
+        }
+    }
+
+    fn fleeting(id: u64, body: Body) -> Self {
+        Self {
+            except: Some(id),
+            body,
+            lasting: false,
         }
     }
 }
@@ -555,7 +571,7 @@ fn ripple(id: u64, x: f64, y: f64) -> Vec<Event> {
     if !x.is_finite() || !y.is_finite() {
         return Vec::new();
     }
-    vec![Event::to_others(id, Body::Ripple(Ripple { x, y }))]
+    vec![Event::fleeting(id, Body::Ripple(Ripple { x, y }))]
 }
 
 impl Room {
@@ -584,14 +600,23 @@ impl Room {
     fn apply(&self, step: impl FnOnce(&mut State) -> Vec<Event>) {
         let mut state = self.write();
         let events = step(&mut state);
-        self.publish(events);
+        self.publish(&mut state, events);
     }
 
-    fn publish(&self, events: Vec<Event>) {
+    fn publish(&self, state: &mut State, events: Vec<Event>) {
         for event in events {
+            let seq = if event.lasting {
+                state.seq += 1;
+                state.seq
+            } else {
+                0
+            };
             let _ = self.changes.send(Change {
                 except: event.except,
-                message: message(event.body),
+                message: ServerMessage {
+                    seq,
+                    body: Some(event.body),
+                },
             });
         }
     }
@@ -675,7 +700,7 @@ impl Room {
     pub fn join(&self, id: u64, name: &str, session_id: &[u8]) -> Option<ServerMessage> {
         let mut state = self.write();
         let events = state.join(id, name, session_id)?;
-        self.publish(events);
+        self.publish(&mut state, events);
         Some(snapshot(&state))
     }
 
@@ -721,7 +746,7 @@ fn clean_asset_name(raw: &str) -> Option<String> {
 }
 
 fn snapshot(state: &State) -> ServerMessage {
-    message(Body::Snapshot(Snapshot {
+    let mut snapshot = message(Body::Snapshot(Snapshot {
         players: state
             .players
             .iter()
@@ -734,11 +759,16 @@ fn snapshot(state: &State) -> ServerMessage {
             .collect(),
         current_scene: state.current.unwrap_or(0),
         tokens: state.tokens.iter().map(TokenEntry::to_proto).collect(),
-    }))
+    }));
+    snapshot.seq = state.seq;
+    snapshot
 }
 
 pub fn message(body: Body) -> ServerMessage {
-    ServerMessage { body: Some(body) }
+    ServerMessage {
+        seq: 0,
+        body: Some(body),
+    }
 }
 
 #[cfg(test)]

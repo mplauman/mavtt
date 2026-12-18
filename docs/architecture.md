@@ -149,6 +149,12 @@ The client sends `RemoveToken` with the current scene's id and a placement's
 id when someone deletes it, or undoes placing it. The
 server ignores it unless that scene is current and it holds the placement.
 
+Every message the server sends carries a room-wide `seq`: each change to the
+room takes the next number, a `Snapshot` has the number of the last change it
+includes, and `Hello` and `Ripple` have 0
+([decision](decisions/2026-12-18-sequence-numbers.md)). Clients don't use it
+yet.
+
 A client that falls behind gets a new `Snapshot`. On shutdown the server
 closes every connection.
 
