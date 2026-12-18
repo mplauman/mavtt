@@ -49,6 +49,16 @@ Do **not** regress `(dx, dy, ox, oy)` directly from raw RGB pixels with a small 
 * **Kubernetes (`k8s`):** Keep `mavtt` core decoupled from ML training. When deployed in K8s with GPU/extra compute available, run estimation (in-process via ONNX or as a dedicated estimator pod) and run the trainer as a separate scheduled `CronJob` pod.
 * **Persistence Alignment:** Store immutable map/token image binaries in content-addressed `/data/blobs/` (optionally backed by S3 in K8s) and atomic Protobuf state (`assets`, `scenes`, `room`, grid calibration records) in `redb` on local PVC storage, keeping client undo/redo ephemeral in browser memory.
 
+### F. Counted Maps as Exact Ground Truth
+* **Exact Labels from Counts:** Many published maps state their grid size (columns × rows) and are drawn edge to edge with perfect squares and no margins. Their labels are exact: `dx = width / columns`, `dy = height / rows`, `ox = oy = 0`. Record the label's source (e.g., `counted` vs `aligned`) in the manifest so the trainer can weight sources and build the `val` split from counted maps.
+* **Free Augmentation:** Flips, 90° rotations (8 orientations), random sub-crops and rescaling all keep exact labels.
+  * Crop at random offsets, not cell boundaries, or the model learns "image edge = grid line".
+  * Rescale by random non-integer ratios so pitch isn't biased toward common export sizes (70/100/140 px).
+  * Assign `train`/`val` per `map_group_id` **before** cropping; crops of one map are near-duplicates.
+  * Skip non-90° rotations unless training for photos of physical maps.
+* **Never Mirror a Label:** Composing an augmentation's flip/rotation into the transform yields a mirrored grid (negative determinant; columns run backwards, moves reverse). Instead re-derive each sample's label in its own pixel frame, which a square lattice always allows: positive `dx`, `dy` (swapped after a 90° turn) and phase wrapped into `[0, dx)`, `[0, dy)`. Test it: across random crops and orientations, pitch stays positive, phase stays in range, and known grid points land where the label says.
+* **One Line Convention:** The alignment dialog's transforms put grid lines at pixel centers (`+0.5` in `align.ts`); counted labels put them on pixel edges. Convert both to one convention in the manifest.
+
 ---
 
 ## 3. Rejected Approaches
