@@ -69,6 +69,11 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - Finding things in the Asset Rail: search, type filters, collections (e.g.
   'beasts', 'dragons')
   ([decision](../docs/decisions/2026-12-13-asset-library.md))
+  - Images dropped onto a collection open the sizing dialog for new tokens,
+    with the hovered or open collection already picked
+- A pop-out asset manager for upkeep the Asset Rail shouldn't carry: bulk
+  editing, detailed variant and metadata editing, cleanup. The rail only
+  needs entry points into it
 - Maps as assets in the Asset Rail alongside scenes (revisits "Maps are not
   assets" in [asset library](../docs/decisions/2026-12-13-asset-library.md)):
   dragging a map onto the canvas creates a new scene with it (e.g. reuse a
