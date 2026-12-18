@@ -12,8 +12,9 @@ use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
     self, GridChanged, MapRef, Move, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
-    Ripple, Scene, SceneAdded, SceneChanged, ServerMessage, Snapshot, Token, TokenAdded,
-    TokenPlaced, TokenRemoved, TokensMoved, server_message::Body,
+    Ripple, Scene, SceneAdded, SceneChanged, SceneDeleted, ServerMessage, SizeToken, Snapshot,
+    Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved, TokensMoved,
+    server_message::Body,
 };
 
 const CHANGE_BUFFER: usize = 64;
@@ -184,11 +185,6 @@ impl Default for State {
 }
 
 impl State {
-    fn current_scene(&self) -> Option<(&SceneEntry, &StoredMap)> {
-        let scene = self.scenes.iter().find(|s| Some(s.id) == self.current)?;
-        Some((scene, self.maps.get(&scene.map_id)?))
-    }
-
     fn scene(&self, entry: &SceneEntry) -> Option<Scene> {
         let stored = self.maps.get(&entry.map_id)?;
         Some(Scene {
@@ -338,6 +334,56 @@ impl Room {
         let added = token.to_proto();
         state.tokens.push(token);
         self.broadcast(Body::TokenAdded(TokenAdded { token: Some(added) }));
+    }
+
+    pub fn size_token(&self, size: &SizeToken) {
+        let Some(transform) = parse_transform(&size.transform) else {
+            return;
+        };
+        if !positive(size.width) || !positive(size.height) {
+            return;
+        }
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let Some(token) = state.tokens.iter_mut().find(|t| t.id == size.token_id) else {
+            return;
+        };
+        if token.width == size.width && token.height == size.height && token.transform == transform
+        {
+            return;
+        }
+        token.width = size.width;
+        token.height = size.height;
+        token.transform = transform;
+        let changed = token.to_proto();
+        self.broadcast(Body::TokenChanged(TokenChanged {
+            token: Some(changed),
+        }));
+    }
+
+    pub fn delete_token(&self, token_id: u64) {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.tokens.iter().position(|t| t.id == token_id) else {
+            return;
+        };
+        let token = state.tokens.remove(index);
+        state.token_images.remove(&token.image_id);
+        for scene in &mut state.scenes {
+            scene.placed.retain(|p| p.token_id != token_id);
+        }
+        self.broadcast(Body::TokenDeleted(TokenDeleted { token_id }));
+    }
+
+    pub fn delete_scene(&self, scene_id: u64) {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        let Some(index) = state.scenes.iter().position(|s| s.id == scene_id) else {
+            return;
+        };
+        let scene = state.scenes.remove(index);
+        state.maps.remove(&scene.map_id);
+        if state.current == Some(scene_id) {
+            state.current = None;
+        }
+        self.broadcast(Body::SceneDeleted(SceneDeleted { scene_id }));
     }
 
     pub fn place_token(&self, place: &PlaceToken) {
@@ -507,17 +553,20 @@ impl Room {
         let Some(grid) = Grid::from_proto(grid) else {
             return;
         };
-        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
-        let Some((_, current)) = state.current_scene().filter(|(_, m)| m.map.id == map_id) else {
+        let Ok(id) = <[u8; 32]>::try_from(map_id) else {
             return;
         };
-        if current.grid == grid {
+        let mut state = self.state.write().unwrap_or_else(|e| e.into_inner());
+        if !state.scenes.iter().any(|s| s.map_id == id) {
             return;
         }
-        let id = current.map.id;
-        if let Some(stored) = state.maps.get_mut(&id) {
-            stored.grid = grid.clone();
+        let Some(stored) = state.maps.get_mut(&id) else {
+            return;
+        };
+        if stored.grid == grid {
+            return;
         }
+        stored.grid = grid.clone();
         self.broadcast(Body::GridChanged(GridChanged {
             map_id: map_id.to_vec(),
             grid: Some(grid.to_proto()),

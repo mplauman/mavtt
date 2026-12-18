@@ -16,6 +16,7 @@ import {
   type Player,
   type NewToken,
   type Placed,
+  type TokenFit,
   type TokenMove,
   type Room,
   type RoomStatus,
@@ -148,6 +149,15 @@ export function RoomView({ reload = reloadPage }: Props) {
   const showScene = useCallback((id: string) => room.current?.showScene(id), []);
 
   const createToken = useCallback((token: NewToken) => room.current?.createToken(token), []);
+  const sceneGrid = useCallback((sceneId: string) => room.current?.sceneGrid(sceneId) ?? null, []);
+  const setSceneGrid = useCallback((sceneId: string, next: Grid) => room.current?.setGrid(next, sceneId), []);
+  const sizeToken = useCallback((tokenId: string, fit: TokenFit) => room.current?.sizeToken(tokenId, fit), []);
+  const tokenUsage = useCallback(
+    (tokenId: string) => room.current?.tokenUsage(tokenId) ?? { placements: 0, scenes: 0 },
+    [],
+  );
+  const deleteScene = useCallback((sceneId: string) => room.current?.deleteScene(sceneId), []);
+  const deleteToken = useCallback((tokenId: string) => room.current?.deleteToken(tokenId), []);
 
   const placeToken = useCallback((tokenId: string, at: Point) => room.current?.placeToken(tokenId, at), []);
 
@@ -192,7 +202,18 @@ export function RoomView({ reload = reloadPage }: Props) {
             onRedo={redo}
           />
         </div>
-        <AssetRail scenes={scenes.all} current={scenes.current} tokens={tokens} onCreateToken={createToken} />
+        <AssetRail
+          scenes={scenes.all}
+          current={scenes.current}
+          tokens={tokens}
+          onCreateToken={createToken}
+          sceneGrid={sceneGrid}
+          onSetGrid={setSceneGrid}
+          onSizeToken={sizeToken}
+          tokenUsage={tokenUsage}
+          onDeleteScene={deleteScene}
+          onDeleteToken={deleteToken}
+        />
         {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}
         {outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
       </div>

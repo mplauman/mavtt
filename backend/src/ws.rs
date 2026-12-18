@@ -124,6 +124,18 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             connection.room.move_tokens(request.scene_id, &request.moves);
                             None
                         }
+                        Ok(Some(client_message::Body::SizeToken(size))) => {
+                            connection.room.size_token(&size);
+                            None
+                        }
+                        Ok(Some(client_message::Body::DeleteToken(delete))) => {
+                            connection.room.delete_token(delete.token_id);
+                            None
+                        }
+                        Ok(Some(client_message::Body::DeleteScene(delete))) => {
+                            connection.room.delete_scene(delete.scene_id);
+                            None
+                        }
                         Ok(Some(client_message::Body::SetCurrentScene(set))) => {
                             connection.room.set_current_scene(set.scene_id);
                             None

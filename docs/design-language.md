@@ -38,10 +38,11 @@ follows from that.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
 - **Alignment dialog**: opens after dropping new maps, to line each one's grid
-  up before anyone sees it, and closes on confirm or cancel.
+  up before anyone sees it, or from a scene's edit button to fix it; closes on
+  confirm or cancel.
 - **Sizing dialog**: opens after dropping new token images on the Asset Rail,
-  to fit each one to its squares before anyone sees it, and closes on confirm
-  or cancel.
+  to fit each one to its squares before anyone sees it, or from a token's edit
+  button to fix it; closes on confirm or cancel.
 
 ## States and actions
 

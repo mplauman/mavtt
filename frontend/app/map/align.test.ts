@@ -4,6 +4,7 @@ import {
   SCALES,
   advance,
   alignedTransform,
+  cameraFor,
   isDone,
   isLast,
   kept,
@@ -12,6 +13,7 @@ import {
   setScale,
   setShow,
   startDrop,
+  startEdit,
 } from "./align";
 import { apply, gridToScreen } from "./grid";
 
@@ -92,4 +94,24 @@ test("images start at 5ft squares, and the scale applies to the image being alig
 test("a scale that isn't offered has no label", () => {
   const [item] = startDrop(["a"]).items;
   expect(scaleOf({ ...item.grid, distance: 3, unit: "leagues" })).toBeUndefined();
+});
+
+test("the camera an aligned transform came from can be found again", () => {
+  const camera = { x: 30, y: -12, scale: 0.4 };
+  const found = cameraFor(alignedTransform(camera, 48, { x: 100, y: 200 }), 48, { x: 100, y: 200 });
+
+  expect(found?.x).toBeCloseTo(30);
+  expect(found?.y).toBeCloseTo(-12);
+  expect(found?.scale).toBeCloseTo(0.4);
+});
+
+test("transforms no camera could give have no camera", () => {
+  expect(cameraFor([48, 1, 0, 0, 48, 0, 0, 0, 1])).toBeNull();
+  expect(cameraFor([48, 0, 0, 0, 24, 0, 0, 0, 1])).toBeNull();
+  expect(cameraFor([0, 0, 0, 0, 0, 0, 0, 0, 1])).toBeNull();
+});
+
+test("editing starts from the map's grid, without making it current", () => {
+  const grid = { transform: [2, 0, 0, 0, 2, 0, 0, 0, 1] as const, show: true, distance: 10, unit: "ft" };
+  expect(startEdit("map", grid)).toEqual({ items: [{ image: "map", grid, current: false, skipped: false }], index: 0 });
 });

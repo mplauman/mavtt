@@ -2,17 +2,18 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    ClientMessage, CreateScene, CreateToken, Grid, GridChanged, Hello, Join, MapRef, MapUploaded,
-    Move, MoveTokens, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion,
-    RemoveToken, Ripple, Scene, SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid,
-    Snapshot, Token, TokenAdded, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved,
+    ClientMessage, CreateScene, CreateToken, DeleteScene, DeleteToken, Grid, GridChanged, Hello,
+    Join, MapRef, MapUploaded, Move, MoveTokens, PlaceToken, PlacedToken, Player, PlayerJoined,
+    PlayerLeft, ProtocolVersion, RemoveToken, Ripple, Scene, SceneAdded, SceneChanged,
+    SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SizeToken, Snapshot, Token, TokenAdded,
+    TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved,
     client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket, stream::MaybeTlsStream};
 
-use crate::common::{JPEG, PNG, app, map_id, put_map, put_token, send};
+use crate::common::{JPEG, PNG, app, get, map_id, map_path, put_map, put_token, send, token_path};
 
 struct Server {
     runtime: Runtime,
@@ -87,6 +88,10 @@ impl Server {
         client.next();
         client.create_scene(bytes, Some(grid_of(transform, show)), current, "");
         client.leave();
+    }
+
+    fn status_of(&self, path: &str) -> StatusCode {
+        self.runtime.block_on(send(&self.router, get(path))).status
     }
 
     fn show(&self, bytes: &[u8]) {
@@ -221,6 +226,25 @@ impl Client {
         self.0
             .send(Message::Binary(request.encode_to_vec().into()))
             .unwrap();
+    }
+
+    fn ask(&mut self, body: client_message::Body) {
+        let request = ClientMessage { body: Some(body) };
+        self.0
+            .send(Message::Binary(request.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    fn size_token(&mut self, size: SizeToken) {
+        self.ask(client_message::Body::SizeToken(size));
+    }
+
+    fn delete_token(&mut self, token_id: u64) {
+        self.ask(client_message::Body::DeleteToken(DeleteToken { token_id }));
+    }
+
+    fn delete_scene(&mut self, scene_id: u64) {
+        self.ask(client_message::Body::DeleteScene(DeleteScene { scene_id }));
     }
 
     fn set_current_scene(&mut self, scene_id: u64) {
@@ -822,7 +846,7 @@ fn dropping_a_map_that_has_a_scene_brings_that_scene_back() {
 }
 
 #[test]
-fn grids_of_maps_that_are_not_current_are_ignored() {
+fn any_scenes_grid_can_be_set() {
     let server = Server::start();
     server.show(PNG);
     server.show(JPEG);
@@ -832,9 +856,22 @@ fn grids_of_maps_that_are_not_current_are_ignored() {
     client.set_grid(PNG, &SQUARES, true);
     client.set_grid(JPEG, &SQUARES, true);
 
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
     assert_eq!(client.next(), grid_changed(JPEG, grid(SQUARES, true)));
+}
+
+#[test]
+fn grids_of_maps_without_a_scene_are_ignored() {
+    let server = Server::start();
     server.show(PNG);
-    assert_eq!(client.next(), scene_changed(1));
+    server.upload(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.set_grid(JPEG, &SQUARES, true);
+    client.set_grid(PNG, &SQUARES, true);
+
+    assert_eq!(client.next(), grid_changed(PNG, grid(SQUARES, true)));
 }
 
 #[test]
@@ -1412,4 +1449,130 @@ fn a_group_move_keeps_only_its_usable_moves() {
     );
 
     assert_eq!(client.next(), token_moved(2, 1, 3.0, 4.0));
+}
+
+fn sized(token_id: u64, squares: f64) -> SizeToken {
+    SizeToken {
+        token_id,
+        width: squares,
+        height: squares,
+        transform: IDENTITY.to_vec(),
+    }
+}
+
+#[test]
+fn resizing_a_token_tells_everyone_and_sticks() {
+    let server = room_with_a_token();
+    let mut sizer = server.connect();
+    let mut observer = server.connect();
+    sizer.next();
+    observer.next();
+
+    sizer.size_token(sized(1, 2.0));
+
+    let changed = Token {
+        width: 2.0,
+        height: 2.0,
+        transform: IDENTITY.to_vec(),
+        ..token(1, PNG, "Goblin")
+    };
+    let message = body(Body::TokenChanged(TokenChanged {
+        token: Some(changed.clone()),
+    }));
+    assert_eq!(sizer.next(), message);
+    assert_eq!(observer.next(), message);
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.tokens, [changed]);
+}
+
+#[test]
+fn unusable_or_unchanged_sizes_and_unknown_tokens_are_ignored() {
+    let server = room_with_a_token();
+    let mut client = server.connect();
+    client.next();
+
+    client.size_token(sized(9, 2.0));
+    client.size_token(sized(1, 0.0));
+    client.size_token(sized(1, f64::NAN));
+    client.size_token(SizeToken {
+        transform: vec![0.0; 9],
+        ..sized(1, 2.0)
+    });
+    client.size_token(SizeToken {
+        transform: SQUARES.to_vec(),
+        ..sized(1, 1.0)
+    });
+    client.size_token(sized(1, 3.0));
+
+    let Some(Body::TokenChanged(TokenChanged { token: Some(token) })) = client.next().body else {
+        panic!("expected a changed token");
+    };
+    assert_eq!(token.width, 3.0);
+}
+
+#[test]
+fn deleting_a_token_removes_it_its_image_and_its_placements_everywhere() {
+    let server = room_with_a_token();
+    let mut client = server.connect();
+    client.next();
+    client.place_token(2, 1, 0.0, 0.0);
+    client.next();
+    client.set_current_scene(1);
+    client.next();
+    client.place_token(1, 1, 5.0, 5.0);
+    client.next();
+
+    client.delete_token(9);
+    client.delete_token(1);
+
+    assert_eq!(
+        client.next(),
+        body(Body::TokenDeleted(TokenDeleted { token_id: 1 }))
+    );
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.tokens, []);
+    assert!(snapshot.scenes.iter().all(|s| s.placed.is_empty()));
+    assert_eq!(server.status_of(&token_path(PNG)), StatusCode::NOT_FOUND);
+    assert!(!server.upload_token(PNG));
+}
+
+#[test]
+fn deleting_a_scene_removes_it_and_its_map() {
+    let server = Server::start();
+    server.show(PNG);
+    server.show(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.delete_scene(9);
+    client.delete_scene(1);
+
+    assert_eq!(
+        client.next(),
+        body(Body::SceneDeleted(SceneDeleted { scene_id: 1 }))
+    );
+    assert_eq!(server.connect().next(), snapshot(vec![scene(2, JPEG)], 2));
+    assert_eq!(server.status_of(&map_path(PNG)), StatusCode::NOT_FOUND);
+    assert!(!server.upload(PNG));
+}
+
+#[test]
+fn deleting_the_current_scene_leaves_no_scene() {
+    let server = Server::start();
+    server.show(PNG);
+    server.show(JPEG);
+    let mut client = server.connect();
+    client.next();
+
+    client.delete_scene(2);
+
+    assert_eq!(
+        client.next(),
+        body(Body::SceneDeleted(SceneDeleted { scene_id: 2 }))
+    );
+    assert_eq!(server.connect().next(), snapshot(vec![scene(1, PNG)], 0));
 }

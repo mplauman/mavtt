@@ -4,6 +4,8 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { type Camera } from "../map/camera";
+import { alignedTransform } from "../map/align";
+import { DEFAULT_GRID } from "../map/grid";
 import { AssetRail } from "./asset-rail";
 import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
 import { fittedTransform, footprintRect } from "./token-size";
@@ -19,15 +21,17 @@ vi.mock("../map/map-canvas", async () => {
   return {
     MapCanvas: ({
       fitInside,
+      startCamera,
       onCameraChange,
     }: {
       fitInside?: { width: number };
+      startCamera?: Camera | null;
       onCameraChange?: (camera: Camera) => void;
     }) => {
       useEffect(() => {
         if (preview.loads) onCameraChange?.(PREVIEW_CAMERA);
       }, [onCameraChange]);
-      return <div data-testid="preview" data-fit={fitInside?.width} />;
+      return <div data-testid="preview" data-fit={fitInside?.width} data-start={JSON.stringify(startCamera ?? null)} />;
     },
   };
 });
@@ -242,4 +246,83 @@ test("explains a failed token upload", async () => {
 
   expect(screen.getByRole("alert")).toHaveTextContent(/larger than 10 mib/i);
   vi.unstubAllGlobals();
+});
+
+const image = () => new Response(new Blob(["img"]), { status: 200 });
+
+test("editing a scene realigns its map from where its grid was", async () => {
+  const fetch = vi.fn().mockResolvedValue(image());
+  vi.stubGlobal("fetch", fetch);
+  const grid = { ...DEFAULT_GRID, transform: alignedTransform({ x: 10, y: 20, scale: 2 }), show: true };
+  const onSetGrid = vi.fn();
+  render(<AssetRail scenes={SCENES} current={null} sceneGrid={() => grid} onSetGrid={onSetGrid} />);
+  expect(screen.queryByRole("button", { name: "Edit Town" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Town" })));
+  expect(fetch).toHaveBeenCalledWith("/api/map/aa", expect.anything());
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Align map")).toBeInTheDocument();
+  expect(within(dialog).queryByText("Make current")).not.toBeInTheDocument();
+  expect(JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!)).toMatchObject({ scale: 2 });
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(onSetGrid).toHaveBeenCalledWith("1", { ...grid, transform: alignedTransform(PREVIEW_CAMERA) });
+  vi.unstubAllGlobals();
+});
+
+test("editing a token resizes it", async () => {
+  const fetch = vi.fn().mockResolvedValue(image());
+  vi.stubGlobal("fetch", fetch);
+  const onSizeToken = vi.fn();
+  render(
+    <AssetRail
+      scenes={[]}
+      current={null}
+      tokens={[{ id: "4", name: "Goblin", imageId: "cc", width: 2, height: 2, transform: fittedTransform(PREVIEW_CAMERA, 2) }]}
+      onSizeToken={onSizeToken}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
+  expect(fetch).toHaveBeenCalledWith("/api/token/cc");
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("combobox", { name: "Token size" })).toHaveTextContent("2×2");
+  const start = JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!);
+  expect(start.scale).toBeCloseTo(PREVIEW_CAMERA.scale);
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(onSizeToken).toHaveBeenCalledWith("4", { width: 2, height: 2, transform: fittedTransform(PREVIEW_CAMERA, 2) });
+  vi.unstubAllGlobals();
+});
+
+test("explains an asset image that won't load", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("", { status: 404 })));
+  render(<AssetRail scenes={SCENES} current={null} sceneGrid={() => DEFAULT_GRID} onSetGrid={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Town" })));
+  expect(screen.getByText("Could not load the image.")).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  vi.unstubAllGlobals();
+});
+
+test("a token with no placements is deleted without counting them", () => {
+  const onDeleteToken = vi.fn();
+  render(
+    <AssetRail
+      scenes={[]}
+      current={null}
+      tokens={[{ id: "4", name: "Goblin", imageId: "cc", width: 1, height: 1, transform: SQUARES }]}
+      tokenUsage={() => ({ placements: 0, scenes: 0 })}
+      onDeleteToken={onDeleteToken}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete Goblin" }));
+
+  expect(screen.getByRole("dialog")).not.toHaveTextContent("placed");
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(onDeleteToken).toHaveBeenCalledWith("4");
 });

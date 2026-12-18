@@ -41,6 +41,10 @@ export function startSizing<T>(images: T[]): TokenDrop<T> {
   };
 }
 
+export function startResizing<T>(image: T, squares: number, transform: Matrix): TokenDrop<T> {
+  return { items: [{ image, squares, transform, skipped: false }], index: 0 };
+}
+
 export function setSize<T>(drop: TokenDrop<T>, squares: number): TokenDrop<T> {
   return { ...drop, items: drop.items.map((item, i) => (i === drop.index ? { ...item, squares } : item)) };
 }

@@ -36,6 +36,10 @@ export type NewToken = { imageId: Uint8Array; name: string; width: number; heigh
 
 export type TokenMove = { placedId: string; at: Point };
 
+export type TokenFit = { width: number; height: number; transform: Matrix };
+
+export type TokenUsage = { placements: number; scenes: number };
+
 export type RoomEvents = {
   onMap(id: string | null): void;
   onGrid(grid: Grid | null): void;
@@ -52,10 +56,15 @@ export type RoomEvents = {
 export type Room = {
   join(name: string): void;
   ripple(point: Point): void;
-  setGrid(grid: Grid): void;
+  setGrid(grid: Grid, sceneId?: string): void;
+  sceneGrid(sceneId: string): Grid | null;
   createScene(mapId: Uint8Array, grid: Grid | null, current: boolean, name: string): void;
   showScene(id: string): void;
   createToken(token: NewToken): void;
+  sizeToken(tokenId: string, fit: TokenFit): void;
+  tokenUsage(tokenId: string): TokenUsage;
+  deleteToken(tokenId: string): void;
+  deleteScene(sceneId: string): void;
   placeToken(tokenId: string, at: Point): void;
   moveTokens(moves: TokenMove[], done: boolean): void;
   removeTokens(placedIds: string[]): void;
@@ -273,6 +282,36 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           }
           break;
         }
+        case "tokenChanged": {
+          const changed = message.body.value.token;
+          if (changed && tokens.some((t) => t.id === changed.id)) {
+            tokens = tokens.map((t) => (t.id === changed.id ? changed : t));
+            reportTokens();
+          }
+          break;
+        }
+        case "tokenDeleted": {
+          const { tokenId } = message.body.value;
+          tokens = tokens.filter((t) => t.id !== tokenId);
+          scenes = scenes.map((s) => ({ ...s, placed: s.placed.filter((p) => p.tokenId !== tokenId) }));
+          const id = String(tokenId);
+          if ([...history.undo, ...history.redo].some((step) => step.some((edit) => edit.tokenId === id))) {
+            setHistory(EMPTY);
+          }
+          reportTokens();
+          reportPlaced();
+          break;
+        }
+        case "sceneDeleted": {
+          const { sceneId } = message.body.value;
+          scenes = scenes.filter((s) => s.id !== sceneId);
+          if (sceneId === currentScene) {
+            enterScene(BigInt(0));
+            showCurrent();
+          }
+          reportScenes();
+          break;
+        }
         case "tokenPlaced": {
           const { sceneId, placed, requestId } = message.body.value;
           if (!placed) break;
@@ -382,14 +421,19 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       sendJoin();
     },
     ripple: (point) => send({ body: { case: "ripple", value: point } }),
-    setGrid: (grid) => {
-      if (!currentMap) return;
+    setGrid: (grid, sceneId) => {
+      const mapId = sceneId === undefined ? currentMap : scenes.find((s) => String(s.id) === sceneId)?.map?.id;
+      if (!mapId) return;
       send({
         body: {
           case: "setGrid",
-          value: { mapId: currentMap, grid: fromGrid(grid) },
+          value: { mapId, grid: fromGrid(grid) },
         },
       });
+    },
+    sceneGrid: (sceneId) => {
+      const scene = scenes.find((s) => String(s.id) === sceneId);
+      return scene ? toGrid(scene.grid) : null;
     },
     createScene: (mapId, grid, current, sceneName) =>
       send({
@@ -405,6 +449,17 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       }),
     createToken: (token) =>
       send({ body: { case: "createToken", value: { ...token, transform: [...token.transform] } } }),
+    sizeToken: (tokenId, fit) =>
+      send({
+        body: { case: "sizeToken", value: { tokenId: BigInt(tokenId), ...fit, transform: [...fit.transform] } },
+      }),
+    tokenUsage: (tokenId) => {
+      const id = BigInt(tokenId);
+      const counts = scenes.map((s) => s.placed.filter((p) => p.tokenId === id).length).filter((n) => n > 0);
+      return { placements: counts.reduce((a, b) => a + b, 0), scenes: counts.length };
+    },
+    deleteToken: (tokenId) => send({ body: { case: "deleteToken", value: { tokenId: BigInt(tokenId) } } }),
+    deleteScene: (sceneId) => send({ body: { case: "deleteScene", value: { sceneId: BigInt(sceneId) } } }),
     placeToken: (tokenId, at) => {
       if (!currentScene) return;
       const request = requestId();

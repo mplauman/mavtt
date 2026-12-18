@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 10;
+  PROTOCOL_VERSION_CURRENT = 11;
 }
 
 message ServerMessage {
@@ -22,6 +22,9 @@ message ServerMessage {
     TokenPlaced token_placed = 10;
     TokenRemoved token_removed = 12;
     TokensMoved tokens_moved = 13;
+    TokenChanged token_changed = 14;
+    TokenDeleted token_deleted = 15;
+    SceneDeleted scene_deleted = 16;
   }
 }
 
@@ -121,6 +124,18 @@ message TokenAdded {
   Token token = 1;
 }
 
+message TokenChanged {
+  Token token = 1;
+}
+
+message TokenDeleted {
+  uint64 token_id = 1;
+}
+
+message SceneDeleted {
+  uint64 scene_id = 1;
+}
+
 message MapRef {
   bytes id = 1;
 }
@@ -137,6 +152,9 @@ message ClientMessage {
     PlaceToken place_token = 7;
     RemoveToken remove_token = 9;
     MoveTokens move_tokens = 10;
+    SizeToken size_token = 11;
+    DeleteToken delete_token = 12;
+    DeleteScene delete_scene = 13;
   }
 }
 
@@ -163,6 +181,21 @@ message CreateToken {
   double width = 3;
   double height = 4;
   repeated double transform = 5;
+}
+
+message SizeToken {
+  uint64 token_id = 1;
+  double width = 2;
+  double height = 3;
+  repeated double transform = 4;
+}
+
+message DeleteToken {
+  uint64 token_id = 1;
+}
+
+message DeleteScene {
+  uint64 scene_id = 1;
 }
 
 message PlaceToken {

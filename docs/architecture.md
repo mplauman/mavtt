@@ -18,7 +18,9 @@ fits it, and refers to its image
 [size](decisions/2026-12-17-token-size.md)). Each scene holds the tokens
 placed on it, each with a server-assigned id, its token, and the middle of its
 footprint in map pixels ([placing](decisions/2026-12-17-placed-tokens.md),
-[moving](decisions/2026-12-17-group-moves.md)).
+[moving](decisions/2026-12-17-group-moves.md)). Scenes and tokens can be
+edited and deleted; deleting one drops its image too, and a token's
+placements everywhere ([decision](decisions/2026-12-18-asset-editing.md)).
 Uploading a map only stores it, reporting whether it has a scene; a
 client then makes (or reuses) a scene for it, optionally current
 ([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is
@@ -75,6 +77,12 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 11. `Ripple` whenever another player double-clicks the map or empty void
 12. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
     `CreateScene`, to every connection including theirs
+13. `TokenChanged` with the whole token whenever someone resizes it, with
+    `SizeToken`, to every connection including theirs
+14. `TokenDeleted` with the token's id whenever someone deletes it, with
+    `DeleteToken`; its placements are gone from every scene
+15. `SceneDeleted` with the scene's id whenever someone deletes it, with
+    `DeleteScene`; if it was current, no scene is
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -88,8 +96,9 @@ server ignores non-finite coordinates and broadcasts the `Ripple` to every other
 connection without storing it.
 
 The client sends `SetGrid` with a map id and the whole grid: transform, show
-flag and scale (distance per square and unit). The server ignores it unless
-that is the current map, the transform is 9 finite numbers with a non-zero
+flag and scale (distance per square and unit), from the `G` key for the
+current map or from editing any scene. The server ignores it unless the map
+has a scene, the transform is 9 finite numbers with a non-zero
 determinant (empty means identity), the distance is a finite number above 0
 and the unit is at most 16 characters.
 
@@ -107,6 +116,13 @@ yet, once the sizing dialog is confirmed. The server ignores it unless it
 holds the image, the image has no token, the name is at most 64 characters
 once trimmed, the width and height are finite numbers above 0, and the
 transform is usable as a grid's is.
+
+The client sends `SizeToken` with a token's id, footprint and fit once its
+sizing dialog is confirmed from the Asset Rail. The server ignores unknown
+tokens, unchanged sizes and sizes `CreateToken` would refuse.
+
+The client sends `DeleteToken` or `DeleteScene` with an id once a deletion is
+confirmed in the Asset Rail. The server ignores ids it doesn't hold.
 
 The client sends `SetCurrentScene` with a scene's id when a scene is dragged
 from the Asset Rail onto the canvas. The server ignores ids it doesn't hold.
@@ -145,8 +161,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes, scene switches, new tokens,
-  placements and moves, removes tokens, undoes and redoes this page's own token
-  placements, moves and deletes, and
+  placements and moves, removes tokens, resizes and deletes tokens and
+  scenes, undoes and redoes this page's own token placements, moves and
+  deletes (forgetting steps for deleted tokens), and
   reports the scenes, tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
@@ -169,7 +186,10 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   thumbnails; it collapses again after a drag. While
   files are dragged in it expands to invite them (import mode); new images
   dropped on it open the sizing dialog and become tokens once it is
-  confirmed, and the map leaves those drops alone.
+  confirmed, and the map leaves those drops alone. Expanded, each scene and
+  token has edit and delete buttons: edit reopens the alignment or sizing
+  dialog where it was left, and delete asks to confirm, saying how many
+  placements a token has on how many scenes.
   [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene and token
   drag types, kept apart from desktop file drops, and names assets after
   their files;
@@ -178,7 +198,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
   Confirm wait for the preview to load): pick a
   size from ½×½ to 4×4 (1×1 by default), and pan and zoom the image under
-  a grid with the footprint outlined in the middle of the preview.
+  a grid with the footprint outlined in the middle of the preview. Editing a
+  token opens it for that one image, starting from its size and fit.
   [`token-size.ts`](../frontend/app/rail/token-size.ts) turns the preview's
   camera into the token's transform and holds the dialog's steps,
   independent of React
@@ -212,9 +233,10 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   since tokens are sized by it; Next and Confirm wait for the preview to
   load. Top right, the map's grid settings: show grid in play (unticked by
   default), and a list sets what a square measures (5ft by default). Bottom
-  left, make current is ticked on the first map, and on at most one
+  left, make current is ticked on the first map (hidden when editing a
+  scene, which starts from its map's grid), and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
-  grid transform and holds the dialog's steps, independent of React;
+  grid transform and back, and holds the dialog's steps, independent of React;
   [`grid-overlay.ts`](../frontend/app/map/grid-overlay.ts) draws the dialogs'
   fixed grids in CSS
 - [`upload.ts`](../frontend/app/map/upload.ts) uploads images (maps here,

@@ -14,7 +14,8 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { type Camera } from "../map/camera";
-import { IDENTITY } from "../map/grid";
+import { SQUARE_PX, cameraFor } from "../map/align";
+import { IDENTITY, type Matrix } from "../map/grid";
 import { gridOverlay } from "../map/grid-overlay";
 import { MapCanvas } from "../map/map-canvas";
 import {
@@ -28,17 +29,24 @@ import {
   isSized,
   keptTokens,
   setSize,
+  startResizing,
   startSizing,
 } from "./token-size";
 
 type Props = {
   images: Blob[];
+  fit?: { squares: number; transform: Matrix };
   onConfirm: (sized: Sizing<Blob>[]) => void;
   onCancel: () => void;
 };
 
-export function TokenDialog({ images, onConfirm, onCancel }: Props) {
-  const [drop, setDrop] = useState(() => startSizing(images));
+export function TokenDialog({ images, fit, onConfirm, onCancel }: Props) {
+  const [drop, setDrop] = useState(() =>
+    fit && images[0] ? startResizing(images[0], fit.squares, fit.transform) : startSizing(images),
+  );
+  const [startCamera] = useState(() =>
+    fit ? cameraFor(fit.transform, SQUARE_PX, footprintRect(fit.squares)) : null,
+  );
   const camera = useRef<Camera | null>(null);
   const [loaded, setLoaded] = useState(false);
   const item = drop.items[drop.index];
@@ -90,7 +98,13 @@ export function TokenDialog({ images, onConfirm, onCancel }: Props) {
           </Select>
         </div>
         <div className="relative mx-auto overflow-hidden rounded-md" style={{ width: PREVIEW_PX, height: PREVIEW_PX }}>
-          <MapCanvas key={drop.index} image={item.image} fitInside={rect} onCameraChange={onCamera} />
+          <MapCanvas
+            key={drop.index}
+            image={item.image}
+            fitInside={rect}
+            startCamera={startCamera}
+            onCameraChange={onCamera}
+          />
           <div
             aria-hidden
             data-testid="footprint"

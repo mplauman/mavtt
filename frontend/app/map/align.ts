@@ -24,6 +24,17 @@ export function alignedTransform(
   ];
 }
 
+export function cameraFor(
+  transform: Matrix,
+  squarePx: number = SQUARE_PX,
+  corner: Point = { x: 0, y: 0 },
+): Camera | null {
+  const [size, b, tx, d, e, ty, g, h, i] = transform;
+  if (b !== 0 || d !== 0 || g !== 0 || h !== 0 || i !== 1 || size !== e || !(size > 0)) return null;
+  const scale = squarePx / size;
+  return { x: corner.x + LINE_CENTER_PX - tx * scale, y: corner.y + LINE_CENTER_PX - ty * scale, scale };
+}
+
 export type Alignment<T> = {
   image: T;
   grid: Grid;
@@ -54,6 +65,10 @@ export function startDrop<T>(images: T[]): Drop<T> {
     items: images.map((image, i) => ({ image, grid: START_GRID, current: i === 0, skipped: false })),
     index: 0,
   };
+}
+
+export function startEdit<T>(image: T, grid: Grid): Drop<T> {
+  return { items: [{ image, grid, current: false, skipped: false }], index: 0 };
 }
 
 const update = <T>(drop: Drop<T>, change: (item: Alignment<T>, i: number) => Alignment<T>): Drop<T> => ({

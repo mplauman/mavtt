@@ -9,15 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Select tokens**
-  - Outcome: click a placed token to select it, and add or take away more to
-    select several. The selection is yours alone, like the ruler, and isn't
-    an undo step; it clears on scene changes
-  - Work: drawing the selection; telling a click that selects from a drag
-    that moves or pans
-  - Decisions: none open. Click selects one token, `Shift`+click adds or
-    takes away, `Shift`+drag on empty map adds what a rectangle touches, and
-    a click on empty map clears
 - [x] **Delete selected tokens**
   - Outcome: `Delete` or `Backspace` removes the selected tokens for
     everyone, as one undo step; redo puts them all back
@@ -31,7 +22,7 @@ decisions it needs before the work starts.
   - Decisions: none open. One new message moves the whole group on each
     pointer move, so a big group can't overflow the room's change buffer;
     the ruler measures the token being dragged
-- [ ] **Edit and delete assets**
+- [x] **Edit and delete assets**
   - Outcome: scenes and tokens in the Asset Rail get edit and delete
     buttons. Edit reopens the alignment dialog for a scene's map, or the
     sizing dialog for a token. Delete asks to confirm first. Neither is

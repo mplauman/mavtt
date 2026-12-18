@@ -89,6 +89,7 @@ type Props = {
   onExpireRipples?: (now: number) => void;
   onCameraChange?: (camera: Camera) => void;
   fitInside?: Point & Size;
+  startCamera?: Camera | null;
   tokens?: DrawnToken[];
   onGrab?: (at: Point, keys: Keys) => boolean;
   onGrabMove?: (at: Point) => void;
@@ -108,6 +109,7 @@ export function MapCanvas({
   onExpireRipples,
   onCameraChange,
   fitInside,
+  startCamera = null,
   tokens = [],
   onGrab,
   onGrabMove,
@@ -138,9 +140,15 @@ export function MapCanvas({
   }, [texture, camera, onCameraChange]);
 
   const fitArea = useRef(fitInside);
+  const start = useRef(startCamera);
   const resetView = useCallback((tex: Texture) => {
     const el = containerRef.current;
     if (!el) return;
+    if (start.current) {
+      setCamera(start.current);
+      start.current = null;
+      return;
+    }
     const area = fitArea.current ?? { x: 0, y: 0, width: el.clientWidth, height: el.clientHeight };
     const fitted = fit(tex, area);
     setCamera({ ...fitted, x: fitted.x + area.x, y: fitted.y + area.y });

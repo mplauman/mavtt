@@ -34,6 +34,7 @@ class FakeSocket {
   moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
   batches: number[] = [];
   tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[] }[] = [];
+  library: unknown[] = [];
 
   constructor(readonly url: string) {
     FakeSocket.all.push(this);
@@ -70,6 +71,14 @@ class FakeSocket {
     } else if (message.body.case === "createToken") {
       const { imageId, name, width, height, transform } = message.body.value;
       this.tokens.push({ imageId, name, width, height, transform });
+    } else if (
+      message.body.case === "sizeToken" ||
+      message.body.case === "deleteToken" ||
+      message.body.case === "deleteScene"
+    ) {
+      const value: Record<string, unknown> = { ...message.body.value };
+      delete value.$typeName;
+      this.library.push({ case: message.body.case, ...value });
     } else if (message.body.case === "setCurrentScene") {
       this.shown.push(message.body.value.sceneId);
     }
@@ -914,4 +923,102 @@ test("moves several tokens in one message, and undoes them as one step", () => {
 
   room.undo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", x: 10, y: 20 }]);
+});
+
+test("sets the grid of any scene by its id", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+
+  expect(room.sceneGrid("2")).toEqual(DEFAULT_GRID);
+  expect(room.sceneGrid("9")).toBeNull();
+  room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" }, "2");
+  room.setGrid({ transform: SQUARES, show: true, distance: 5, unit: "ft" }, "9");
+
+  expect(latest().grids).toEqual([{ mapId: OTHER_ID, grid: protoGrid(SQUARES, true) }]);
+});
+
+test("resizes tokens and follows them as they change", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(snapshotOf([], BigInt(0), [], [token(BigInt(7), ID, "Goblin")]));
+
+  room.sizeToken("7", { width: 2, height: 2, transform: SQUARES });
+  expect(latest().library).toEqual([
+    { case: "sizeToken", tokenId: BigInt(7), width: 2, height: 2, transform: [...SQUARES] },
+  ]);
+
+  latest().receive({
+    case: "tokenChanged",
+    value: { $typeName: "mavtt.v1.TokenChanged", token: token(BigInt(7), ID, "Goblin", 2) },
+  });
+  expect(events.onTokens).toHaveBeenLastCalledWith([expect.objectContaining({ id: "7", width: 2, height: 2 })]);
+});
+
+const tokenDeleted = (tokenId: bigint): ServerMessage["body"] => ({
+  case: "tokenDeleted",
+  value: { $typeName: "mavtt.v1.TokenDeleted", tokenId },
+});
+
+test("counts a token's placements across scenes, and deletes it with them", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(
+    snapshotOf(
+      [
+        scene(ID, undefined, BigInt(1), "", [placedToken(BigInt(1), BigInt(7), 0, 0), placedToken(BigInt(2), BigInt(8), 0, 0)]),
+        scene(OTHER_ID, undefined, BigInt(2), "", [placedToken(BigInt(3), BigInt(7), 0, 0), placedToken(BigInt(4), BigInt(7), 0, 0)]),
+      ],
+      BigInt(1),
+      [],
+      [token(BigInt(7), ID, "Goblin"), token(BigInt(8), OTHER_ID, "Orc")],
+    ),
+  );
+  expect(room.tokenUsage("7")).toEqual({ placements: 3, scenes: 2 });
+  expect(room.tokenUsage("9")).toEqual({ placements: 0, scenes: 0 });
+
+  room.deleteToken("7");
+  expect(latest().library).toEqual([{ case: "deleteToken", tokenId: BigInt(7) }]);
+
+  latest().receive(tokenDeleted(BigInt(7)));
+  expect(events.onTokens).toHaveBeenLastCalledWith([expect.objectContaining({ id: "8" })]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "2", tokenId: "8", x: 0, y: 0 }]);
+  expect(room.tokenUsage("7")).toEqual({ placements: 0, scenes: 0 });
+});
+
+test("forgets undo steps for a deleted token", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+  placeOwn(room, BigInt(2), { x: 30, y: 40 });
+  expect(events.onHistory).toHaveBeenLastCalledWith(true, false);
+
+  latest().receive(tokenDeleted(BigInt(7)));
+  expect(events.onHistory).toHaveBeenLastCalledWith(false, false);
+  room.undo();
+  expect(latest().placements).toHaveLength(1);
+  expect(latest().removals).toEqual([]);
+});
+
+const sceneDeleted = (sceneId: bigint): ServerMessage["body"] => ({
+  case: "sceneDeleted",
+  value: { $typeName: "mavtt.v1.SceneDeleted", sceneId },
+});
+
+test("deletes scenes, leaving no scene when the current one goes", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+
+  room.deleteScene("2");
+  expect(latest().library).toEqual([{ case: "deleteScene", sceneId: BigInt(2) }]);
+
+  latest().receive(sceneDeleted(BigInt(2)));
+  expect(events.onScenes).toHaveBeenLastCalledWith([{ id: "1", name: "", mapId: toHex(ID) }], "1");
+
+  events.onMap.mockClear();
+  latest().receive(sceneDeleted(BigInt(1)));
+  expect(events.onScenes).toHaveBeenLastCalledWith([], null);
+  expect(events.onMap).toHaveBeenLastCalledWith(null);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([]);
 });

@@ -79,6 +79,9 @@ const room = vi.hoisted(() => ({
   placeToken: (() => {}) as (tokenId: string, at: Point) => void,
   moveTokens: (() => {}) as (moves: TokenMove[], done: boolean) => void,
   removeTokens: (() => {}) as (placedIds: string[]) => void,
+  tokenUsage: (() => ({ placements: 0, scenes: 0 })) as (tokenId: string) => { placements: number; scenes: number },
+  deleteToken: (() => {}) as (tokenId: string) => void,
+  deleteScene: (() => {}) as (sceneId: string) => void,
   undo: () => {},
   redo: () => {},
   stop: () => {},
@@ -96,6 +99,9 @@ vi.mock("./room", async (importOriginal) => ({
     room.placeToken = vi.fn();
     room.moveTokens = vi.fn();
     room.removeTokens = vi.fn();
+    room.tokenUsage = vi.fn(() => ({ placements: 3, scenes: 2 }));
+    room.deleteToken = vi.fn();
+    room.deleteScene = vi.fn();
     room.undo = vi.fn();
     room.redo = vi.fn();
     room.stop = vi.fn();
@@ -109,6 +115,9 @@ vi.mock("./room", async (importOriginal) => ({
       placeToken: room.placeToken,
       moveTokens: room.moveTokens,
       removeTokens: room.removeTokens,
+      tokenUsage: room.tokenUsage,
+      deleteToken: room.deleteToken,
+      deleteScene: room.deleteScene,
       undo: room.undo,
       redo: room.redo,
       stop: room.stop,
@@ -366,4 +375,37 @@ test("the map's deletes reach the room", () => {
   render(<RoomView />);
   act(() => map.onRemoveTokens?.(["7", "8"]));
   expect(room.removeTokens).toHaveBeenCalledWith(["7", "8"]);
+});
+
+test("deleting a token from the Asset Rail says where it's placed, then deletes it for everyone", () => {
+  render(<RoomView />);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
+  fireEvent.submit(screen.getByLabelText("Name"));
+  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1, transform: TOKEN_SQUARES }]));
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete Goblin" }));
+  expect(room.tokenUsage).toHaveBeenCalledWith("1");
+  expect(screen.getByRole("dialog", { name: "Delete Goblin?" })).toHaveTextContent("placed 3 times on 2 scenes");
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+  expect(room.deleteToken).toHaveBeenCalledWith("1");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("deleting a scene from the Asset Rail deletes it for everyone once confirmed", () => {
+  render(<RoomView />);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
+  fireEvent.submit(screen.getByLabelText("Name"));
+  roomSays((r) => r.onScenes([{ id: "1", name: "Town", mapId: "aa" }], "1"));
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete Town" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(room.deleteScene).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Delete Town" }));
+  expect(screen.getByRole("dialog", { name: "Delete Town?" })).toHaveTextContent("its map");
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(room.deleteScene).toHaveBeenCalledWith("1");
 });

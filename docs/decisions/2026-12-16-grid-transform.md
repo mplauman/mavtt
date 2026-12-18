@@ -1,7 +1,7 @@
 # Grid transform
 
 Date: 2026-12-16
-Status: Accepted (Refined)
+Status: Superseded by [Asset editing](2026-12-18-asset-editing.md)
 
 ## Context
 
