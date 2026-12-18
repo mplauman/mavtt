@@ -1,7 +1,7 @@
 # "Look here" ripple (revised)
 
 Date: 2026-12-18
-Status: Accepted
+Status: Accepted (Refined)
 
 Replaces ["Look here" ripple](2026-12-13-look-here-ripple.md), which left
 breadcrumb trails and off-screen edge indicators as follow-up work. Both have
@@ -23,9 +23,14 @@ including when the room has no map loaded yet.
   and zooming are inactive and `(0, 0)` stays centered in each viewport, so a
   ripple appears in the same place relative to everyone's screen.
 - **One shared, zoom-invariant UI style.** Ripples are drawn in PixiJS above the
-  map at fixed screen-pixel radius and stroke width (dark halo with amber
-  rings), with no per-person color or name label; voice chat makes clear who is
-  pointing.
+  map at fixed screen-pixel radius and stroke width, with no per-person color
+  or name label; voice chat makes clear who is pointing.
+- **Light or dark, never a hue.** Each ring is a narrow core over a wider halo:
+  a light core on a dark halo, or a dark core on a light halo. Each client picks
+  one when the ripple starts, from the map's average brightness under it, and
+  keeps it for the ripple's life. Any fixed hue disappears on terrain of that
+  hue (amber on lava, cyan on ice) and is hard to tell apart with
+  color-vision deficiency.
 - **Transient and not echoed.** Ripples are not stored in room state or
   `Snapshot`, and active ripples clear when the scene changes. The sender
   renders its ripple immediately on double-click and the server broadcasts
@@ -44,6 +49,12 @@ including when the room has no map loaded yet.
   noise when voice chat already identifies the speaker.
 - **External SVG overlay.** Duplicates camera math and risks lagging behind
   WebGL pan/zoom frames.
+- **Sampling the map every frame.** Costs a pixel read each frame, and the
+  style would flicker as rings cross light and dark ground.
+- **Sampling what PixiJS has drawn.** Would include tokens, but reading pixels
+  back from PixiJS re-renders the map sprite and left it shrunk on screen; the
+  map image alone is read on a small 2D canvas instead.
+- **Blend modes such as difference.** Turn muddy grey over mid-tone terrain.
 
 ## Consequences
 

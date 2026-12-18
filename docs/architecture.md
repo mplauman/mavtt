@@ -300,7 +300,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   space, so it follows the grid's angle and perspective without snapping to
   it, then scales by what a square measures
 - [`ripple.ts`](../frontend/app/map/ripple.ts) holds the ripple animation
-  frames and expiration logic, independent of PixiJS
+  frames and expiration logic, the light or dark style picked from the map's
+  brightness under it, independent of PixiJS
 
 ## Development
 

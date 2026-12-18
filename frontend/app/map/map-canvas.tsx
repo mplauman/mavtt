@@ -2,7 +2,14 @@
 
 import { Application, extend } from "@pixi/react";
 import { cn } from "cn";
-import { type Application as PixiApplication, Container, Graphics, ImageSource, Sprite, Texture } from "pixi.js";
+import {
+  Container,
+  Graphics,
+  ImageSource,
+  type Application as PixiApplication,
+  Sprite,
+  Texture,
+} from "pixi.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -20,7 +27,16 @@ import {
 } from "./camera";
 import { type Grid, type Matrix, gridLines } from "./grid";
 import { affineParts } from "./placed";
-import { RIPPLE_DURATION_MS, type Ripple, rippleRings } from "./ripple";
+import {
+  type Polarity,
+  RIPPLE_DURATION_MS,
+  RIPPLE_STYLES,
+  type Ripple,
+  averageLuminance,
+  polarity,
+  rippleRings,
+  sampleFrame,
+} from "./ripple";
 import { type Ruler } from "./ruler";
 
 extend({ Container, Graphics, Sprite });
@@ -81,6 +97,8 @@ const TAP_SLOP_PX = 4;
 
 const SELECTION_COLOR = 0x38bdf8;
 
+const BACKGROUND = 0x1e1e1e;
+
 type Props = {
   image: Blob | null;
   grid?: Grid | null;
@@ -123,7 +141,7 @@ export function MapCanvas({
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
   const [ready, setReady] = useState(false);
-  const [loaded, setLoaded] = useState<{ image: Blob; texture: Texture } | null>(null);
+  const [loaded, setLoaded] = useState<{ image: Blob; bitmap: ImageBitmap; texture: Texture } | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
   const [viewSize, setViewSize] = useState<Size>({ width: 0, height: 0 });
   const pointers = useRef(new Map<number, Point>());
@@ -131,8 +149,11 @@ export function MapCanvas({
   const tap = useRef<{ id: number; start: Point; at: Point; keys: Keys } | null>(null);
   const [grabbing, setGrabbing] = useState(false);
   const [now, setNow] = useState(() => performance.now());
+  const polarities = useRef(new Map<number, Polarity>());
 
-  const texture = image && loaded?.image === image ? loaded.texture : null;
+  const current = image && loaded?.image === image ? loaded : null;
+  const texture = current?.texture ?? null;
+  const bitmap = current?.bitmap ?? null;
   const activeCamera = texture ? camera : centerVoid(viewSize);
 
   useEffect(() => {
@@ -183,7 +204,7 @@ export function MapCanvas({
         return;
       }
       const next = toTexture(bitmap);
-      setLoaded({ image, texture: next });
+      setLoaded({ image, bitmap, texture: next });
       resetView(next);
     });
     return () => {
@@ -245,6 +266,29 @@ export function MapCanvas({
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [ripples, onExpireRipples]);
+
+  useEffect(() => {
+    const ids = new Set(ripples.map((r) => r.id));
+    for (const id of polarities.current.keys()) if (!ids.has(id)) polarities.current.delete(id);
+  }, [ripples]);
+
+  const polarityAt = useCallback(
+    (point: Point): Polarity => {
+      const fallback = polarity(averageLuminance([], BACKGROUND));
+      if (!bitmap || typeof OffscreenCanvas === "undefined") return fallback;
+      const frame = sampleFrame(point, activeCamera.scale);
+      const side = Math.max(1, Math.round(frame.size * frame.resolution));
+      const ctx = new OffscreenCanvas(side, side).getContext("2d", { willReadFrequently: true });
+      if (!ctx) return fallback;
+      try {
+        ctx.drawImage(bitmap, frame.x, frame.y, frame.size, frame.size, 0, 0, side, side);
+        return polarity(averageLuminance(ctx.getImageData(0, 0, side, side).data, BACKGROUND));
+      } catch {
+        return fallback;
+      }
+    },
+    [bitmap, activeCamera.scale],
+  );
 
   const onInit = useCallback((app: PixiApplication) => {
     appRef.current = app;
@@ -344,22 +388,30 @@ export function MapCanvas({
       for (const ripple of ripples) {
         const rings = rippleRings(now - ripple.startedAt);
         if (rings.length === 0) continue;
+        let tone = polarities.current.get(ripple.id);
+        if (!tone) {
+          tone = polarityAt(ripple);
+          polarities.current.set(ripple.id, tone);
+        }
+        const style = RIPPLE_STYLES[tone];
         const screen = mapToScreen(activeCamera, ripple);
         for (const ring of rings) {
           g.circle(screen.x, screen.y, ring.radius).stroke({
-            color: 0x000000,
-            width: 4,
-            alpha: ring.alpha * 0.45,
+            color: style.halo,
+            width: 5,
+            alpha: ring.alpha * style.haloAlpha,
+            alignment: 0.5,
           });
           g.circle(screen.x, screen.y, ring.radius).stroke({
-            color: 0xfbbf24,
+            color: style.core,
             width: 2,
             alpha: ring.alpha,
+            alignment: 0.5,
           });
         }
       }
     },
-    [ripples, now, activeCamera],
+    [ripples, now, activeCamera, polarityAt],
   );
 
   const rulerEnds = useMemo(
