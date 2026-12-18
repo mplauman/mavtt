@@ -36,5 +36,9 @@ for all records, including superseded and narrower feature decisions.
 - [Asset library](decisions/2026-12-13-asset-library.md): tokens and scenes in
   one library, dragged onto the canvas to use; one level of collections, not
   folders
+- [Commands and events](decisions/2026-12-18-commands-and-events.md): each
+  room change is a pure step on its state returning the events to send
+- [Sequence numbers](decisions/2026-12-18-sequence-numbers.md): every server
+  message carries a room-wide `seq`; clients skip changes a snapshot includes
 - [Serialization format](decisions/2026-12-13-serialization-format.md):
   binary protobuf everywhere, wire and disk, unless a decision says otherwise

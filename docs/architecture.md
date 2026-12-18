@@ -171,13 +171,13 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   ripples, grid changes, new scenes, scene switches, new tokens,
   placements and moves, removes tokens, resizes and deletes tokens and
   scenes, undoes and redoes this page's own token placements, moves and
-  deletes (forgetting steps for deleted tokens), and
+  deletes (forgetting all of that history once a token in it is deleted), and
   reports the scenes, tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
   lays out the map, the surfaces over it, and the name prompt. `G` shows or
   hides the grid for everyone. `Ctrl`/`Cmd`+`Z` undoes this page's last token
-  placement or move and `Shift`+`Ctrl`/`Cmd`+`Z` redoes it, as the Tool Dock's buttons do
+  placement, move or delete and `Shift`+`Ctrl`/`Cmd`+`Z` redoes it, as the Tool Dock's buttons do
   ([decision](decisions/2026-12-17-undo.md)). It shows
   "Reconnecting…" while disconnected; if the server speaks a different
   protocol version it reloads the page once, then asks for a manual refresh
