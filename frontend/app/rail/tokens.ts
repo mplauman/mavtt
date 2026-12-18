@@ -1,6 +1,7 @@
 import { fromBinary } from "@bufbuild/protobuf";
 
 import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
+import { tokenUploadUrl } from "../api";
 import { IMAGE_TYPES, type UploadError, putImage } from "../map/upload";
 
 export const MAX_TOKEN_BYTES = 10 * 1024 * 1024;
@@ -10,7 +11,7 @@ export type TokenUploadResult =
   | { ok: false; error: UploadError };
 
 export async function uploadToken(image: Blob): Promise<TokenUploadResult> {
-  const result = await putImage("/api/token", image, MAX_TOKEN_BYTES);
+  const result = await putImage(tokenUploadUrl(), image, MAX_TOKEN_BYTES);
   if (!result.ok) return result;
   const reply = fromBinary(TokenUploadedSchema, result.body);
   return { ok: true, id: reply.imageId, hasToken: reply.hasToken };

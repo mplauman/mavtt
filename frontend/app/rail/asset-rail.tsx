@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
+import { mapUrl, tokenImageUrl } from "../api";
 import { useFileDrag } from "../drop/file-drag";
 import { AlignDialog } from "../map/align-dialog";
 import type { Grid, Matrix } from "../map/grid";
@@ -55,7 +56,7 @@ function deleteMessage({ kind, usage }: Deleting): string {
 }
 
 async function fetchToken(imageId: string): Promise<Blob> {
-  const response = await fetch(`/api/token/${imageId}`);
+  const response = await fetch(tokenImageUrl(imageId));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.blob();
 }
@@ -263,7 +264,7 @@ export function AssetRail({
                 onDragEnd={() => setExpanded(false)}
               >
                 <Image
-                  src={`/api/map/${scene.mapId}`}
+                  src={mapUrl(scene.mapId)}
                   alt=""
                   width={40}
                   height={40}
@@ -305,7 +306,7 @@ export function AssetRail({
                 onDragEnd={() => setExpanded(false)}
               >
                 <Image
-                  src={`/api/token/${token.imageId}`}
+                  src={tokenImageUrl(token.imageId)}
                   alt=""
                   width={40}
                   height={40}

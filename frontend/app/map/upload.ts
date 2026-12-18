@@ -1,6 +1,7 @@
 import { fromBinary } from "@bufbuild/protobuf";
 
 import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
+import { mapUploadUrl, mapUrl } from "../api";
 
 export const MAX_MAP_BYTES = 50 * 1024 * 1024;
 
@@ -38,14 +39,14 @@ export async function putImage(
 }
 
 export async function uploadMap(image: Blob): Promise<UploadResult> {
-  const result = await putImage("/api/map", image, MAX_MAP_BYTES);
+  const result = await putImage(mapUploadUrl(), image, MAX_MAP_BYTES);
   if (!result.ok) return result;
   const reply = fromBinary(MapUploadedSchema, result.body);
   return { ok: true, id: reply.map?.id ?? new Uint8Array(), hasScene: reply.hasScene };
 }
 
 export async function fetchMap(id: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(`/api/map/${id}`, { signal });
+  const response = await fetch(mapUrl(id), { signal });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }

@@ -14,7 +14,7 @@ import {
 } from "../../gen/mavtt/v1/room_pb";
 
 import { DEFAULT_GRID, type Matrix } from "../map/grid";
-import { type RoomEvents, connectRoom, reconnectDelay, roomUrl, toHex } from "./room";
+import { type RoomEvents, connectRoom, reconnectDelay, toHex } from "./room";
 
 class FakeSocket {
   static all: FakeSocket[] = [];
@@ -399,15 +399,6 @@ test("reconnectDelay doubles up to ten seconds, with jitter", () => {
   ]);
   expect(reconnectDelay(0, low)).toBe(250);
   expect(reconnectDelay(10, low)).toBe(5000);
-});
-
-test("roomUrl uses wss on https pages", () => {
-  expect(roomUrl({ protocol: "https:", host: "vtt.example" } as Location)).toBe(
-    "wss://vtt.example/api/ws",
-  );
-  expect(roomUrl({ protocol: "http:", host: "localhost:8080" } as Location)).toBe(
-    "ws://localhost:8080/api/ws",
-  );
 });
 
 test("toHex pads every byte", () => {

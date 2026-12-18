@@ -239,6 +239,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   grid transform and back, and holds the dialog's steps, independent of React;
   [`grid-overlay.ts`](../frontend/app/map/grid-overlay.ts) draws the dialogs'
   fixed grids in CSS
+- [`api.ts`](../frontend/app/api.ts) builds every API and WebSocket URL,
+  so their `/api` prefix is set in one place
 - [`upload.ts`](../frontend/app/map/upload.ts) uploads images (maps here,
   tokens through `tokens.ts`), and fetches maps by id
 - [`Notice`](../frontend/app/map/notice.tsx) shows short messages over the

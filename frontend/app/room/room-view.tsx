@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { roomUrl } from "../api";
 import { type Point } from "../map/camera";
 import { type Grid } from "../map/grid";
 import { MapView, type NewScene } from "../map/map-view";
@@ -23,7 +24,6 @@ import {
   type SceneSummary,
   type TokenSummary,
   connectRoom,
-  roomUrl,
 } from "./room";
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";

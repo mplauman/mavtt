@@ -100,7 +100,4 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   broadcast. Easier to unit test the checks now; later the same rules can run
   in a room actor, replay from a log, or sit behind another transport.
   Grows in importance as the room does
-- One place for API URLs: `/api/...` is hard-coded across several frontend
-  files; a small helper would make a room prefix (`/r/<room>/api/...`) or a
-  CDN base for images a one-line change
 

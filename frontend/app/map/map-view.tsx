@@ -2,6 +2,7 @@
 
 import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { tokenImageUrl } from "../api";
 import { hasFiles, useFileDrag } from "../drop/file-drag";
 import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, isDrag } from "../rail/assets";
 import type { Placed, TokenMove, TokenSummary } from "../room/room";
@@ -197,7 +198,7 @@ export function MapView({
     return placed.flatMap((p) => {
       const token = tokens.find((t) => t.id === p.tokenId);
       const matrix = token && placedMatrix(grid.transform, token, p);
-      return token && matrix ? [{ id: p.id, src: `/api/token/${token.imageId}`, matrix }] : [];
+      return token && matrix ? [{ id: p.id, src: tokenImageUrl(token.imageId), matrix }] : [];
     });
   }, [shown, grid, placed, tokens]);
 
