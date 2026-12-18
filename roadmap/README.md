@@ -58,19 +58,6 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - Pull / focus: move other players' view to a spot on the map, for players who
   lose track of where things are. Like the "look here" ripple, but it moves
   the map instead of just marking a spot
-- Ephemeral breadcrumb trails: drag to stream a live, zoom-invariant
-  dashed/marching-ants path with an arrowhead that burns down tail-to-head
-  (~3.5 s) and ends with a pulse (stale unfinished streams expire after ~2 s)
-  - Needs a gesture that doesn't fight left-drag panning (e.g.
-    double-click-and-drag, or the `pointer` tool in the Tool Dock)
-  - Stream over protobuf (`TrailStart`, `TrailPoint`, `TrailEnd`) gated by
-    screen-space distance or time throttling (mind `CHANGE_BUFFER`), simplified
-    with Ramer-Douglas-Peucker on release, drawn in PixiJS `Graphics`
-- Off-screen edge indicators for ripples and trails: pin a shadcn/ui `Button`
-  or `Badge` with a directional chevron to the viewport edge (tracking the
-  latest point while a trail streams), and smoothly pan there on click
-  - Open question: whether to show player colors/initials (would add colors to
-    `Player` and the Party Pill) or keep one shared style
 - Finding things in the Asset Rail: search, type filters, collections (e.g.
   'beasts', 'dragons'), and token variants
   ([decision](../docs/decisions/2026-12-13-asset-library.md))
@@ -78,11 +65,6 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   assets" in [asset library](../docs/decisions/2026-12-13-asset-library.md)):
   dragging a map onto the canvas creates a new scene with it (e.g. reuse a
   gridded-square image to spin up fresh scenes to draw on)
-- Keyboard shortcuts so I can work it like a lot of TUIs (`/` opens asset
-  search)
-- More Tool Dock tools after the ruler: select (rectangle, lasso), move
-  (ruler, no ruler), pointer
-  - If we keep this list small enough we won't need sub-menues
 - GM view: a local mode for the GM's tools and view of the screen (e.g. see
   hidden tokens faded, edit fog), not a permission. No password or server-side
   role; anyone can switch to it. Enables invisible tokens and maybe fog of war
