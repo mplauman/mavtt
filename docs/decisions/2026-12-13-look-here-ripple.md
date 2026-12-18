@@ -1,7 +1,7 @@
 # "Look here" ripple
 
 Date: 2026-12-13
-Status: Accepted
+Status: Superseded by ["Look here" ripple (revised)](2026-12-18-look-here-ripple-revised.md)
 
 ## Context
 
