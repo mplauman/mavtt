@@ -35,6 +35,30 @@ decisions it needs before the work starts.
     Deleting a scene deletes its map image too. Any scene's grid can be
     edited, not only the current one's; an edited token's size applies to
     its placements everywhere
+- [ ] **Token variants**
+  - Outcome: a token holds one or more images. Dropping images onto a token
+    in the Asset Rail adds them as variants, and dragging the token onto the
+    map places a random one. Variants can be removed
+  - Work: a token's single image becomes a list of variants, and each
+    placement names its variant; the drop target, the sizing dialog taking
+    several images, and a way to see and remove a token's variants
+  - Decisions: variants are alternate art for variety, not states, and
+    share the token's size and details
+    ([asset library](../docs/decisions/2026-12-13-asset-library.md)). Each
+    has its own fit: images dropped on a token open the sizing dialog with
+    its size fixed, all at once for several images. Removing a variant asks
+    first and removes its placements, as deleting a token does; swapping in
+    another variant instead can come later
+- [ ] **Persistence**
+  - Outcome: scenes, maps and tokens survive a restart. `make data-clean`
+    deletes the data; `make clean` deletes everything built or stored, as
+    the make convention goes
+  - Work: storing room state and images on the volume and loading them at
+    startup; versioned data with a migration path; the make targets
+  - Decisions: how data is laid out on the volume. Maps outlive their
+    scenes: deleting a scene keeps its map image, for new scenes or as
+    training data, which replaces part of
+    [asset editing](../docs/decisions/2026-12-18-asset-editing.md)
 
 ## Inbox
 
@@ -45,26 +69,17 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
-- Removing maps: images are uploaded on drop, so cancelling the alignment
-  dialog (or closing the page mid-dialog) leaves new maps on the server with
-  no scene, in memory until restart. Needs deleting, or cleanup of maps no
-  scene uses, especially once maps persist. Waits while everything is in
-  memory
-- Persistence: save scenes, maps and tokens on the server so they survive a
-  restart; replaces the in-memory map. Encoded as binary protobuf
-  ([decision](../docs/decisions/2026-12-13-serialization-format.md)); how it's
-  laid out on the volume is undecided. Not wanted yet: starting from scratch
-  on every restart keeps adding assets low-friction
 - Pull / focus: move other players' view to a spot on the map, for players who
   lose track of where things are. Like the "look here" ripple, but it moves
   the map instead of just marking a spot
 - Finding things in the Asset Rail: search, type filters, collections (e.g.
-  'beasts', 'dragons'), and token variants
+  'beasts', 'dragons')
   ([decision](../docs/decisions/2026-12-13-asset-library.md))
 - Maps as assets in the Asset Rail alongside scenes (revisits "Maps are not
   assets" in [asset library](../docs/decisions/2026-12-13-asset-library.md)):
   dragging a map onto the canvas creates a new scene with it (e.g. reuse a
-  gridded-square image to spin up fresh scenes to draw on)
+  gridded-square image to spin up fresh scenes to draw on). The grid stays
+  on the map; a scene could later get an optional grid that overrides it
 - GM view: a local mode for the GM's tools and view of the screen (e.g. see
   hidden tokens faded, edit fog), not a permission. No password or server-side
   role; anyone can switch to it. Enables invisible tokens and maybe fog of war

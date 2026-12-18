@@ -32,9 +32,10 @@ right edge. Scenes need a home too.
     both tokens and scenes (e.g. "Session 4" with that night's scenes and
     monsters)
   - built-in collections that fill themselves: *In Scene* and *Recent*
-- **Variants:** a token can have several images (e.g. injured, disguised).
-  Variants are not collections; they are one token with several faces, and
-  share its size and other details. Something with different details (e.g. a
+- **Variants:** a token can have several images, alternate art that gives
+  the map some variety (e.g. several different goblins). They are not
+  states such as injured or disguised. Variants are not collections; they
+  are one token with several faces, and share its size and other details. Something with different details (e.g. a
   goblin boss next to a goblin) is a separate token.
 - **Images dropped from the desktop** follow the
   [drop target](2026-12-12-desktop-image-drops.md): on the canvas, a new scene;
