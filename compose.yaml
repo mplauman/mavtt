@@ -33,6 +33,14 @@ services:
     command: ["cargo", "run"]
     environment:
       PORT: "8081"
+      DATA_DIR: /data
+    volumes:
+      - .:/workspace
+      - cargo-registry:/usr/local/cargo/registry
+      - backend-target:/workspace/backend/target
+      - frontend-node-modules:/workspace/frontend/node_modules
+      - frontend-next:/workspace/frontend/.next
+      - backend-data:/data
 
   frontend:
     <<: *dev
@@ -52,3 +60,5 @@ volumes:
   backend-target:
   frontend-node-modules:
   frontend-next:
+  backend-data:
+    name: mavtt-dev-data

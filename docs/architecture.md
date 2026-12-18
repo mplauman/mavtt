@@ -8,8 +8,9 @@ this way, see [decisions](README.md#decisions).
 The [backend](../backend/src/lib.rs) serves the API and WebSocket under `/api`
 and the frontend's static files for every other path.
 
-The [room](../backend/src/room.rs) holds maps and scenes in memory, lost on
-restart ([decision](decisions/2026-12-17-many-scenes-revised.md)). Each map
+The [room](../backend/src/room.rs) holds maps and scenes
+([decision](decisions/2026-12-17-many-scenes-revised.md)), kept on disk as
+described under [storage](#storage). Each map
 keeps its grid; each scene has a server-assigned id and a name, and refers to
 a map. One scene is current. Token images are kept apart from maps; each token
 has a server-assigned id, a name, a footprint in squares, and one or more
@@ -21,9 +22,11 @@ placed on it, each with a server-assigned id, its token and variant, and the
 middle of its footprint in map pixels
 ([placing](decisions/2026-12-17-placed-tokens.md),
 [moving](decisions/2026-12-17-group-moves.md)). Scenes and tokens can be
-edited and deleted; deleting one drops its images too, and a token's
-placements everywhere ([decision](decisions/2026-12-18-asset-editing.md)).
-Removing a variant drops its image and its placements everywhere.
+edited and deleted ([decision](decisions/2026-12-18-asset-editing.md)):
+deleting a token drops its images and its placements everywhere, and deleting
+a scene keeps its map and grid
+([decision](decisions/2026-12-18-persistence.md)). Removing a variant drops
+its image and its placements everywhere.
 Uploading a map only stores it, reporting whether it has a scene; a
 client then makes (or reuses) a scene for it, optionally current
 ([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is a
@@ -33,6 +36,24 @@ that have joined with a name, told apart by a server-assigned id and matched
 across reconnects by a per-tab `session_id`
 ([party pill](decisions/2026-12-13-party-pill.md),
 [live presence](decisions/2026-12-13-live-presence.md)).
+
+### Storage
+
+Everything stored lives in the directory `DATA_DIR` names
+([decision](decisions/2026-12-18-persistence.md)):
+
+- `room.redb`, a [redb](https://github.com/cberner/redb) database written by
+  [`store.rs`](../backend/src/store.rs): the room (version, current scene, id
+  counters), maps with their grids, scenes with their placements, and tokens
+  with their variants, each a message from
+  [`store.proto`](../proto/mavtt/v1/store.proto)
+- `maps/<sha256>` and `tokens/<sha256>`, the uploaded images, written by
+  [`images.rs`](../backend/src/images.rs)
+
+The room still holds every record in memory. Each change marks the records it
+touched, and about a second later one transaction saves them; shutdown saves
+whatever is left. Startup migrates older data, refuses newer data, and
+deletes token images no token uses.
 
 ### API
 
@@ -306,7 +327,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 ## Development
 
 [Caddy](../Caddyfile) serves http://localhost:8080. It sends `/api/*` to the
-backend and everything else to `next dev`.
+backend and everything else to `next dev`. The backend stores its data in the
+`mavtt-dev-data` volume: `make data-clean` deletes it, and `make clean`
+deletes it with every other volume and build output.
 
 Code for the protobuf schema in [`proto/`](../proto) is generated, never
 committed: the backend's [`build.rs`](../backend/build.rs) generates Rust on

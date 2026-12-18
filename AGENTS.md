@@ -51,6 +51,7 @@ Run from the repo root. See the [Makefile](Makefile) for the full list.
 - `make dev` - run at http://localhost:8080, reloading the frontend as it's
   edited; the backend doesn't reload, so changes to it or the protobuf schema
   need `make down && make dev`
+- `make data-clean` - delete the dev environment's stored room and images
 
 ## Documentation
 

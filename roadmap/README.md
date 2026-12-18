@@ -9,13 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Move selected tokens**
-  - Outcome: dragging any selected token moves them all together, for
-    everyone, as one undo step
-  - Work: grouped moves and their undo
-  - Decisions: none open. One new message moves the whole group on each
-    pointer move, so a big group can't overflow the room's change buffer;
-    the ruler measures the token being dragged
 - [x] **Edit and delete assets**
   - Outcome: scenes and tokens in the Asset Rail get edit and delete
     buttons. Edit reopens the alignment dialog for a scene's map, or the
@@ -43,15 +36,16 @@ decisions it needs before the work starts.
     its size fixed, all at once for several images. Removing a variant asks
     first and removes its placements, as deleting a token does; swapping in
     another variant instead can come later
-- [ ] **Persistence**
+- [x] **Persistence**
   - Outcome: scenes, maps and tokens survive a restart. `make data-clean`
     deletes the data; `make clean` deletes everything built or stored, as
     the make convention goes
   - Work: storing room state and images on the volume and loading them at
     startup; versioned data with a migration path; the make targets
-  - Decisions: how data is laid out on the volume. Maps outlive their
-    scenes: deleting a scene keeps its map image, for new scenes or as
-    training data, which replaces part of
+  - Decisions: none open. Records go in redb and images in files named by
+    their hash ([persistence](../docs/decisions/2026-12-18-persistence.md)).
+    Maps outlive their scenes: deleting a scene keeps its map image, for new
+    scenes or as training data, which replaces part of
     [asset editing](../docs/decisions/2026-12-18-asset-editing.md)
 
 ## Inbox

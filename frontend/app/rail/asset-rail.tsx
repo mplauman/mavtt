@@ -59,7 +59,7 @@ const TOKEN_ID_ATTRIBUTE = "data-token-id";
 const times = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function deleteMessage({ kind, usage }: Deleting): string {
-  if (kind === "scene") return "This removes the scene and its map for everyone, and can't be undone.";
+  if (kind === "scene") return "This removes the scene and the tokens placed on it for everyone, and can't be undone. Its map is kept.";
   const what = kind === "variant" ? "variant" : "token";
   const verb = kind === "variant" ? "Removing" : "Deleting";
   if (!usage || usage.placements === 0) return `This removes the ${what} for everyone, and can't be undone.`;

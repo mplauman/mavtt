@@ -14,7 +14,8 @@ use tokio::{net::TcpListener, runtime::Runtime};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket, stream::MaybeTlsStream};
 
 use crate::common::{
-    JPEG, PNG, WEBP, app, get, map_id, map_path, put_map, put_token, send, token_path,
+    JPEG, PNG, STATIC_DIR, TempDir, WEBP, get, map_id, map_path, put_map, put_token, send,
+    token_path,
 };
 
 struct Server {
@@ -22,19 +23,38 @@ struct Server {
     router: Router,
     shutdown: mavtt::Shutdown,
     url: String,
+    data: TempDir,
 }
 
 impl Server {
     fn start() -> Self {
-        Self::start_with(app())
+        Self::start_in(TempDir::new(), None)
     }
 
     fn with_leave_grace(grace: Duration) -> Self {
-        let static_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/static");
-        Self::start_with(mavtt::app_with_leave_grace(static_dir, grace))
+        Self::start_in(TempDir::new(), Some(grace))
     }
 
-    fn start_with((router, shutdown): (Router, mavtt::Shutdown)) -> Self {
+    fn restart(self) -> Self {
+        self.shutdown.save();
+        let Self {
+            runtime,
+            router,
+            shutdown,
+            data,
+            ..
+        } = self;
+        drop((router, shutdown));
+        drop(runtime);
+        Self::start_in(data, None)
+    }
+
+    fn start_in(data: TempDir, leave_grace: Option<Duration>) -> Self {
+        let (router, shutdown) = match leave_grace {
+            Some(grace) => mavtt::app_with_leave_grace(STATIC_DIR, data.path(), grace),
+            None => mavtt::app(STATIC_DIR, data.path()),
+        }
+        .unwrap();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -48,6 +68,7 @@ impl Server {
             router,
             shutdown,
             url,
+            data,
         }
     }
 
@@ -1694,7 +1715,7 @@ fn removing_a_variant_drops_its_image_and_placements_but_never_the_last_one() {
 }
 
 #[test]
-fn deleting_a_scene_removes_it_and_its_map() {
+fn deleting_a_scene_keeps_its_map() {
     let server = Server::start();
     server.show(PNG);
     server.show(JPEG);
@@ -1709,7 +1730,7 @@ fn deleting_a_scene_removes_it_and_its_map() {
         body(Body::SceneDeleted(SceneDeleted { scene_id: 1 }))
     );
     assert_eq!(server.connect().next(), snapshot(vec![scene(2, JPEG)], 2));
-    assert_eq!(server.status_of(&map_path(PNG)), StatusCode::NOT_FOUND);
+    assert_eq!(server.status_of(&map_path(PNG)), StatusCode::OK);
     assert!(!server.upload(PNG));
 }
 
@@ -1777,4 +1798,43 @@ fn a_joiners_snapshot_reaches_the_join_others_were_told_about() {
     assert!(matches!(joined.body, Some(Body::PlayerJoined(_))));
     assert_eq!(joined.seq, 1);
     assert_eq!(joiner.next_sequenced().seq, 1);
+}
+
+#[test]
+fn the_room_survives_a_restart() {
+    let server = Server::start();
+    server.show(PNG);
+    server.show(JPEG);
+    server.upload_token(WEBP);
+    let mut client = server.connect();
+    client.next();
+    client.create_token(WEBP, "Goblin");
+    assert_eq!(client.next(), token_added(token(1, WEBP, "Goblin")));
+    client.place_token(2, 1, 5.0, 6.0);
+    client.next();
+    client.delete_scene(1);
+    client.next();
+    client.leave();
+
+    let server = server.restart();
+
+    let mut client = server.connect();
+    assert_eq!(
+        client.next(),
+        body(Body::Snapshot(Snapshot {
+            players: Vec::new(),
+            scenes: vec![Scene {
+                placed: vec![placed(1, 1, 5.0, 6.0)],
+                ..scene(2, JPEG)
+            }],
+            current_scene: 2,
+            tokens: vec![token(1, WEBP, "Goblin")],
+        }))
+    );
+    assert_eq!(server.status_of(&map_path(PNG)), StatusCode::OK);
+    assert_eq!(server.status_of(&token_path(WEBP)), StatusCode::OK);
+    assert!(!server.upload(PNG));
+
+    client.place_token(2, 1, 7.0, 8.0);
+    assert_eq!(client.next(), token_placed(2, placed(2, 1, 7.0, 8.0)));
 }

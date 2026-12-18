@@ -1,20 +1,28 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet, hash_map::Entry},
+    fmt, io, mem,
+    path::{Path, PathBuf},
     sync::{
-        RwLock, RwLockReadGuard, RwLockWriteGuard,
+        Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak,
         atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, SyncSender},
     },
+    thread,
     time::Duration,
 };
 
-use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
-use crate::proto::{
-    self, GridChanged, MapRef, Move, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined,
-    PlayerLeft, Ripple, Scene, SceneAdded, SceneChanged, SceneDeleted, ServerMessage, SizeToken,
-    Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
-    TokensMoved, Variant, server_message::Body,
+use crate::{
+    images::{Images, Kind},
+    proto::{
+        self, GridChanged, MapRef, Move, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined,
+        PlayerLeft, Ripple, Scene, SceneAdded, SceneChanged, SceneDeleted, ServerMessage,
+        SizeToken, Snapshot, StoredMap, StoredRoom, StoredScene, StoredToken, Token, TokenAdded,
+        TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved, TokensMoved, Variant,
+        server_message::Body,
+    },
+    store::{self, Batch, Saved, Store},
 };
 
 const CHANGE_BUFFER: usize = 64;
@@ -25,12 +33,7 @@ const MAX_ASSET_NAME_CHARS: usize = 64;
 
 pub const DEFAULT_LEAVE_GRACE: Duration = Duration::from_secs(1);
 
-#[derive(Clone)]
-pub struct Image {
-    pub id: [u8; 32],
-    pub bytes: Bytes,
-    pub content_type: &'static str,
-}
+const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 const MAX_UNIT_CHARS: usize = 16;
 
@@ -93,11 +96,6 @@ impl Default for Grid {
     }
 }
 
-struct StoredMap {
-    map: Image,
-    grid: Grid,
-}
-
 struct SceneEntry {
     id: u64,
     map_id: [u8; 32],
@@ -126,16 +124,49 @@ impl TokenEntry {
             name: self.name.clone(),
             width: self.width,
             height: self.height,
-            variants: self
-                .variants
-                .iter()
-                .map(|v| Variant {
-                    id: v.id,
-                    image_id: v.image_id.to_vec(),
-                    transform: v.transform.to_vec(),
-                })
-                .collect(),
+            variants: self.variant_protos(),
         }
+    }
+
+    fn variant_protos(&self) -> Vec<Variant> {
+        self.variants
+            .iter()
+            .map(|v| Variant {
+                id: v.id,
+                image_id: v.image_id.to_vec(),
+                transform: v.transform.to_vec(),
+            })
+            .collect()
+    }
+
+    fn to_stored(&self) -> StoredToken {
+        StoredToken {
+            name: self.name.clone(),
+            width: self.width,
+            height: self.height,
+            variants: self.variant_protos(),
+        }
+    }
+
+    fn from_stored(id: u64, stored: StoredToken) -> Option<Self> {
+        let variants = stored
+            .variants
+            .into_iter()
+            .filter_map(|v| {
+                Some(VariantEntry {
+                    id: v.id,
+                    image_id: v.image_id.try_into().ok()?,
+                    transform: parse_transform(&v.transform).unwrap_or(Grid::IDENTITY),
+                })
+            })
+            .collect::<Vec<_>>();
+        (!variants.is_empty()).then_some(Self {
+            id,
+            name: stored.name,
+            width: stored.width,
+            height: stored.height,
+            variants,
+        })
     }
 
     fn holds(&self, variant_id: u64) -> bool {
@@ -158,18 +189,33 @@ struct PlayerEntry {
     disconnected: bool,
 }
 
+#[derive(Default)]
+struct Dirty {
+    room: bool,
+    maps: HashSet<[u8; 32]>,
+    scenes: HashSet<u64>,
+    tokens: HashSet<u64>,
+}
+
+impl Dirty {
+    fn is_empty(&self) -> bool {
+        !self.room && self.maps.is_empty() && self.scenes.is_empty() && self.tokens.is_empty()
+    }
+}
+
 struct State {
-    maps: HashMap<[u8; 32], StoredMap>,
+    maps: HashMap<[u8; 32], Grid>,
     scenes: Vec<SceneEntry>,
     current: Option<u64>,
     next_scene: u64,
-    token_images: HashMap<[u8; 32], Image>,
+    token_images: HashSet<[u8; 32]>,
     tokens: Vec<TokenEntry>,
     next_token: u64,
     next_variant: u64,
     next_placed: u64,
     players: Vec<PlayerEntry>,
     seq: u64,
+    dirty: Dirty,
 }
 
 #[derive(Clone)]
@@ -180,6 +226,10 @@ pub struct Change {
 
 pub struct Room {
     state: RwLock<State>,
+    store: Store,
+    images: Images,
+    saving: Mutex<()>,
+    save_soon: SyncSender<()>,
     next_connection: AtomicU64,
     changes: broadcast::Sender<Change>,
     closing: watch::Sender<bool>,
@@ -193,26 +243,176 @@ impl Default for State {
             scenes: Vec::new(),
             current: None,
             next_scene: 1,
-            token_images: HashMap::new(),
+            token_images: HashSet::new(),
             tokens: Vec::new(),
             next_token: 1,
             next_variant: 1,
             next_placed: 1,
             players: Vec::new(),
             seq: 0,
+            dirty: Dirty::default(),
+        }
+    }
+}
+
+impl State {
+    fn restore(
+        saved: Saved,
+        map_files: Vec<[u8; 32]>,
+        token_files: Vec<[u8; 32]>,
+    ) -> (Self, Vec<[u8; 32]>) {
+        let mut state = Self::default();
+        let mut grids: HashMap<[u8; 32], Grid> = saved
+            .maps
+            .into_iter()
+            .map(|(id, map)| {
+                let grid = map.grid.as_ref().and_then(Grid::from_proto);
+                (id, grid.unwrap_or_default())
+            })
+            .collect();
+        for id in map_files {
+            let grid = grids.remove(&id).unwrap_or_else(|| {
+                state.dirty.maps.insert(id);
+                Grid::default()
+            });
+            state.maps.insert(id, grid);
+        }
+        state.dirty.maps.extend(grids.into_keys());
+        state.scenes = saved
+            .scenes
+            .into_iter()
+            .filter_map(|(id, scene)| {
+                Some(SceneEntry {
+                    id,
+                    map_id: scene.map_id.try_into().ok()?,
+                    name: scene.name,
+                    placed: scene.placed,
+                })
+            })
+            .collect();
+        state.tokens = saved
+            .tokens
+            .into_iter()
+            .filter_map(|(id, token)| TokenEntry::from_stored(id, token))
+            .collect();
+        let mut unused = Vec::new();
+        for id in token_files {
+            if state.image_has_token(&id) {
+                state.token_images.insert(id);
+            } else {
+                unused.push(id);
+            }
+        }
+        let room = saved.room.unwrap_or_default();
+        let after = |ids: &mut dyn Iterator<Item = u64>| ids.max().map_or(1, |id| id + 1);
+        state.next_scene = room
+            .next_scene
+            .max(after(&mut state.scenes.iter().map(|s| s.id)));
+        state.next_token = room
+            .next_token
+            .max(after(&mut state.tokens.iter().map(|t| t.id)));
+        state.next_variant = room.next_variant.max(after(
+            &mut state
+                .tokens
+                .iter()
+                .flat_map(|t| t.variants.iter().map(|v| v.id)),
+        ));
+        state.next_placed = room.next_placed.max(after(
+            &mut state
+                .scenes
+                .iter()
+                .flat_map(|s| s.placed.iter().map(|p| p.id)),
+        ));
+        state.current = Some(room.current_scene).filter(|&id| state.has_scene(id));
+        (state, unused)
+    }
+
+    fn has_scene(&self, id: u64) -> bool {
+        self.scenes.iter().any(|s| s.id == id)
+    }
+
+    fn take_batch(&mut self) -> Option<Batch> {
+        let dirty = mem::take(&mut self.dirty);
+        if dirty.is_empty() {
+            return None;
+        }
+        Some(Batch {
+            room: StoredRoom {
+                version: store::VERSION,
+                current_scene: self.current.unwrap_or(0),
+                next_scene: self.next_scene,
+                next_token: self.next_token,
+                next_variant: self.next_variant,
+                next_placed: self.next_placed,
+            },
+            maps: dirty
+                .maps
+                .into_iter()
+                .map(|id| {
+                    let map = self.maps.get(&id).map(|grid| StoredMap {
+                        grid: Some(grid.to_proto()),
+                    });
+                    (id, map)
+                })
+                .collect(),
+            scenes: dirty
+                .scenes
+                .into_iter()
+                .map(|id| {
+                    let scene = self
+                        .scenes
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| StoredScene {
+                            map_id: s.map_id.to_vec(),
+                            name: s.name.clone(),
+                            placed: s.placed.clone(),
+                        });
+                    (id, scene)
+                })
+                .collect(),
+            tokens: dirty
+                .tokens
+                .into_iter()
+                .map(|id| {
+                    let token = self.tokens.iter().find(|t| t.id == id);
+                    (id, token.map(TokenEntry::to_stored))
+                })
+                .collect(),
+        })
+    }
+
+    fn mark_unsaved(&mut self, batch: &Batch) {
+        self.dirty.room = true;
+        self.dirty.maps.extend(batch.maps.iter().map(|(id, _)| *id));
+        self.dirty
+            .scenes
+            .extend(batch.scenes.iter().map(|(id, _)| *id));
+        self.dirty
+            .tokens
+            .extend(batch.tokens.iter().map(|(id, _)| *id));
+    }
+
+    fn drop_placements(&mut self, keep: impl Fn(&PlacedToken) -> bool) {
+        for scene in &mut self.scenes {
+            let count = scene.placed.len();
+            scene.placed.retain(&keep);
+            if scene.placed.len() != count {
+                self.dirty.scenes.insert(scene.id);
+            }
         }
     }
 }
 
 impl State {
     fn scene(&self, entry: &SceneEntry) -> Option<Scene> {
-        let stored = self.maps.get(&entry.map_id)?;
+        let grid = self.maps.get(&entry.map_id)?;
         Some(Scene {
             id: entry.id,
             map: Some(MapRef {
                 id: entry.map_id.to_vec(),
             }),
-            grid: Some(stored.grid.to_proto()),
+            grid: Some(grid.to_proto()),
             name: entry.name.clone(),
             placed: entry.placed.clone(),
         })
@@ -224,6 +424,8 @@ impl State {
         }
         let scene = self.next_scene;
         self.next_scene += 1;
+        self.dirty.room = true;
+        self.dirty.scenes.insert(scene);
         self.scenes.push(SceneEntry {
             id: scene,
             map_id: id,
@@ -242,6 +444,7 @@ impl State {
     fn new_variant(&mut self, image_id: [u8; 32], transform: [f64; 9]) -> VariantEntry {
         let id = self.next_variant;
         self.next_variant += 1;
+        self.dirty.room = true;
         VariantEntry {
             id,
             image_id,
@@ -251,7 +454,7 @@ impl State {
 
     fn usable_image(&self, image_id: &[u8]) -> Option<[u8; 32]> {
         let image_id = <[u8; 32]>::try_from(image_id).ok()?;
-        let usable = self.token_images.contains_key(&image_id) && !self.image_has_token(&image_id);
+        let usable = self.token_images.contains(&image_id) && !self.image_has_token(&image_id);
         usable.then_some(image_id)
     }
 }
@@ -310,9 +513,12 @@ impl State {
         let Some(stored) = self.maps.get_mut(&id) else {
             return Vec::new();
         };
-        let grid = grid.unwrap_or_else(|| stored.grid.clone());
-        let grid_changed = stored.grid != grid;
-        stored.grid = grid.clone();
+        let grid = grid.unwrap_or_else(|| stored.clone());
+        let grid_changed = *stored != grid;
+        *stored = grid.clone();
+        if grid_changed {
+            self.dirty.maps.insert(id);
+        }
         let (scene_id, added) = self.scene_for(id, name);
         let mut events = Vec::new();
         if added {
@@ -330,6 +536,7 @@ impl State {
         }
         if current && self.current != Some(scene_id) {
             self.current = Some(scene_id);
+            self.dirty.room = true;
             events.push(Event::to_all(Body::SceneChanged(SceneChanged { scene_id })));
         }
         events
@@ -357,6 +564,8 @@ impl State {
             variants: vec![variant],
         };
         self.next_token += 1;
+        self.dirty.room = true;
+        self.dirty.tokens.insert(token.id);
         let added = token.to_proto();
         self.tokens.push(token);
         vec![Event::to_all(Body::TokenAdded(TokenAdded {
@@ -393,6 +602,7 @@ impl State {
         if !changed {
             return Vec::new();
         }
+        self.dirty.tokens.insert(token.id);
         vec![Event::to_all(Body::TokenChanged(TokenChanged {
             token: Some(token.to_proto()),
         }))]
@@ -422,6 +632,7 @@ impl State {
             return Vec::new();
         }
         token.variants.extend(added);
+        self.dirty.tokens.insert(token_id);
         vec![Event::to_all(Body::TokenChanged(TokenChanged {
             token: Some(token.to_proto()),
         }))]
@@ -440,9 +651,8 @@ impl State {
         let variant = token.variants.remove(index);
         let changed = token.to_proto();
         self.token_images.remove(&variant.image_id);
-        for scene in &mut self.scenes {
-            scene.placed.retain(|p| p.variant_id != variant_id);
-        }
+        self.dirty.tokens.insert(token_id);
+        self.drop_placements(|p| p.variant_id != variant_id);
         vec![Event::to_all(Body::TokenChanged(TokenChanged {
             token: Some(changed),
         }))]
@@ -456,9 +666,8 @@ impl State {
         for variant in &token.variants {
             self.token_images.remove(&variant.image_id);
         }
-        for scene in &mut self.scenes {
-            scene.placed.retain(|p| p.token_id != token_id);
-        }
+        self.dirty.tokens.insert(token_id);
+        self.drop_placements(|p| p.token_id != token_id);
         vec![Event::to_all(Body::TokenDeleted(TokenDeleted { token_id }))]
     }
 
@@ -466,10 +675,11 @@ impl State {
         let Some(index) = self.scenes.iter().position(|s| s.id == scene_id) else {
             return Vec::new();
         };
-        let scene = self.scenes.remove(index);
-        self.maps.remove(&scene.map_id);
+        self.scenes.remove(index);
+        self.dirty.scenes.insert(scene_id);
         if self.current == Some(scene_id) {
             self.current = None;
+            self.dirty.room = true;
         }
         vec![Event::to_all(Body::SceneDeleted(SceneDeleted { scene_id }))]
     }
@@ -520,8 +730,10 @@ impl State {
             return Vec::new();
         };
         scene.placed.push(placed);
+        self.dirty.scenes.insert(scene_id);
         if !restoring {
             self.next_placed += 1;
+            self.dirty.room = true;
         }
         vec![Event::to_all(Body::TokenPlaced(TokenPlaced {
             scene_id,
@@ -542,6 +754,7 @@ impl State {
         if scene.placed.len() == count {
             return Vec::new();
         }
+        self.dirty.scenes.insert(scene_id);
         vec![Event::to_all(Body::TokenRemoved(TokenRemoved {
             scene_id,
             placed_id,
@@ -570,6 +783,7 @@ impl State {
         if moved.is_empty() {
             return Vec::new();
         }
+        self.dirty.scenes.insert(scene_id);
         vec![Event::to_all(Body::TokensMoved(TokensMoved {
             scene_id,
             moves: moved,
@@ -577,10 +791,11 @@ impl State {
     }
 
     fn set_current_scene(&mut self, scene_id: u64) -> Vec<Event> {
-        if self.current == Some(scene_id) || !self.scenes.iter().any(|s| s.id == scene_id) {
+        if self.current == Some(scene_id) || !self.has_scene(scene_id) {
             return Vec::new();
         }
         self.current = Some(scene_id);
+        self.dirty.room = true;
         vec![Event::to_all(Body::SceneChanged(SceneChanged { scene_id }))]
     }
 
@@ -640,10 +855,11 @@ impl State {
         let Some(stored) = self.maps.get_mut(&id) else {
             return Vec::new();
         };
-        if stored.grid == grid {
+        if *stored == grid {
             return Vec::new();
         }
-        stored.grid = grid.clone();
+        *stored = grid.clone();
+        self.dirty.maps.insert(id);
         vec![Event::to_all(Body::GridChanged(GridChanged {
             map_id: map_id.to_vec(),
             grid: Some(grid.to_proto()),
@@ -680,14 +896,80 @@ fn ripple(id: u64, x: f64, y: f64) -> Vec<Event> {
     vec![Event::fleeting(id, Body::Ripple(Ripple { x, y }))]
 }
 
+#[derive(Debug)]
+pub enum OpenError {
+    Store(store::Error),
+    Images(io::Error),
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(e) => write!(f, "{e}"),
+            Self::Images(e) => write!(f, "images: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+pub struct Saver(Receiver<()>);
+
+impl Saver {
+    pub fn run(self, room: Weak<Room>) {
+        thread::spawn(move || {
+            while self.0.recv().is_ok() {
+                thread::sleep(SAVE_DELAY);
+                let Some(room) = room.upgrade() else {
+                    break;
+                };
+                room.save();
+            }
+        });
+    }
+}
+
 impl Room {
-    pub fn with_leave_grace(leave_grace: Duration) -> Self {
-        Self {
-            state: RwLock::default(),
+    pub fn open(data_dir: &Path, leave_grace: Duration) -> Result<(Self, Saver), OpenError> {
+        let images = Images::open(data_dir).map_err(OpenError::Images)?;
+        let (store, saved) = Store::open(&data_dir.join("room.redb")).map_err(OpenError::Store)?;
+        let map_files = images.list(Kind::Map).map_err(OpenError::Images)?;
+        let token_files = images.list(Kind::Token).map_err(OpenError::Images)?;
+        let (state, unused) = State::restore(saved, map_files, token_files);
+        for id in &unused {
+            images.remove(Kind::Token, id).map_err(OpenError::Images)?;
+        }
+        let (save_soon, wake) = mpsc::sync_channel(1);
+        let room = Self {
+            state: RwLock::new(state),
+            store,
+            images,
+            saving: Mutex::new(()),
+            save_soon,
             next_connection: AtomicU64::new(1),
             changes: broadcast::channel(CHANGE_BUFFER).0,
             closing: watch::channel(false).0,
             leave_grace,
+        };
+        room.save();
+        Ok((room, Saver(wake)))
+    }
+
+    pub fn save(&self) {
+        let _saving = self.saving.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(batch) = self.write().take_batch() else {
+            return;
+        };
+        if let Err(e) = self.store.commit(&batch) {
+            eprintln!("saving the room failed: {e}");
+            self.write().mark_unsaved(&batch);
+            let _ = self.save_soon.try_send(());
+        }
+    }
+
+    fn save_soon(&self, state: &State) {
+        if !state.dirty.is_empty() {
+            let _ = self.save_soon.try_send(());
         }
     }
 
@@ -707,6 +989,7 @@ impl Room {
         let mut state = self.write();
         let events = step(&mut state);
         self.publish(&mut state, events);
+        self.save_soon(&state);
     }
 
     fn publish(&self, state: &mut State, events: Vec<Event>) {
@@ -727,17 +1010,29 @@ impl Room {
         }
     }
 
-    pub fn map(&self, id: &[u8; 32]) -> Option<Image> {
-        self.read().maps.get(id).map(|stored| stored.map.clone())
+    pub fn holds_image(&self, kind: Kind, id: &[u8; 32]) -> bool {
+        let state = self.read();
+        match kind {
+            Kind::Map => state.maps.contains_key(id),
+            Kind::Token => state.token_images.contains(id),
+        }
     }
 
-    pub fn add_map(&self, map: Image) -> bool {
+    pub fn image_path(&self, kind: Kind, id: &[u8; 32]) -> PathBuf {
+        self.images.path(kind, id)
+    }
+
+    pub fn store_image(&self, kind: Kind, id: &[u8; 32], bytes: &[u8]) -> io::Result<()> {
+        self.images.put(kind, id, bytes)
+    }
+
+    pub fn add_map(&self, id: [u8; 32]) -> bool {
         let mut state = self.write();
-        let id = map.id;
-        state.maps.entry(id).or_insert_with(|| StoredMap {
-            map,
-            grid: Grid::default(),
-        });
+        if let Entry::Vacant(entry) = state.maps.entry(id) {
+            entry.insert(Grid::default());
+            state.dirty.maps.insert(id);
+            self.save_soon(&state);
+        }
         state.scenes.iter().any(|s| s.map_id == id)
     }
 
@@ -751,14 +1046,9 @@ impl Room {
         self.apply(|state| state.create_scene(map_id, grid, current, name));
     }
 
-    pub fn token_image(&self, id: &[u8; 32]) -> Option<Image> {
-        self.read().token_images.get(id).cloned()
-    }
-
-    pub fn add_token_image(&self, image: Image) -> bool {
+    pub fn add_token_image(&self, id: [u8; 32]) -> bool {
         let mut state = self.write();
-        let id = image.id;
-        state.token_images.entry(id).or_insert(image);
+        state.token_images.insert(id);
         state.image_has_token(&id)
     }
 
@@ -892,24 +1182,10 @@ mod tests {
     const MAP: [u8; 32] = [1; 32];
     const IMAGE: [u8; 32] = [2; 32];
 
-    fn image(id: [u8; 32]) -> Image {
-        Image {
-            id,
-            bytes: Bytes::new(),
-            content_type: "image/png",
-        }
-    }
-
     fn state_with_a_placed_token() -> State {
         let mut state = State::default();
-        state.maps.insert(
-            MAP,
-            StoredMap {
-                map: image(MAP),
-                grid: Grid::default(),
-            },
-        );
-        state.token_images.insert(IMAGE, image(IMAGE));
+        state.maps.insert(MAP, Grid::default());
+        state.token_images.insert(IMAGE);
         state.create_scene(&MAP, None, true, "Town");
         state.create_token(&NewToken {
             image_id: &IMAGE,
@@ -937,13 +1213,7 @@ mod tests {
     #[test]
     fn a_new_current_scene_is_added_then_made_current() {
         let mut state = State::default();
-        state.maps.insert(
-            MAP,
-            StoredMap {
-                map: image(MAP),
-                grid: Grid::default(),
-            },
-        );
+        state.maps.insert(MAP, Grid::default());
         let events = bodies(state.create_scene(&MAP, None, true, " Town "));
         let [
             (None, Body::SceneAdded(added)),
@@ -1052,7 +1322,7 @@ mod tests {
     #[test]
     fn variants_need_an_unused_image_the_room_holds() {
         let mut state = state_with_a_placed_token();
-        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        state.token_images.insert(OTHER_IMAGE);
         let unknown = new_variant([9; 32]);
         let taken = new_variant(IMAGE);
         let fresh = new_variant(OTHER_IMAGE);
@@ -1096,7 +1366,7 @@ mod tests {
     fn removing_a_variant_drops_its_image_and_placements_but_never_the_last() {
         let mut state = state_with_a_placed_token();
         assert!(state.remove_variant(1, 1).is_empty());
-        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        state.token_images.insert(OTHER_IMAGE);
         state.add_variants(1, &[new_variant(OTHER_IMAGE)]);
         let events = bodies(state.remove_variant(1, 1));
         let [(None, Body::TokenChanged(changed))] = &events[..] else {
@@ -1104,14 +1374,14 @@ mod tests {
         };
         let variants = &changed.token.as_ref().unwrap().variants;
         assert_eq!(variants.iter().map(|v| v.id).collect::<Vec<_>>(), [2]);
-        assert!(!state.token_images.contains_key(&IMAGE));
+        assert!(!state.token_images.contains(&IMAGE));
         assert!(state.scenes[0].placed.is_empty());
     }
 
     #[test]
     fn sizing_a_token_refits_only_the_named_variants() {
         let mut state = state_with_a_placed_token();
-        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        state.token_images.insert(OTHER_IMAGE);
         state.add_variants(1, &[new_variant(OTHER_IMAGE)]);
         let doubled = vec![2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0];
         let size = |width, fits: Vec<proto::VariantFit>| SizeToken {
@@ -1143,7 +1413,7 @@ mod tests {
     #[test]
     fn deleting_a_token_drops_every_variant_image() {
         let mut state = state_with_a_placed_token();
-        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        state.token_images.insert(OTHER_IMAGE);
         state.add_variants(1, &[new_variant(OTHER_IMAGE)]);
         state.delete_token(1);
         assert!(state.token_images.is_empty());
@@ -1157,6 +1427,111 @@ mod tests {
         assert!(matches!(&events[..], [(Some(1), Body::PlayerJoined(_))]));
         assert!(state.join(2, "Ann", b"tab").unwrap_or_default().is_empty());
         assert_eq!(state.players[0].connection_id, 2);
+    }
+
+    #[test]
+    fn deleting_a_scene_keeps_its_map_and_grid() {
+        let mut state = state_with_a_placed_token();
+        let squares = Grid {
+            distance: 10.0,
+            ..Grid::default()
+        };
+        state.set_grid(&MAP, &squares.to_proto());
+        state.take_batch();
+        state.delete_scene(1);
+        assert!(state.scenes.is_empty());
+        assert_eq!(state.current, None);
+        assert!(state.maps.get(&MAP) == Some(&squares));
+        let batch = state.take_batch().unwrap();
+        assert_eq!(batch.scenes, vec![(1, None)]);
+        assert!(batch.maps.is_empty());
+        assert_eq!(batch.room.current_scene, 0);
+    }
+
+    #[test]
+    fn a_batch_holds_what_changed_since_the_last_one() {
+        let mut state = state_with_a_placed_token();
+        let first = state.take_batch().unwrap();
+        assert_eq!(first.maps.len(), 0);
+        assert_eq!(first.scenes.len(), 1);
+        assert_eq!(first.tokens.len(), 1);
+        assert_eq!((first.room.current_scene, first.room.next_placed), (1, 2));
+        assert!(state.take_batch().is_none());
+
+        state.delete_token(1);
+        let second = state.take_batch().unwrap();
+        assert_eq!(second.tokens, vec![(1, None)]);
+        let [(1, Some(scene))] = &second.scenes[..] else {
+            panic!("unexpected scenes");
+        };
+        assert!(scene.placed.is_empty());
+    }
+
+    #[test]
+    fn a_failed_batch_is_saved_again() {
+        let mut state = state_with_a_placed_token();
+        let batch = state.take_batch().unwrap();
+        state.mark_unsaved(&batch);
+        let again = state.take_batch().unwrap();
+        assert_eq!(again.scenes.len(), batch.scenes.len());
+        assert_eq!(again.tokens.len(), batch.tokens.len());
+    }
+
+    #[test]
+    fn a_restored_room_carries_on_where_it_was_saved() {
+        let mut saved_state = state_with_a_placed_token();
+        let batch = saved_state.take_batch().unwrap();
+        let saved = Saved {
+            room: Some(batch.room),
+            maps: vec![(
+                MAP,
+                StoredMap {
+                    grid: Some(Grid::default().to_proto()),
+                },
+            )],
+            scenes: batch
+                .scenes
+                .into_iter()
+                .filter_map(|(id, s)| Some((id, s?)))
+                .collect(),
+            tokens: batch
+                .tokens
+                .into_iter()
+                .filter_map(|(id, t)| Some((id, t?)))
+                .collect(),
+        };
+        let (state, unused) = State::restore(saved, vec![MAP], vec![IMAGE, OTHER_IMAGE]);
+        assert_eq!(unused, vec![OTHER_IMAGE]);
+        assert_eq!(state.current, Some(1));
+        assert_eq!(state.scenes[0].placed, saved_state.scenes[0].placed);
+        assert_eq!(state.tokens[0].to_proto(), saved_state.tokens[0].to_proto());
+        assert!(state.token_images.contains(&IMAGE));
+        assert_eq!(
+            (
+                state.next_scene,
+                state.next_token,
+                state.next_variant,
+                state.next_placed
+            ),
+            (2, 2, 2, 2)
+        );
+        assert!(state.dirty.is_empty());
+    }
+
+    #[test]
+    fn restoring_keeps_maps_on_disk_and_drops_records_of_missing_ones() {
+        let saved = Saved {
+            maps: vec![([9; 32], StoredMap::default())],
+            ..Saved::default()
+        };
+        let (mut state, _) = State::restore(saved, vec![MAP], Vec::new());
+        assert!(state.maps.contains_key(&MAP));
+        assert!(!state.maps.contains_key(&[9; 32]));
+        let mut maps = state.take_batch().unwrap().maps;
+        maps.sort_by_key(|(id, _)| *id);
+        assert_eq!(maps[0].0, MAP);
+        assert!(maps[0].1.is_some());
+        assert_eq!(maps[1], ([9; 32], None));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use crate::common::{
-    JPEG, PNG, WEBP, app, get, map_id, map_path, put_map, put_token, send, token_path,
+    JPEG, PNG, TempDir, WEBP, app, app_in, get, map_id, map_path, put_map, put_token, send,
+    token_path,
 };
 use axum::{body::Body, http::StatusCode};
 use mavtt::proto::{MapUploaded, TokenUploaded};
@@ -32,7 +33,7 @@ async fn uploaded_map_is_served_at_its_hash_with_its_type() {
         (JPEG, "image/jpeg"),
         (WEBP, "image/webp"),
     ] {
-        let (app, _) = app();
+        let (app, _, _data) = app();
         let reply = send(&app, put_map(bytes)).await;
         assert_eq!(reply.status, StatusCode::OK, "upload of {expected}");
         assert_eq!(reply.headers["content-type"], "application/x-protobuf");
@@ -49,7 +50,7 @@ async fn uploaded_map_is_served_at_its_hash_with_its_type() {
 
 #[tokio::test]
 async fn map_may_be_cached_forever() {
-    let (app, _) = app();
+    let (app, _, _data) = app();
     send(&app, put_map(PNG)).await;
     let reply = send(&app, get(&map_path(PNG))).await;
     assert_eq!(
@@ -60,7 +61,7 @@ async fn map_may_be_cached_forever() {
 
 #[tokio::test]
 async fn earlier_maps_are_still_served() {
-    let (app, _) = app();
+    let (app, _, _data) = app();
     send(&app, put_map(PNG)).await;
     send(&app, put_map(JPEG)).await;
 
@@ -70,7 +71,7 @@ async fn earlier_maps_are_still_served() {
 
 #[tokio::test]
 async fn malformed_map_ids_are_not_found() {
-    let (app, _) = app();
+    let (app, _, _data) = app();
     send(&app, put_map(PNG)).await;
     let upper = map_path(PNG)
         .to_uppercase()
@@ -86,7 +87,7 @@ async fn malformed_map_ids_are_not_found() {
 
 #[tokio::test]
 async fn non_image_upload_is_rejected_and_keeps_the_map() {
-    let (app, _) = app();
+    let (app, _, _data) = app();
     send(&app, put_map(PNG)).await;
 
     let reply = send(&app, put_map("GIF89a not supported")).await;
@@ -124,7 +125,7 @@ async fn uploaded_token_image_is_served_at_its_hash_with_its_type() {
         (JPEG, "image/jpeg"),
         (WEBP, "image/webp"),
     ] {
-        let (app, _) = app();
+        let (app, _, _data) = app();
         let reply = send(&app, put_token(bytes)).await;
         assert_eq!(reply.status, StatusCode::OK, "upload of {expected}");
         assert_eq!(reply.headers["content-type"], "application/x-protobuf");
@@ -145,7 +146,7 @@ async fn uploaded_token_image_is_served_at_its_hash_with_its_type() {
 
 #[tokio::test]
 async fn maps_and_token_images_are_kept_apart() {
-    let (app, _) = app();
+    let (app, _, _data) = app();
     send(&app, put_map(PNG)).await;
     send(&app, put_token(JPEG)).await;
 
@@ -178,5 +179,38 @@ async fn token_uploads_have_their_own_limit() {
     assert_eq!(
         send(&app().0, put_token(bytes)).await.status,
         StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+#[tokio::test]
+async fn maps_are_still_served_after_a_restart() {
+    let data = TempDir::new();
+    {
+        let (app, shutdown) = app_in(&data);
+        send(&app, put_map(PNG)).await;
+        shutdown.save();
+    }
+    let (app, _) = app_in(&data);
+    let reply = send(&app, get(&map_path(PNG))).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.body, PNG);
+}
+
+#[tokio::test]
+async fn token_images_no_token_uses_are_gone_after_a_restart() {
+    let data = TempDir::new();
+    {
+        let (app, shutdown) = app_in(&data);
+        send(&app, put_token(PNG)).await;
+        assert_eq!(
+            send(&app, get(&token_path(PNG))).await.status,
+            StatusCode::OK
+        );
+        shutdown.save();
+    }
+    let (app, _) = app_in(&data);
+    assert_eq!(
+        send(&app, get(&token_path(PNG))).await.status,
+        StatusCode::NOT_FOUND
     );
 }

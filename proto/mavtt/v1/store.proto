@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package mavtt.v1;
+
+import "mavtt/v1/room.proto";
+
+message StoredRoom {
+  uint32 version = 1;
+  uint64 current_scene = 2;
+  uint64 next_scene = 3;
+  uint64 next_token = 4;
+  uint64 next_variant = 5;
+  uint64 next_placed = 6;
+}
+
+message StoredMap {
+  Grid grid = 1;
+}
+
+message StoredScene {
+  bytes map_id = 1;
+  string name = 2;
+  repeated PlacedToken placed = 3;
+}
+
+message StoredToken {
+  string name = 1;
+  double width = 2;
+  double height = 3;
+  repeated Variant variants = 4;
+}

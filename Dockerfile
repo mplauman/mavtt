@@ -23,6 +23,7 @@ COPY backend/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/backend/target \
     cargo build --release --locked && cp target/release/mavtt /mavtt
+RUN mkdir /data
 
 # Development tools: Rust and Node, run as a non-root user.
 FROM rust AS dev
@@ -35,8 +36,8 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && rustup component add clippy rustfmt \
     && { getent group "${DEV_GID}" >/dev/null || groupadd --gid "${DEV_GID}" dev; } \
     && useradd --create-home --uid "${DEV_UID}" --gid "${DEV_GID}" dev \
-    && mkdir -p "${CARGO_HOME}/registry" /workspace/backend/target /workspace/frontend/node_modules /workspace/frontend/.next \
-    && chown -R "${DEV_UID}:${DEV_GID}" /workspace "${CARGO_HOME}" "${RUSTUP_HOME}"
+    && mkdir -p "${CARGO_HOME}/registry" /workspace/backend/target /workspace/frontend/node_modules /workspace/frontend/.next /data \
+    && chown -R "${DEV_UID}:${DEV_GID}" /workspace /data "${CARGO_HOME}" "${RUSTUP_HOME}"
 ENV NEXT_TELEMETRY_DISABLED=1
 USER dev
 WORKDIR /workspace
@@ -45,7 +46,8 @@ WORKDIR /workspace
 FROM gcr.io/distroless/cc-debian13 AS runtime
 COPY --from=backend-build /mavtt /app/mavtt
 COPY --from=frontend-build /src/frontend/out /app/static
-ENV PORT=8080 STATIC_DIR=/app/static
+COPY --from=backend-build --chown=nonroot:nonroot /data /data
+ENV PORT=8080 STATIC_DIR=/app/static DATA_DIR=/data
 EXPOSE 8080
 USER nonroot
 ENTRYPOINT ["/app/mavtt"]

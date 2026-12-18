@@ -41,10 +41,11 @@ library over time and reuse it.
 
 ```sh
 docker build -t mavtt .
-docker run -p 8080:8080 mavtt
+docker run -p 8080:8080 -v mavtt-data:/data mavtt
 ```
 
-Then open http://localhost:8080.
+Then open http://localhost:8080. Scenes, maps and tokens are kept in the
+`/data` volume.
 
 ## Implementation
 
@@ -54,7 +55,7 @@ frontend is [Next.js](https://nextjs.org/) because it is modern.
 Development requires Docker and Make: `make dev` runs everything at
 http://localhost:8080. The frontend reloads as you edit it; the backend
 doesn't, so restart with `make down && make dev` after changing it or the
-protobuf schema.
+protobuf schema. `make data-clean` deletes the stored room for a fresh start.
 
 ## Non-goals
 

@@ -1,4 +1,4 @@
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -11,10 +11,15 @@ use axum::{
 use sha2::{Digest, Sha256};
 use tower_http::services::ServeDir;
 
+mod images;
 mod room;
+mod store;
 mod ws;
 
-use room::{Image, Room};
+use images::Kind;
+use room::Room;
+
+pub use room::OpenError;
 
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/mavtt.v1.rs"));
@@ -24,23 +29,34 @@ pub const MAX_MAP_BYTES: usize = 50 * 1024 * 1024;
 
 pub const MAX_TOKEN_BYTES: usize = 10 * 1024 * 1024;
 
+#[derive(Clone)]
 pub struct Shutdown(Arc<Room>);
 
 impl Shutdown {
     pub fn close_connections(&self) {
         self.0.close();
     }
+
+    pub fn save(&self) {
+        self.0.save();
+    }
 }
 
-pub fn app(static_dir: impl AsRef<Path>) -> (Router, Shutdown) {
-    app_with_leave_grace(static_dir, room::DEFAULT_LEAVE_GRACE)
+pub fn app(
+    static_dir: impl AsRef<Path>,
+    data_dir: impl AsRef<Path>,
+) -> Result<(Router, Shutdown), OpenError> {
+    app_with_leave_grace(static_dir, data_dir, room::DEFAULT_LEAVE_GRACE)
 }
 
 pub fn app_with_leave_grace(
     static_dir: impl AsRef<Path>,
+    data_dir: impl AsRef<Path>,
     leave_grace: Duration,
-) -> (Router, Shutdown) {
-    let room = Arc::new(Room::with_leave_grace(leave_grace));
+) -> Result<(Router, Shutdown), OpenError> {
+    let (room, saver) = Room::open(data_dir.as_ref(), leave_grace)?;
+    let room = Arc::new(room);
+    saver.run(Arc::downgrade(&room));
     let router = Router::new()
         .route(
             "/api/map",
@@ -55,38 +71,49 @@ pub fn app_with_leave_grace(
         .route("/api/ws", get(ws::upgrade))
         .with_state(room.clone())
         .fallback_service(ServeDir::new(static_dir));
-    (router, Shutdown(room))
+    Ok((router, Shutdown(room)))
 }
 
 async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
-    serve_image(parse_hex(&id).and_then(|id| room.map(&id)))
+    serve_image(room, Kind::Map, &id).await
 }
 
 async fn get_token_image(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
-    serve_image(parse_hex(&id).and_then(|id| room.token_image(&id)))
+    serve_image(room, Kind::Token, &id).await
 }
 
-fn serve_image(image: Option<Image>) -> Response {
-    match image {
-        Some(image) => (
-            [
-                (header::CONTENT_TYPE, image.content_type),
-                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
-            ],
-            image.bytes,
-        )
-            .into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+async fn serve_image(room: Arc<Room>, kind: Kind, id: &str) -> Response {
+    let Some(id) = parse_hex(id).filter(|id| room.holds_image(kind, id)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let path = room.image_path(kind, &id);
+    let bytes = match tokio::task::spawn_blocking(move || fs::read(path)).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(e)) => {
+            eprintln!("reading an image failed: {e}");
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    };
+    let Some(content_type) = image_type(&bytes) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
-    let image = match read_image(bytes).await {
-        Ok(image) => image,
+    let id = match store_image(&room, Kind::Map, bytes).await {
+        Ok(id) => id,
         Err(status) => return status.into_response(),
     };
-    let id = image.id;
-    let has_scene = room.add_map(image);
+    let has_scene = room.add_map(id);
     protobuf(proto::MapUploaded {
         map: Some(proto::MapRef { id: id.to_vec() }),
         has_scene,
@@ -94,28 +121,29 @@ async fn put_map(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
 }
 
 async fn put_token(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
-    let image = match read_image(bytes).await {
-        Ok(image) => image,
+    let id = match store_image(&room, Kind::Token, bytes).await {
+        Ok(id) => id,
         Err(status) => return status.into_response(),
     };
-    let id = image.id;
-    let has_token = room.add_token_image(image);
+    let has_token = room.add_token_image(id);
     protobuf(proto::TokenUploaded {
         image_id: id.to_vec(),
         has_token,
     })
 }
 
-async fn read_image(bytes: Bytes) -> Result<Image, StatusCode> {
-    let content_type = image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
-    let hashed = bytes.clone();
-    let id = tokio::task::spawn_blocking(move || -> [u8; 32] { Sha256::digest(&hashed).into() })
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Image {
-        id,
-        bytes,
-        content_type,
+async fn store_image(room: &Arc<Room>, kind: Kind, bytes: Bytes) -> Result<[u8; 32], StatusCode> {
+    image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+    let room = room.clone();
+    tokio::task::spawn_blocking(move || {
+        let id: [u8; 32] = Sha256::digest(&bytes).into();
+        room.store_image(kind, &id, &bytes).map(|()| id)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|e| {
+        eprintln!("storing an image failed: {e}");
+        StatusCode::INTERNAL_SERVER_ERROR
     })
 }
 
@@ -139,7 +167,7 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn parse_hex(text: &str) -> Option<[u8; 32]> {
+pub(crate) fn parse_hex(text: &str) -> Option<[u8; 32]> {
     let digits = text.as_bytes();
     if digits.len() != 64 {
         return None;

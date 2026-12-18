@@ -1,3 +1,9 @@
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
 use axum::{
     Router,
     body::{Body, to_bytes},
@@ -10,11 +16,38 @@ pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\nrest of a png";
 pub const JPEG: &[u8] = b"\xff\xd8\xff\xe0rest of a jpeg";
 pub const WEBP: &[u8] = b"RIFF\x00\x00\x00\x00WEBPVP8 rest";
 
-pub fn app() -> (Router, mavtt::Shutdown) {
-    mavtt::app(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/static"
-    ))
+pub const STATIC_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/static");
+
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    pub fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = env::temp_dir().join(format!("mavtt-app-{}-{n}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn app() -> (Router, mavtt::Shutdown, TempDir) {
+    let data = TempDir::new();
+    let (router, shutdown) = app_in(&data);
+    (router, shutdown, data)
+}
+
+pub fn app_in(data: &TempDir) -> (Router, mavtt::Shutdown) {
+    mavtt::app(STATIC_DIR, data.path()).unwrap()
 }
 
 pub struct Reply {

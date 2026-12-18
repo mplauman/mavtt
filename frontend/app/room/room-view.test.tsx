@@ -443,7 +443,7 @@ test("deleting a scene from the Asset Rail deletes it for everyone once confirme
   expect(room.deleteScene).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Delete Town" }));
-  expect(screen.getByRole("dialog", { name: "Delete Town?" })).toHaveTextContent("its map");
+  expect(screen.getByRole("dialog", { name: "Delete Town?" })).toHaveTextContent("Its map is kept");
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(room.deleteScene).toHaveBeenCalledWith("1");
 });

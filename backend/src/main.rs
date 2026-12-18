@@ -11,20 +11,26 @@ async fn main() -> io::Result<()> {
         Err(_) => 8080,
     };
     let static_dir = env::var("STATIC_DIR").unwrap_or_else(|_| "static".to_owned());
+    let data_dir = env::var("DATA_DIR").unwrap_or_else(|_| "data".to_owned());
+    let (app, shutdown) = mavtt::app(&static_dir, &data_dir)
+        .map_err(|e| io::Error::other(format!("opening {data_dir}: {e}")))?;
 
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     println!(
-        "listening on {}, serving {static_dir}",
+        "listening on {}, serving {static_dir}, storing in {data_dir}",
         listener.local_addr()?
     );
 
-    let (app, shutdown) = mavtt::app(static_dir);
+    let closing = shutdown.clone();
     axum::serve(listener, app)
         .with_graceful_shutdown(async move {
             shutdown_signal().await;
-            shutdown.close_connections();
+            closing.close_connections();
         })
+        .await?;
+    tokio::task::spawn_blocking(move || shutdown.save())
         .await
+        .map_err(io::Error::other)
 }
 
 async fn shutdown_signal() {

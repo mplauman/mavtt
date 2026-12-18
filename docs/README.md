@@ -42,3 +42,6 @@ for all records, including superseded and narrower feature decisions.
   message carries a room-wide `seq`; clients skip changes a snapshot includes
 - [Serialization format](decisions/2026-12-13-serialization-format.md):
   binary protobuf everywhere, wire and disk, unless a decision says otherwise
+- [Persistence](decisions/2026-12-18-persistence.md): records in redb,
+  images as files named by their hash, saved a second after each change,
+  versioned with migrations

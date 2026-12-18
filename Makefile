@@ -7,13 +7,21 @@ export DOCKER_DEFAULT_PLATFORM ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;
 
 RUN := docker compose run --rm --no-deps tools sh -c
 
-.PHONY: dev down check test image shell ui deps
+.PHONY: dev down check test image shell ui deps data-clean clean
 
 dev: ## Run at http://localhost:8080, reloading the frontend on edits
 	docker compose up --build
 
 down: ## Stop the dev environment
 	docker compose down
+
+data-clean: ## Delete the dev environment's stored room and images
+	docker compose rm --stop --force backend
+	docker volume rm --force mavtt-dev-data
+
+clean: ## Delete everything built or stored: data, caches, build output
+	docker compose down --volumes --remove-orphans
+	rm -rf frontend/out frontend/gen
 
 check: deps ## Format, lint, type-check and build
 	$(RUN) 'cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings'
