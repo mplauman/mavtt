@@ -3,7 +3,7 @@
 ## 1. Architecture Overview & Invariants
 * **Storage Split:**
   * **Binary Blobs (`/data/blobs/<sha256>.<ext>`):** Content-addressed, immutable image files (maps and tokens) stored directly on the filesystem. `/data/blobs` may be mounted separately via an S3 CSI/FUSE driver in Kubernetes without changing application logic.
-  * **Structured State (`/data/vtt.redb`):** Embedded `redb` key-value store holding serialized Protobuf records for room state, scenes, maps, and tokens.
+  * **Structured State (`/data/vtt.redb`):** Embedded `redb` key-value store holding serialized Protobuf records for room state, scenes, maps (with their grid calibration records), and tokens.
 * **Unified Asset Model:** Scenes, maps, and tokens are all modeled as asset records in `redb`.
   * `MapAsset` and `TokenAsset` are first-class catalog entries referencing binary images by content-addressed `blob_id` (never raw base64 or ephemeral `blob:` URLs).
   * `TokenAsset` stores an ordered list of variants (`variants.length >= 1`); placed tokens on a scene reference `{ token_asset_id, variant_id }`.

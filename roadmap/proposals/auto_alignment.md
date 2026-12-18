@@ -46,7 +46,6 @@ Do **not** regress `(dx, dy, ox, oy)` directly from raw RGB pixels with a small 
 ### E. Runtime & Deployment Boundaries
 * **Local / Small-Scale (`docker run`):** Auto-estimation is **disabled by default** (`zero estimation`) to keep local resource usage minimal; users align grids in the alignment dialog.
 * **Kubernetes (`k8s`):** Keep `mavtt` core decoupled from ML training. When deployed in K8s with GPU/extra compute available, run estimation (in-process via ONNX or as a dedicated estimator pod) and run the trainer as a separate scheduled `CronJob` pod.
-* **Persistence Alignment:** Store immutable map/token image binaries in content-addressed `/data/blobs/` (optionally backed by S3 in K8s) and atomic Protobuf state (`assets`, `scenes`, `room`, grid calibration records) in `redb` on local PVC storage.
 
 ### F. Counted Maps as Exact Ground Truth
 * **Exact Labels from Counts:** Many published maps state their grid size (columns × rows) and are drawn edge to edge with perfect squares and no margins. Their labels are exact: `dx = width / columns`, `dy = height / rows`, `ox = oy = 0`. Record the label's source (e.g., `counted` vs `aligned`) in the manifest so the trainer can weight sources and build the `val` split from counted maps.
@@ -78,7 +77,7 @@ The coding agent has full discretion over:
 
 ## 5. Verify Against Codebase
 Before implementing, check the repository to confirm:
-1. **Persistence & Schema (`redb` / `.proto`):** Inspect existing `MapAsset` and `SceneState` Protobuf definitions to add the 3×3 transform / grid calibration fields (`dx`, `dy`, `ox`, `oy`, matrix elements, `unit_label`, `units_per_cell`, `status`, `map_group_id`, `split`) cleanly.
-2. **Async & Blocking Boundaries:** Verify how `spawn_blocking` or persistence worker channels are structured in the Rust server so image decoding, `redb` scans, and ONNX inference never block the WebSocket broadcast loop.
+1. **Schema (`.proto`):** Inspect existing `MapAsset` and `SceneState` Protobuf definitions to add the 3×3 transform / grid calibration fields (`dx`, `dy`, `ox`, `oy`, matrix elements, `unit_label`, `units_per_cell`, `status`, `map_group_id`, `split`) cleanly.
+2. **Async & Blocking Boundaries:** Verify how `spawn_blocking` or persistence worker channels are structured in the Rust server so image decoding, storage reads, and ONNX inference never block the WebSocket broadcast loop.
 3. **Frontend Canvas & Grid Overlay (PixiJS):** Check how the map container, camera pan/zoom, and grid overlay are rendered in PixiJS so the stationary reference-grid alignment mode and 3×3 transform projection integrate cleanly.
 4. **Deployment Manifests:** Inspect existing `Dockerfile`, `docker-compose.yml`, and Kubernetes manifests to wire the feature flag disabling estimation by default locally and enabling GPU/pod configuration in K8s.
