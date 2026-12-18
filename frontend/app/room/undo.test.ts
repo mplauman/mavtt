@@ -6,7 +6,7 @@ const A = { x: 0, y: 0 };
 const B = { x: 10, y: 0 };
 const C = { x: 20, y: 0 };
 
-const move = (before: Spot, after: Spot, placedId = "1"): Step => [{ placedId, tokenId: "7", before, after }];
+const move = (before: Spot, after: Spot, placedId = "1"): Step => [{ placedId, tokenId: "7", variantId: "1", before, after }];
 const first = move(A, B);
 const second = move(B, C);
 
@@ -16,11 +16,11 @@ test("undoes the latest step, then redoes it", () => {
   const done = record(record(EMPTY, first), second);
 
   const undone = undo(done, at({ "1": C }));
-  expect(undone.changes).toEqual([{ placedId: "1", tokenId: "7", from: C, to: B }]);
+  expect(undone.changes).toEqual([{ placedId: "1", tokenId: "7", variantId: "1", from: C, to: B }]);
   expect(undone.history).toEqual({ undo: [first], redo: [second] });
 
   const redone = redo(undone.history, at({ "1": B }));
-  expect(redone.changes).toEqual([{ placedId: "1", tokenId: "7", from: B, to: C }]);
+  expect(redone.changes).toEqual([{ placedId: "1", tokenId: "7", variantId: "1", from: B, to: C }]);
   expect(redone.history).toEqual({ undo: [first, second], redo: [] });
 });
 
@@ -28,10 +28,10 @@ test("undoing a placement removes it, and redoing puts it back", () => {
   const placed = record(EMPTY, move(null, A));
 
   const undone = undo(placed, at({ "1": A }));
-  expect(undone.changes).toEqual([{ placedId: "1", tokenId: "7", from: A, to: null }]);
+  expect(undone.changes).toEqual([{ placedId: "1", tokenId: "7", variantId: "1", from: A, to: null }]);
 
   const redone = redo(undone.history, at({}));
-  expect(redone.changes).toEqual([{ placedId: "1", tokenId: "7", from: null, to: A }]);
+  expect(redone.changes).toEqual([{ placedId: "1", tokenId: "7", variantId: "1", from: null, to: A }]);
 });
 
 test("a step can change several tokens at once", () => {
@@ -39,8 +39,8 @@ test("a step can change several tokens at once", () => {
 
   const undone = undo(removed, at({}));
   expect(undone.changes).toEqual([
-    { placedId: "1", tokenId: "7", from: null, to: A },
-    { placedId: "2", tokenId: "7", from: null, to: B },
+    { placedId: "1", tokenId: "7", variantId: "1", from: null, to: A },
+    { placedId: "2", tokenId: "7", variantId: "1", from: null, to: B },
   ]);
 });
 

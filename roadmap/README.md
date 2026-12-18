@@ -9,12 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Delete selected tokens**
-  - Outcome: `Delete` or `Backspace` removes the selected tokens for
-    everyone, as one undo step; redo puts them all back
-  - Work: undo steps covering several placements at once, on top of
-    `RemoveToken` and restoring ids
-  - Decisions: none open
 - [x] **Move selected tokens**
   - Outcome: dragging any selected token moves them all together, for
     everyone, as one undo step
@@ -35,7 +29,7 @@ decisions it needs before the work starts.
     Deleting a scene deletes its map image too. Any scene's grid can be
     edited, not only the current one's; an edited token's size applies to
     its placements everywhere
-- [ ] **Token variants**
+- [x] **Token variants**
   - Outcome: a token holds one or more images. Dropping images onto a token
     in the Asset Rail adds them as variants, and dragging the token onto the
     map places a random one. Variants can be removed

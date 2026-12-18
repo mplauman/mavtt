@@ -16,6 +16,7 @@ import { typing, useTool } from "../tools/tools";
 import {
   type Player,
   type NewToken,
+  type NewVariant,
   type Placed,
   type TokenFit,
   type TokenMove,
@@ -160,8 +161,16 @@ export function RoomView({ reload = reloadPage }: Props) {
   const sceneGrid = useCallback((sceneId: string) => room.current?.sceneGrid(sceneId) ?? null, []);
   const setSceneGrid = useCallback((sceneId: string, next: Grid) => room.current?.setGrid(next, sceneId), []);
   const sizeToken = useCallback((tokenId: string, fit: TokenFit) => room.current?.sizeToken(tokenId, fit), []);
+  const addVariants = useCallback(
+    (tokenId: string, variants: NewVariant[]) => room.current?.addVariants(tokenId, variants),
+    [],
+  );
+  const removeVariant = useCallback(
+    (tokenId: string, variantId: string) => room.current?.removeVariant(tokenId, variantId),
+    [],
+  );
   const tokenUsage = useCallback(
-    (tokenId: string) => room.current?.tokenUsage(tokenId) ?? { placements: 0, scenes: 0 },
+    (tokenId: string, variantId?: string) => room.current?.tokenUsage(tokenId, variantId) ?? { placements: 0, scenes: 0 },
     [],
   );
   const deleteScene = useCallback((sceneId: string) => room.current?.deleteScene(sceneId), []);
@@ -218,6 +227,8 @@ export function RoomView({ reload = reloadPage }: Props) {
           sceneGrid={sceneGrid}
           onSetGrid={setSceneGrid}
           onSizeToken={sizeToken}
+          onAddVariants={addVariants}
+          onRemoveVariant={removeVariant}
           tokenUsage={tokenUsage}
           onDeleteScene={deleteScene}
           onDeleteToken={deleteToken}

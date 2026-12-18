@@ -2,18 +2,20 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    ClientMessage, CreateScene, CreateToken, DeleteScene, DeleteToken, Grid, GridChanged, Hello,
-    Join, MapRef, MapUploaded, Move, MoveTokens, PlaceToken, PlacedToken, Player, PlayerJoined,
-    PlayerLeft, ProtocolVersion, RemoveToken, Ripple, Scene, SceneAdded, SceneChanged,
-    SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SizeToken, Snapshot, Token, TokenAdded,
-    TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved,
-    client_message, server_message::Body,
+    AddVariants, ClientMessage, CreateScene, CreateToken, DeleteScene, DeleteToken, Grid,
+    GridChanged, Hello, Join, MapRef, MapUploaded, Move, MoveTokens, NewVariant, PlaceToken,
+    PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, RemoveToken, RemoveVariant,
+    Ripple, Scene, SceneAdded, SceneChanged, SceneDeleted, ServerMessage, SetCurrentScene, SetGrid,
+    SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
+    TokenUploaded, TokensMoved, Variant, VariantFit, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket, stream::MaybeTlsStream};
 
-use crate::common::{JPEG, PNG, app, get, map_id, map_path, put_map, put_token, send, token_path};
+use crate::common::{
+    JPEG, PNG, WEBP, app, get, map_id, map_path, put_map, put_token, send, token_path,
+};
 
 struct Server {
     runtime: Runtime,
@@ -194,6 +196,7 @@ impl Client {
             token_id,
             x,
             y,
+            variant_id: token_id,
             ..PlaceToken::default()
         });
     }
@@ -244,6 +247,26 @@ impl Client {
 
     fn size_token(&mut self, size: SizeToken) {
         self.ask(client_message::Body::SizeToken(size));
+    }
+
+    fn add_variants(&mut self, token_id: u64, images: &[&[u8]]) {
+        self.ask(client_message::Body::AddVariants(AddVariants {
+            token_id,
+            variants: images
+                .iter()
+                .map(|image| NewVariant {
+                    image_id: map_id(image),
+                    transform: SQUARES.to_vec(),
+                })
+                .collect(),
+        }));
+    }
+
+    fn remove_variant(&mut self, token_id: u64, variant_id: u64) {
+        self.ask(client_message::Body::RemoveVariant(RemoveVariant {
+            token_id,
+            variant_id,
+        }));
     }
 
     fn delete_token(&mut self, token_id: u64) {
@@ -356,14 +379,21 @@ fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
     }))
 }
 
+fn variant(id: u64, image: &[u8], transform: &[f64]) -> Variant {
+    Variant {
+        id,
+        image_id: map_id(image),
+        transform: transform.to_vec(),
+    }
+}
+
 fn token(id: u64, image: &[u8], name: &str) -> Token {
     Token {
         id,
-        image_id: map_id(image),
         name: name.to_owned(),
         width: 1.0,
         height: 1.0,
-        transform: SQUARES.to_vec(),
+        variants: vec![variant(id, image, &SQUARES)],
     }
 }
 
@@ -1131,7 +1161,7 @@ fn tokens_keep_their_size_and_fit() {
     let owlbear = Token {
         width: 2.0,
         height: 2.0,
-        transform: IDENTITY.to_vec(),
+        variants: vec![variant(1, PNG, &IDENTITY)],
         ..token(1, PNG, "Owlbear")
     };
     assert_eq!(client.next(), token_added(owlbear.clone()));
@@ -1175,14 +1205,20 @@ fn tokens_with_unusable_sizes_or_fits_are_ignored() {
         token_added(Token {
             width: 0.5,
             height: 0.5,
-            transform: IDENTITY.to_vec(),
+            variants: vec![variant(1, PNG, &IDENTITY)],
             ..token(1, PNG, "")
         })
     );
 }
 
 fn placed(id: u64, token_id: u64, x: f64, y: f64) -> PlacedToken {
-    PlacedToken { id, token_id, x, y }
+    PlacedToken {
+        id,
+        token_id,
+        x,
+        y,
+        variant_id: token_id,
+    }
 }
 
 fn token_placed(scene_id: u64, placed: PlacedToken) -> ServerMessage {
@@ -1363,6 +1399,7 @@ fn placing_echoes_the_request_and_can_restore_a_removed_id() {
         y: 8.0,
         request_id,
         restore_id,
+        variant_id: 1,
     };
     client.place(restore(5, 10));
     client.place(restore(1, 11));
@@ -1466,7 +1503,10 @@ fn sized(token_id: u64, squares: f64) -> SizeToken {
         token_id,
         width: squares,
         height: squares,
-        transform: IDENTITY.to_vec(),
+        fits: vec![VariantFit {
+            variant_id: 1,
+            transform: IDENTITY.to_vec(),
+        }],
     }
 }
 
@@ -1483,7 +1523,7 @@ fn resizing_a_token_tells_everyone_and_sticks() {
     let changed = Token {
         width: 2.0,
         height: 2.0,
-        transform: IDENTITY.to_vec(),
+        variants: vec![variant(1, PNG, &IDENTITY)],
         ..token(1, PNG, "Goblin")
     };
     let message = body(Body::TokenChanged(TokenChanged {
@@ -1507,11 +1547,17 @@ fn unusable_or_unchanged_sizes_and_unknown_tokens_are_ignored() {
     client.size_token(sized(1, 0.0));
     client.size_token(sized(1, f64::NAN));
     client.size_token(SizeToken {
-        transform: vec![0.0; 9],
+        fits: vec![VariantFit {
+            variant_id: 1,
+            transform: vec![0.0; 9],
+        }],
         ..sized(1, 2.0)
     });
     client.size_token(SizeToken {
-        transform: SQUARES.to_vec(),
+        fits: vec![VariantFit {
+            variant_id: 1,
+            transform: SQUARES.to_vec(),
+        }],
         ..sized(1, 1.0)
     });
     client.size_token(sized(1, 3.0));
@@ -1548,6 +1594,103 @@ fn deleting_a_token_removes_it_its_image_and_its_placements_everywhere() {
     assert!(snapshot.scenes.iter().all(|s| s.placed.is_empty()));
     assert_eq!(server.status_of(&token_path(PNG)), StatusCode::NOT_FOUND);
     assert!(!server.upload_token(PNG));
+}
+
+fn changed_variants(message: ServerMessage) -> Vec<Variant> {
+    let Some(Body::TokenChanged(TokenChanged { token: Some(token) })) = message.body else {
+        panic!("expected a changed token");
+    };
+    token.variants
+}
+
+#[test]
+fn variants_added_to_a_token_tell_everyone_and_mark_their_images_as_used() {
+    let server = room_with_a_token();
+    server.upload_token(JPEG);
+    server.upload_token(WEBP);
+    let mut adder = server.connect();
+    let mut observer = server.connect();
+    adder.next();
+    observer.next();
+
+    adder.add_variants(9, &[JPEG]);
+    adder.add_variants(1, &[PNG]);
+    adder.add_variants(1, &[JPEG, WEBP]);
+
+    let expected = vec![
+        variant(1, PNG, &SQUARES),
+        variant(2, JPEG, &SQUARES),
+        variant(3, WEBP, &SQUARES),
+    ];
+    let message = adder.next();
+    assert_eq!(observer.next(), message);
+    assert_eq!(changed_variants(message), expected);
+    assert!(server.upload_token(JPEG));
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.tokens[0].variants, expected);
+}
+
+#[test]
+fn placements_keep_the_variant_they_were_placed_with() {
+    let server = room_with_a_token();
+    server.upload_token(JPEG);
+    let mut client = server.connect();
+    client.next();
+    client.add_variants(1, &[JPEG]);
+    client.next();
+
+    client.place(PlaceToken {
+        scene_id: 2,
+        token_id: 1,
+        variant_id: 9,
+        ..PlaceToken::default()
+    });
+    client.place(PlaceToken {
+        scene_id: 2,
+        token_id: 1,
+        variant_id: 2,
+        ..PlaceToken::default()
+    });
+
+    assert_eq!(
+        client.next(),
+        token_placed(
+            2,
+            PlacedToken {
+                variant_id: 2,
+                ..placed(1, 1, 0.0, 0.0)
+            }
+        )
+    );
+}
+
+#[test]
+fn removing_a_variant_drops_its_image_and_placements_but_never_the_last_one() {
+    let server = room_with_a_token();
+    server.upload_token(JPEG);
+    let mut client = server.connect();
+    client.next();
+    client.add_variants(1, &[JPEG]);
+    client.next();
+    client.place_token(2, 1, 0.0, 0.0);
+    client.next();
+
+    client.remove_variant(1, 9);
+    client.remove_variant(1, 1);
+    client.remove_variant(1, 2);
+
+    assert_eq!(
+        changed_variants(client.next()),
+        [variant(2, JPEG, &SQUARES)]
+    );
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert!(snapshot.scenes[1].placed.is_empty());
+    assert_eq!(server.status_of(&token_path(PNG)), StatusCode::NOT_FOUND);
+    assert_eq!(server.status_of(&token_path(JPEG)), StatusCode::OK);
 }
 
 #[test]

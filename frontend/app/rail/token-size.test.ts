@@ -6,6 +6,7 @@ import {
   PREVIEW_PX,
   SIZES,
   advanceSizing,
+  canSkip,
   fittedTransform,
   footprintRect,
   isLastToken,
@@ -13,6 +14,7 @@ import {
   keptTokens,
   setSize,
   sizeLabel,
+  startResizing,
   startSizing,
 } from "./token-size";
 
@@ -58,4 +60,29 @@ test("a drop steps through its images, at 1×1 until resized, leaving skipped on
     ["a", 2],
     ["c", 1],
   ]);
+});
+
+test("new variants keep the token's size", () => {
+  let drop = startSizing(["a", "b"], 2);
+  drop = setSize(drop, 3);
+  expect(drop.items.map((i) => i.squares)).toEqual([2, 2]);
+  expect(canSkip(drop)).toBe(true);
+});
+
+test("resizing a token sizes every variant together, and skips none", () => {
+  const fit = [2, 0, 0, 0, 2, 0, 0, 0, 1] as const;
+  let drop = startResizing(
+    [
+      { image: "a", transform: fit },
+      { image: "b", transform: IDENTITY },
+    ],
+    1,
+  );
+  expect(canSkip(drop)).toBe(false);
+  drop = setSize(drop, 2);
+  expect(drop.items.map((i) => [i.squares, i.transform])).toEqual([
+    [2, fit],
+    [2, IDENTITY],
+  ]);
+  expect(drop.startSquares).toBe(1);
 });

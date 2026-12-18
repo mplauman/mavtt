@@ -12,15 +12,18 @@ The [room](../backend/src/room.rs) holds maps and scenes in memory, lost on
 restart ([decision](decisions/2026-12-17-many-scenes-revised.md)). Each map
 keeps its grid; each scene has a server-assigned id and a name, and refers to
 a map. One scene is current. Token images are kept apart from maps; each token
-has a server-assigned id, a name, a footprint in squares and how its image
-fits it, and refers to its image
-([upload](decisions/2026-12-17-token-upload.md),
-[size](decisions/2026-12-17-token-size.md)). Each scene holds the tokens
-placed on it, each with a server-assigned id, its token, and the middle of its
-footprint in map pixels ([placing](decisions/2026-12-17-placed-tokens.md),
+has a server-assigned id, a name, a footprint in squares, and one or more
+variants, each with a server-assigned id, its image and how that image fits
+the footprint ([upload](decisions/2026-12-17-token-upload.md),
+[size](decisions/2026-12-17-token-size.md),
+[variants](decisions/2026-12-18-token-variants.md)). Each scene holds the tokens
+placed on it, each with a server-assigned id, its token and variant, and the
+middle of its footprint in map pixels
+([placing](decisions/2026-12-17-placed-tokens.md),
 [moving](decisions/2026-12-17-group-moves.md)). Scenes and tokens can be
-edited and deleted; deleting one drops its image too, and a token's
+edited and deleted; deleting one drops its images too, and a token's
 placements everywhere ([decision](decisions/2026-12-18-asset-editing.md)).
+Removing a variant drops its image and its placements everywhere.
 Uploading a map only stores it, reporting whether it has a scene; a
 client then makes (or reuses) a scene for it, optionally current
 ([decision](decisions/2026-12-12-map-upload-revised.md)). Every change is a
@@ -42,7 +45,8 @@ across reconnects by a per-tab `session_id`
   digits), cacheable forever; `404` unless the room holds it
 - `PUT /api/token` - store a token image without showing it: PNG, JPEG or
   WebP, at most 10 MiB ([decision](decisions/2026-12-17-token-upload.md));
-  `200` with a protobuf `TokenUploaded` (its id, and whether it has a token),
+  `200` with a protobuf `TokenUploaded` (its id, and whether a token has it
+  as a variant),
   `413` if too large, `415` if not a supported image
 - `GET /api/token/<id>` - the token image whose SHA-256 is `<id>`, cacheable
   forever; `404` unless the room holds it
@@ -78,8 +82,10 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 11. `Ripple` whenever another player double-clicks the map or empty void
 12. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
     `CreateScene`, to every connection including theirs
-13. `TokenChanged` with the whole token whenever someone resizes it, with
-    `SizeToken`, to every connection including theirs
+13. `TokenChanged` with the whole token whenever someone resizes it or changes
+    its variants, with `SizeToken`, `AddVariants` or `RemoveVariant`, to every
+    connection including theirs; placements of variants it no longer has are
+    gone from every scene
 14. `TokenDeleted` with the token's id whenever someone deletes it, with
     `DeleteToken`; its placements are gone from every scene
 15. `SceneDeleted` with the scene's id whenever someone deletes it, with
@@ -113,14 +119,25 @@ that already has a scene keeps it, with its name.
 The client sends `CreateToken` with an uploaded token image's id, a name, its
 footprint (width and height in squares) and a transform from footprint points
 to image pixels, for each image dropped on the Asset Rail that has no token
-yet, once the sizing dialog is confirmed. The server ignores it unless it
-holds the image, the image has no token, the name is at most 64 characters
-once trimmed, the width and height are finite numbers above 0, and the
-transform is usable as a grid's is.
+yet, once the sizing dialog is confirmed; the token gets one variant. The
+server ignores it unless it holds the image, the image has no token, the name
+is at most 64 characters once trimmed, the width and height are finite numbers
+above 0, and the transform is usable as a grid's is.
 
-The client sends `SizeToken` with a token's id, footprint and fit once its
-sizing dialog is confirmed from the Asset Rail. The server ignores unknown
-tokens, unchanged sizes and sizes `CreateToken` would refuse.
+The client sends `AddVariants` with a token's id and, for each image dropped
+on that token in the Asset Rail that has no token yet, its id and transform,
+once the sizing dialog is confirmed. The server ignores unknown tokens, and
+drops entries `CreateToken` would refuse for their image or transform.
+
+The client sends `RemoveVariant` with a token's id and a variant's id once
+the removal is confirmed in the Asset Rail. The server ignores it unless the
+token has that variant and another one.
+
+The client sends `SizeToken` with a token's id, footprint and a fit for each
+of its variants once its sizing dialog is confirmed from the Asset Rail. The
+server ignores unknown tokens, unchanged sizes and fits, sizes `CreateToken`
+would refuse and messages with any unusable fit, and fits for variants the
+token doesn't have.
 
 The client sends `DeleteToken` or `DeleteScene` with an id once a deletion is
 confirmed in the Asset Rail. The server ignores ids it doesn't hold.
@@ -128,13 +145,15 @@ confirmed in the Asset Rail. The server ignores ids it doesn't hold.
 The client sends `SetCurrentScene` with a scene's id when a scene is dragged
 from the Asset Rail onto the canvas. The server ignores ids it doesn't hold.
 
-The client sends `PlaceToken` with the current scene's id, a token's id,
-where it was dropped in map pixels and a random request id when a token is
-dragged from the Asset Rail onto the canvas; the request id comes back in
+The client sends `PlaceToken` with the current scene's id, a token's id, one
+of its variants picked at random, where it was dropped in map pixels and a
+random request id when a token is dragged from the Asset Rail onto the canvas;
+the request id comes back in
 `TokenPlaced`, so the client learns its placement's id to undo it by. To redo
 a placement it sends `PlaceToken` with the removed placement's id to restore
 ([decision](decisions/2026-12-17-undo-placements.md)). The server ignores it
-unless that scene is current, it holds the token, the coordinates are finite,
+unless that scene is current, it holds the token and the token has the
+variant, the coordinates are finite,
 and an id to restore was given out before and no scene uses it.
 
 The client sends `MoveTokens` with the current scene's id and each dragged
@@ -169,9 +188,10 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes, scene switches, new tokens,
-  placements and moves, removes tokens, resizes and deletes tokens and
-  scenes, undoes and redoes this page's own token placements, moves and
-  deletes (forgetting all of that history once a token in it is deleted), and
+  placements of random variants and moves, removes tokens, resizes and
+  deletes tokens and scenes, adds and removes variants, undoes and redoes this
+  page's own token placements, moves and deletes (forgetting all of that
+  history once a token or variant in it is removed), and
   reports the scenes, tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
@@ -191,15 +211,18 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   ([decision](decisions/2026-12-12-player-names.md))
 - [`AssetRail`](../frontend/app/rail/asset-rail.tsx), full height on the
   right over the map, lists the room's scenes by their map images, the current
-  one outlined, then its tokens, with names in a tooltip. Scenes and tokens
-  can be dragged onto the map. Expanding it shows the names beside the
-  thumbnails; it collapses again after a drag. While
+  one outlined, then its tokens by their first variant, with names in a
+  tooltip. Scenes and tokens can be dragged onto the map. Expanding it shows
+  the names beside the thumbnails; it collapses again after a drag. While
   files are dragged in it expands to invite them (import mode); new images
   dropped on it open the sizing dialog and become tokens once it is
-  confirmed, and the map leaves those drops alone. Expanded, each scene and
-  token has edit and delete buttons: edit reopens the alignment or sizing
-  dialog where it was left, and delete asks to confirm, saying how many
-  placements a token has on how many scenes.
+  confirmed, or variants of the token they were dropped on, fitted at its
+  size, and the map leaves those drops alone. Expanded, each scene and token
+  has edit and delete buttons: edit reopens the alignment or sizing dialog
+  where it was left, for every variant of a token, and delete asks to confirm,
+  saying how many placements a token has on how many scenes. A token with
+  several variants also shows their count, which opens a flyout listing them;
+  removing one asks to confirm the same way.
   [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene and token
   drag types, kept apart from desktop file drops, and names assets after
   their files;
@@ -208,8 +231,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
   Confirm wait for the preview to load): pick a
   size from ½×½ to 4×4 (1×1 by default), and pan and zoom the image under
-  a grid with the footprint outlined in the middle of the preview. Editing a
-  token opens it for that one image, starting from its size and fit.
+  a grid with the footprint outlined in the middle of the preview. New
+  variants keep their token's size. Editing a token steps through its
+  variants, without Skip, starting from each one's fit, at one size for all.
   [`token-size.ts`](../frontend/app/rail/token-size.ts) turns the preview's
   camera into the token's transform and holds the dialog's steps,
   independent of React

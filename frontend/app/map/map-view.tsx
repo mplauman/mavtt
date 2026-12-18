@@ -11,7 +11,7 @@ import { AlignDialog } from "./align-dialog";
 import { type Camera, type Point, screenToMap } from "./camera";
 import { type Grid } from "./grid";
 import { type DrawnToken, type Keys, MapCanvas } from "./map-canvas";
-import { footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
+import { type TokenShape, footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
 import { Notice } from "./notice";
 import { type Ripple } from "./ripple";
 import { type Ruler, rulerLabel } from "./ruler";
@@ -99,9 +99,19 @@ export function MapView({
   );
   const select = (ids: string[]) => setSelection({ mapId, ids });
 
+  const look = useCallback(
+    (p: Placed): { shape: TokenShape; imageId: string } | null => {
+      const token = tokens.find((t) => t.id === p.tokenId);
+      const variant = token?.variants.find((v) => v.id === p.variantId);
+      if (!token || !variant) return null;
+      return { shape: { width: token.width, height: token.height, transform: variant.transform }, imageId: variant.imageId };
+    },
+    [tokens],
+  );
+
   const tokenShape = (p: Placed) => {
-    const token = tokens.find((t) => t.id === p.tokenId);
-    return grid && token && placedMatrix(grid.transform, token, p) ? token : null;
+    const shape = look(p)?.shape;
+    return grid && shape && placedMatrix(grid.transform, shape, p) ? shape : null;
   };
 
   const grab = (at: Point, keys: Keys) => {
@@ -182,11 +192,11 @@ export function MapView({
     if (!shown || !grid) return [];
     return selected.flatMap((id) => {
       const p = placed.find((q) => q.id === id);
-      const token = p && tokens.find((t) => t.id === p.tokenId);
-      const corners = p && token && footprintCorners(grid.transform, token, p);
+      const shape = p && look(p)?.shape;
+      const corners = p && shape && footprintCorners(grid.transform, shape, p);
       return corners ? [corners] : [];
     });
-  }, [shown, grid, selected, placed, tokens]);
+  }, [shown, grid, selected, placed, look]);
 
   const measured = useMemo(() => {
     const label = shown && grid && ruler && rulerLabel(grid, ruler);
@@ -196,11 +206,11 @@ export function MapView({
   const drawn = useMemo<DrawnToken[]>(() => {
     if (!shown || !grid) return [];
     return placed.flatMap((p) => {
-      const token = tokens.find((t) => t.id === p.tokenId);
-      const matrix = token && placedMatrix(grid.transform, token, p);
-      return token && matrix ? [{ id: p.id, src: tokenImageUrl(token.imageId), matrix }] : [];
+      const found = look(p);
+      const matrix = found && placedMatrix(grid.transform, found.shape, p);
+      return found && matrix ? [{ id: p.id, src: tokenImageUrl(found.imageId), matrix }] : [];
     });
-  }, [shown, grid, placed, tokens]);
+  }, [shown, grid, placed, look]);
 
   useEffect(() => {
     createScenes.current = onCreateScenes;

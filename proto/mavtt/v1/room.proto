@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 11;
+  PROTOCOL_VERSION_CURRENT = 12;
 }
 
 message ServerMessage {
@@ -76,6 +76,7 @@ message PlacedToken {
   uint64 token_id = 2;
   double x = 3;
   double y = 4;
+  uint64 variant_id = 5;
 }
 
 message TokenPlaced {
@@ -113,12 +114,18 @@ message GridChanged {
 }
 
 message Token {
+  reserved 2, 6;
   uint64 id = 1;
-  bytes image_id = 2;
   string name = 3;
   double width = 4;
   double height = 5;
-  repeated double transform = 6;
+  repeated Variant variants = 7;
+}
+
+message Variant {
+  uint64 id = 1;
+  bytes image_id = 2;
+  repeated double transform = 3;
 }
 
 message TokenAdded {
@@ -156,6 +163,8 @@ message ClientMessage {
     SizeToken size_token = 11;
     DeleteToken delete_token = 12;
     DeleteScene delete_scene = 13;
+    AddVariants add_variants = 14;
+    RemoveVariant remove_variant = 15;
   }
 }
 
@@ -185,10 +194,31 @@ message CreateToken {
 }
 
 message SizeToken {
+  reserved 4;
   uint64 token_id = 1;
   double width = 2;
   double height = 3;
-  repeated double transform = 4;
+  repeated VariantFit fits = 5;
+}
+
+message VariantFit {
+  uint64 variant_id = 1;
+  repeated double transform = 2;
+}
+
+message NewVariant {
+  bytes image_id = 1;
+  repeated double transform = 2;
+}
+
+message AddVariants {
+  uint64 token_id = 1;
+  repeated NewVariant variants = 2;
+}
+
+message RemoveVariant {
+  uint64 token_id = 1;
+  uint64 variant_id = 2;
 }
 
 message DeleteToken {
@@ -206,6 +236,7 @@ message PlaceToken {
   double y = 4;
   uint64 request_id = 5;
   uint64 restore_id = 6;
+  uint64 variant_id = 7;
 }
 
 message MoveTokens {

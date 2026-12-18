@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "cn";
-import { PanelRightCloseIcon, PanelRightOpenIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import { LayersIcon, PanelRightCloseIcon, PanelRightOpenIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import Image from "next/image";
 import { type ComponentProps, type DragEvent, type ReactNode, useState } from "react";
 
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { mapUrl, tokenImageUrl } from "../api";
@@ -22,10 +23,10 @@ import { AlignDialog } from "../map/align-dialog";
 import type { Grid, Matrix } from "../map/grid";
 import { Notice } from "../map/notice";
 import { type UploadError, fetchMap } from "../map/upload";
-import type { NewToken, SceneSummary, TokenFit, TokenSummary, TokenUsage } from "../room/room";
+import type { NewToken, NewVariant, SceneSummary, TokenFit, TokenSummary, TokenUsage } from "../room/room";
 import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName } from "./assets";
 import { TokenDialog } from "./token-dialog";
-import { type Sizing, sizeLabel } from "./token-size";
+import { type Sizing as SizedImage, sizeLabel } from "./token-size";
 import { type FreshImage, uploadTokens } from "./tokens";
 
 type Props = {
@@ -36,24 +37,37 @@ type Props = {
   sceneGrid?: (sceneId: string) => Grid | null;
   onSetGrid?: (sceneId: string, grid: Grid) => void;
   onSizeToken?: (tokenId: string, fit: TokenFit) => void;
-  tokenUsage?: (tokenId: string) => TokenUsage;
+  onAddVariants?: (tokenId: string, variants: NewVariant[]) => void;
+  onRemoveVariant?: (tokenId: string, variantId: string) => void;
+  tokenUsage?: (tokenId: string, variantId?: string) => TokenUsage;
   onDeleteScene?: (sceneId: string) => void;
   onDeleteToken?: (tokenId: string) => void;
 };
 
 type Editing =
   | { kind: "scene"; id: string; image: Blob; grid: Grid }
-  | { kind: "token"; id: string; image: Blob; squares: number; transform: Matrix };
+  | { kind: "token"; id: string; images: Blob[]; squares: number; variants: { id: string; transform: Matrix }[] };
 
-type Deleting = { kind: "scene" | "token"; id: string; name: string; usage: TokenUsage | null };
+type Deleting =
+  | { kind: "scene" | "token"; id: string; name: string; usage: TokenUsage | null }
+  | { kind: "variant"; id: string; tokenId: string; name: string; usage: TokenUsage | null };
+
+type Sizing = { fresh: FreshImage[]; token: TokenSummary | null };
+
+const TOKEN_ID_ATTRIBUTE = "data-token-id";
 
 const times = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function deleteMessage({ kind, usage }: Deleting): string {
   if (kind === "scene") return "This removes the scene and its map for everyone, and can't be undone.";
-  if (!usage || usage.placements === 0) return "This removes the token for everyone, and can't be undone.";
-  return `It's placed ${times(usage.placements, "time")} on ${times(usage.scenes, "scene")}. Deleting it removes those too, for everyone, and can't be undone.`;
+  const what = kind === "variant" ? "variant" : "token";
+  const verb = kind === "variant" ? "Removing" : "Deleting";
+  if (!usage || usage.placements === 0) return `This removes the ${what} for everyone, and can't be undone.`;
+  return `It's placed ${times(usage.placements, "time")} on ${times(usage.scenes, "scene")}. ${verb} it removes those too, for everyone, and can't be undone.`;
 }
+
+const tokenUnder = (event: DragEvent) =>
+  event.target instanceof Element ? event.target.closest(`[${TOKEN_ID_ATTRIBUTE}]`)?.getAttribute(TOKEN_ID_ATTRIBUTE) ?? null : null;
 
 async function fetchToken(imageId: string): Promise<Blob> {
   const response = await fetch(tokenImageUrl(imageId));
@@ -69,12 +83,61 @@ const uploadMessages: Record<UploadError, string> = {
 
 const dragsFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
+function Variants({
+  token,
+  onRemove,
+}: {
+  token: TokenSummary;
+  onRemove?: (variantId: string) => void;
+}) {
+  const name = token.name || "Untitled token";
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="xs" aria-label={`Variants of ${name}`} className="tabular-nums">
+          <LayersIcon />
+          {token.variants.length}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="start" className="w-auto">
+        <ul aria-label={`Variants of ${name}`} className="grid grid-cols-3 gap-2">
+          {token.variants.map((variant, i) => (
+            <li key={variant.id} aria-label={`Variant ${i + 1}`} className="group relative">
+              <Image
+                src={tokenImageUrl(variant.imageId)}
+                alt=""
+                width={56}
+                height={56}
+                unoptimized
+                draggable={false}
+                className="size-14 object-contain"
+              />
+              {onRemove && token.variants.length > 1 && (
+                <Button
+                  variant="destructive"
+                  size="icon-xs"
+                  aria-label={`Remove variant ${i + 1}`}
+                  className="absolute top-0 right-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+                  onClick={() => onRemove(variant.id)}
+                >
+                  <Trash2Icon />
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function Asset({
   name,
   detail,
   expanded,
   onEdit,
   onDelete,
+  extra,
   children,
   className,
   ...item
@@ -84,6 +147,7 @@ function Asset({
   expanded: boolean;
   onEdit?: () => void;
   onDelete?: () => void;
+  extra?: ReactNode;
   children: ReactNode;
 } & ComponentProps<"li">) {
   return (
@@ -97,6 +161,7 @@ function Asset({
           {children}
           {expanded && <span className="min-w-0 flex-1 truncate text-right text-sm">{name}</span>}
           {expanded && detail && <span className="text-xs text-muted-foreground tabular-nums">{detail}</span>}
+          {expanded && extra}
           {expanded && onDelete && (
             <Button variant="ghost" size="icon-xs" aria-label={`Delete ${name}`} onClick={onDelete}>
               <Trash2Icon />
@@ -122,6 +187,8 @@ export function AssetRail({
   sceneGrid,
   onSetGrid,
   onSizeToken,
+  onAddVariants,
+  onRemoveVariant,
   tokenUsage,
   onDeleteScene,
   onDeleteToken,
@@ -129,9 +196,10 @@ export function AssetRail({
   const [expanded, setExpanded] = useState(false);
   const importing = useFileDrag();
   const [over, setOver] = useState(false);
+  const [overToken, setOverToken] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [sizing, setSizing] = useState<FreshImage[] | null>(null);
+  const [sizing, setSizing] = useState<Sizing | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [deleting, setDeleting] = useState<Deleting | null>(null);
@@ -151,8 +219,8 @@ export function AssetRail({
   const editToken = async (token: TokenSummary) => {
     setLoadError(false);
     try {
-      const image = await fetchToken(token.imageId);
-      setEditing({ kind: "token", id: token.id, image, squares: token.width, transform: token.transform });
+      const images = await Promise.all(token.variants.map((v) => fetchToken(v.imageId)));
+      setEditing({ kind: "token", id: token.id, images, squares: token.width, variants: token.variants });
     } catch {
       setLoadError(true);
     }
@@ -161,6 +229,7 @@ export function AssetRail({
   const confirmDelete = () => {
     if (deleting?.kind === "scene") onDeleteScene?.(deleting.id);
     if (deleting?.kind === "token") onDeleteToken?.(deleting.id);
+    if (deleting?.kind === "variant") onRemoveVariant?.(deleting.tokenId, deleting.id);
     setDeleting(null);
   };
 
@@ -169,17 +238,24 @@ export function AssetRail({
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     setOver(true);
+    setOverToken(onAddVariants ? tokenUnder(event) : null);
   };
 
   const onDragLeave = (event: DragEvent) => {
-    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false);
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      setOver(false);
+      setOverToken(null);
+    }
   };
 
   const onDrop = async (event: DragEvent) => {
     if (!dragsFiles(event)) return;
     event.preventDefault();
     setOver(false);
+    setOverToken(null);
     if (uploading || sizing) return;
+    const target = onAddVariants ? tokenUnder(event) : null;
+    const token = tokens.find((t) => t.id === target) ?? null;
     const files = Array.from(event.dataTransfer.files);
     setUploadError(null);
     setUploading(true);
@@ -188,13 +264,22 @@ export function AssetRail({
     if (!result.ok) {
       setUploadError(uploadMessages[result.error]);
     } else if (result.fresh.length > 0) {
-      setSizing(result.fresh);
+      setSizing({ fresh: result.fresh, token });
     }
   };
 
-  const confirmSizing = (sized: Sizing<Blob>[]) => {
-    const fresh = sizing ?? [];
+  const confirmSizing = (sized: SizedImage<Blob>[]) => {
+    const fresh = sizing?.fresh ?? [];
+    const token = sizing?.token;
     setSizing(null);
+    if (token) {
+      const variants = sized.flatMap(({ image, transform }) => {
+        const match = fresh.find((f) => f.image === image);
+        return match ? [{ imageId: match.id, transform }] : [];
+      });
+      if (variants.length > 0) onAddVariants?.(token.id, variants);
+      return;
+    }
     for (const { image, squares, transform } of sized) {
       const match = fresh.find((f) => f.image === image);
       if (match) {
@@ -239,7 +324,7 @@ export function AssetRail({
               over && "border-primary text-foreground",
             )}
           >
-            Drop images here to add tokens
+            {overToken ? "Drop to add variants to this token" : "Drop images here to add tokens"}
           </p>
         )}
         <div className="flex min-h-0 w-full flex-col gap-2 overflow-y-auto">
@@ -297,8 +382,27 @@ export function AssetRail({
                       usage: tokenUsage?.(token.id) ?? null,
                     }))
                 }
+                extra={
+                  token.variants.length > 1 && (
+                    <Variants
+                      token={token}
+                      onRemove={
+                        onRemoveVariant &&
+                        ((variantId) =>
+                          setDeleting({
+                            kind: "variant",
+                            id: variantId,
+                            tokenId: token.id,
+                            name: token.name || "Untitled token",
+                            usage: tokenUsage?.(token.id, variantId) ?? null,
+                          }))
+                      }
+                    />
+                  )
+                }
+                {...{ [TOKEN_ID_ATTRIBUTE]: token.id }}
                 draggable
-                className="cursor-grab active:cursor-grabbing"
+                className={cn("cursor-grab active:cursor-grabbing", overToken === token.id && "ring-2 ring-primary")}
                 onDragStart={(event) => {
                   event.dataTransfer.setData(TOKEN_DRAG_TYPE, token.id);
                   event.dataTransfer.effectAllowed = "copy";
@@ -306,7 +410,7 @@ export function AssetRail({
                 onDragEnd={() => setExpanded(false)}
               >
                 <Image
-                  src={tokenImageUrl(token.imageId)}
+                  src={tokenImageUrl(token.variants[0]?.imageId ?? "")}
                   alt=""
                   width={40}
                   height={40}
@@ -335,12 +439,17 @@ export function AssetRail({
       )}
       {editing?.kind === "token" && (
         <TokenDialog
-          images={[editing.image]}
-          fit={{ squares: editing.squares, transform: editing.transform }}
+          images={editing.images}
+          fits={{ squares: editing.squares, transforms: editing.variants.map((v) => v.transform) }}
           onConfirm={(sized) => {
             setEditing(null);
-            const fit = sized[0];
-            if (fit) onSizeToken?.(editing.id, { width: fit.squares, height: fit.squares, transform: fit.transform });
+            const squares = sized[0]?.squares;
+            if (squares === undefined) return;
+            const fits = sized.flatMap(({ image, transform }) => {
+              const variant = editing.variants[editing.images.indexOf(image)];
+              return variant ? [{ variantId: variant.id, transform }] : [];
+            });
+            onSizeToken?.(editing.id, { width: squares, height: squares, fits });
           }}
           onCancel={() => setEditing(null)}
         />
@@ -349,7 +458,9 @@ export function AssetRail({
         <Dialog open onOpenChange={(isOpen) => !isOpen && setDeleting(null)}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Delete {deleting.name}?</DialogTitle>
+              <DialogTitle>
+                {deleting.kind === "variant" ? `Remove a variant of ${deleting.name}?` : `Delete ${deleting.name}?`}
+              </DialogTitle>
               <DialogDescription>{deleteMessage(deleting)}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -357,7 +468,7 @@ export function AssetRail({
                 Cancel
               </Button>
               <Button variant="destructive" onClick={confirmDelete}>
-                Delete
+                {deleting.kind === "variant" ? "Remove" : "Delete"}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -365,7 +476,8 @@ export function AssetRail({
       )}
       {sizing && (
         <TokenDialog
-          images={sizing.map((f) => f.image)}
+          images={sizing.fresh.map((f) => f.image)}
+          squares={sizing.token?.width}
           onConfirm={confirmSizing}
           onCancel={() => setSizing(null)}
         />

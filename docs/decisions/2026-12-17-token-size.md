@@ -1,7 +1,7 @@
 # Token size
 
 Date: 2026-12-17
-Status: Accepted
+Status: Superseded by [Token variants](2026-12-18-token-variants.md)
 
 ## Context
 

@@ -2,7 +2,7 @@ import type { Point } from "../map/camera";
 
 export type Spot = Point | null;
 
-export type Edit = { placedId: string; tokenId: string; before: Spot; after: Spot };
+export type Edit = { placedId: string; tokenId: string; variantId: string; before: Spot; after: Spot };
 
 export type Step = Edit[];
 
@@ -18,7 +18,7 @@ export function record(history: History, step: Step): History {
   return { undo: [...history.undo, edits], redo: [] };
 }
 
-export type Change = { placedId: string; tokenId: string; from: Spot; to: Spot };
+export type Change = { placedId: string; tokenId: string; variantId: string; from: Spot; to: Spot };
 
 export type Outcome = { history: History; changes: Change[] };
 
@@ -30,7 +30,7 @@ export function undo(history: History, spot: (placedId: string) => Spot): Outcom
   }
   return {
     history: { undo: history.undo.slice(0, -1), redo: [...history.redo, step] },
-    changes: step.map(({ placedId, tokenId, before, after }) => ({ placedId, tokenId, from: after, to: before })),
+    changes: step.map(({ before, after, ...edit }) => ({ ...edit, from: after, to: before })),
   };
 }
 
@@ -42,6 +42,6 @@ export function redo(history: History, spot: (placedId: string) => Spot): Outcom
   }
   return {
     history: { undo: [...history.undo, step], redo: history.redo.slice(0, -1) },
-    changes: step.map(({ placedId, tokenId, before, after }) => ({ placedId, tokenId, from: before, to: after })),
+    changes: step.map(({ before, after, ...edit }) => ({ ...edit, from: before, to: after })),
   };
 }

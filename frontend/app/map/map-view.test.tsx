@@ -392,7 +392,7 @@ test("a map can't be confirmed until its preview has loaded", async () => {
   expect(onCreateScenes).not.toHaveBeenCalled();
 });
 
-const GOBLIN = { id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1, transform: [100, 0, 0, 0, 100, 0, 0, 0, 1] as const };
+const GOBLIN = { id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: "aa", transform: [100, 0, 0, 0, 100, 0, 0, 0, 1] as const }] };
 
 const tokenDrag = (id: string) => ({
   types: [TOKEN_DRAG_TYPE],
@@ -402,7 +402,7 @@ const tokenDrag = (id: string) => ({
 
 test("draws placed tokens to the map's grid, once its image is up", async () => {
   fetch.mockResolvedValue(new Response("12345"));
-  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} />);
+  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} />);
   const canvas = await screen.findByTestId("canvas");
   await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
 
@@ -411,9 +411,28 @@ test("draws placed tokens to the map's grid, once its image is up", async () => 
   ]);
 });
 
+test("draws each placement with its own variant", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const twoFaced = {
+    ...GOBLIN,
+    variants: [...GOBLIN.variants, { id: "2", imageId: "bb", transform: [50, 0, 0, 0, 50, 0, 0, 0, 1] as const }],
+  };
+  const placed = [
+    { id: "7", tokenId: "1", variantId: "2", x: 144, y: 48 },
+    { id: "8", tokenId: "1", variantId: "9", x: 144, y: 48 },
+  ];
+  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[twoFaced]} placed={placed} />);
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+
+  expect(JSON.parse(canvas.getAttribute("data-tokens")!)).toEqual([
+    { id: "7", src: "/api/token/bb", matrix: [1.92, 0, 96, 0, 1.92, 0, 0, 0, 1] },
+  ]);
+});
+
 test("tokens aren't drawn without a grid, or when their token is unknown", async () => {
   fetch.mockResolvedValue(new Response("12345"));
-  const placed = [{ id: "7", tokenId: "1", x: 0, y: 0 }];
+  const placed = [{ id: "7", tokenId: "1", variantId: "1", x: 0, y: 0 }];
   const { rerender } = render(<MapView mapId="ab12" grid={null} tokens={[GOBLIN]} placed={placed} />);
   const canvas = await screen.findByTestId("canvas");
   await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
@@ -460,7 +479,7 @@ test("tokens can't be dropped before there is a map to place them on", () => {
 async function goblinOnTheMap(onMoveTokens = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   render(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
   );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
   return onMoveTokens;
@@ -493,12 +512,12 @@ test("with the ruler, dragging measures in the grid's unit instead of moving tok
   const onMoveTokens = vi.fn();
   fetch.mockResolvedValue(new Response("12345"));
   const { rerender } = render(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
   );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "false");
   rerender(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} tool="ruler" />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} tool="ruler" />,
   );
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "true");
 
@@ -546,8 +565,8 @@ const SHIFT = { shift: true };
 async function goblinsOnTheMap(onRemoveTokens = vi.fn(), onMoveTokens = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   const placed = [
-    { id: "7", tokenId: "1", x: 144, y: 48 },
-    { id: "8", tokenId: "1", x: 336, y: 48 },
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48 },
   ];
   render(
     <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} onMoveTokens={onMoveTokens} onRemoveTokens={onRemoveTokens} />,
@@ -640,8 +659,8 @@ test("dragging a token that isn't selected selects it alone", async () => {
 test("the selection is forgotten on another scene, and drops tokens no longer placed", async () => {
   fetch.mockResolvedValue(new Response("12345"));
   const placed = [
-    { id: "7", tokenId: "1", x: 144, y: 48 },
-    { id: "8", tokenId: "1", x: 336, y: 48 },
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48 },
   ];
   const { rerender } = render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} />);
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));

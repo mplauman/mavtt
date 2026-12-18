@@ -84,7 +84,7 @@ test("dragging a scene carries its id, and collapses the rail once it ends", () 
 });
 
 test("lists the tokens with their images", () => {
-  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", imageId: "cc", width: 2, height: 2, transform: SQUARES }]} />);
+  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", width: 2, height: 2, variants: [{ id: "1", imageId: "cc", transform: SQUARES }] }]} />);
   const token = within(screen.getByRole("list", { name: "Tokens" })).getByRole("listitem");
   expect(token).toHaveAccessibleName("Untitled token");
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
@@ -93,7 +93,7 @@ test("lists the tokens with their images", () => {
 });
 
 test("dragging a token carries its id as a copy, and collapses the rail once it ends", () => {
-  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "4", name: "Goblin", imageId: "cc", width: 1, height: 1, transform: SQUARES }]} />);
+  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }] }]} />);
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
   const data = new Map<string, string>();
   const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" };
@@ -279,7 +279,7 @@ test("editing a token resizes it", async () => {
     <AssetRail
       scenes={[]}
       current={null}
-      tokens={[{ id: "4", name: "Goblin", imageId: "cc", width: 2, height: 2, transform: fittedTransform(PREVIEW_CAMERA, 2) }]}
+      tokens={[{ id: "4", name: "Goblin", width: 2, height: 2, variants: [{ id: "4", imageId: "cc", transform: fittedTransform(PREVIEW_CAMERA, 2) }] }]}
       onSizeToken={onSizeToken}
     />,
   );
@@ -293,7 +293,11 @@ test("editing a token resizes it", async () => {
   expect(start.scale).toBeCloseTo(PREVIEW_CAMERA.scale);
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
-  expect(onSizeToken).toHaveBeenCalledWith("4", { width: 2, height: 2, transform: fittedTransform(PREVIEW_CAMERA, 2) });
+  expect(onSizeToken).toHaveBeenCalledWith("4", {
+    width: 2,
+    height: 2,
+    fits: [{ variantId: "4", transform: fittedTransform(PREVIEW_CAMERA, 2) }],
+  });
   vi.unstubAllGlobals();
 });
 
@@ -314,7 +318,7 @@ test("a token with no placements is deleted without counting them", () => {
     <AssetRail
       scenes={[]}
       current={null}
-      tokens={[{ id: "4", name: "Goblin", imageId: "cc", width: 1, height: 1, transform: SQUARES }]}
+      tokens={[{ id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }] }]}
       tokenUsage={() => ({ placements: 0, scenes: 0 })}
       onDeleteToken={onDeleteToken}
     />,
@@ -325,4 +329,108 @@ test("a token with no placements is deleted without counting them", () => {
   expect(screen.getByRole("dialog")).not.toHaveTextContent("placed");
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(onDeleteToken).toHaveBeenCalledWith("4");
+});
+
+const TWO_FACED = {
+  id: "4",
+  name: "Goblin",
+  width: 2,
+  height: 2,
+  variants: [
+    { id: "1", imageId: "cc", transform: SQUARES },
+    { id: "2", imageId: "dd", transform: fittedTransform(PREVIEW_CAMERA, 2) },
+  ],
+};
+
+test("images dropped on a token are fitted at its size, then added as its variants", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(uploaded(1)).mockResolvedValueOnce(uploaded(2)));
+  const onAddVariants = vi.fn();
+  const onCreateToken = vi.fn();
+  render(
+    <AssetRail scenes={[]} current={null} tokens={[TWO_FACED]} onAddVariants={onAddVariants} onCreateToken={onCreateToken} />,
+  );
+  const goblin = screen.getByRole("listitem", { name: "Goblin" });
+  fireEvent.dragEnter(window, { dataTransfer: files([]) });
+  fireEvent.dragOver(goblin.querySelector("img")!, { dataTransfer: files([png("a.png")]) });
+  expect(screen.getByText("Drop to add variants to this token")).toBeInTheDocument();
+
+  await act(async () => fireEvent.drop(goblin.querySelector("img")!, { dataTransfer: files([png("a.png"), png("b.png")]) }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Fit variant 1 of 2")).toBeInTheDocument();
+  expect(within(dialog).getByRole("combobox", { name: "Token size" })).toBeDisabled();
+  expect(within(dialog).getByRole("combobox", { name: "Token size" })).toHaveTextContent("2×2");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+
+  expect(onCreateToken).not.toHaveBeenCalled();
+  expect(onAddVariants).toHaveBeenCalledWith("4", [
+    { imageId: new Uint8Array([1]), transform: fittedTransform(PREVIEW_CAMERA, 2) },
+    { imageId: new Uint8Array([2]), transform: fittedTransform(PREVIEW_CAMERA, 2) },
+  ]);
+  vi.unstubAllGlobals();
+});
+
+test("a token's variants are listed in a flyout, and removing one asks first", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const onRemoveVariant = vi.fn();
+  const tokenUsage = vi.fn().mockReturnValue({ placements: 2, scenes: 1 });
+  render(
+    <AssetRail scenes={[]} current={null} tokens={[TWO_FACED]} onRemoveVariant={onRemoveVariant} tokenUsage={tokenUsage} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  fireEvent.click(screen.getByRole("button", { name: "Variants of Goblin" }));
+  const variants = screen.getByRole("list", { name: "Variants of Goblin" });
+  expect(within(variants).getAllByRole("listitem").map((v) => v.querySelector("img")?.getAttribute("src"))).toEqual([
+    "/api/token/cc",
+    "/api/token/dd",
+  ]);
+
+  fireEvent.click(within(variants).getByRole("button", { name: "Remove variant 2" }));
+  expect(tokenUsage).toHaveBeenCalledWith("4", "2");
+  const dialog = screen.getByRole("dialog", { name: "Remove a variant of Goblin?" });
+  expect(dialog).toHaveTextContent("placed 2 times on 1 scene");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+  expect(onRemoveVariant).toHaveBeenCalledWith("4", "2");
+  vi.unstubAllGlobals();
+});
+
+test("a token with one variant has no variants flyout", () => {
+  render(<AssetRail scenes={[]} current={null} tokens={[{ ...TWO_FACED, variants: TWO_FACED.variants.slice(0, 1) }]} />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  expect(screen.queryByRole("button", { name: "Variants of Goblin" })).not.toBeInTheDocument();
+});
+
+test("editing a token steps through every variant at one size", async () => {
+  const fetch = vi.fn().mockImplementation(async () => image());
+  vi.stubGlobal("fetch", fetch);
+  const onSizeToken = vi.fn();
+  render(<AssetRail scenes={[]} current={null} tokens={[TWO_FACED]} onSizeToken={onSizeToken} />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/token/cc", "/api/token/dd"]);
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Size token 1 of 2")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
+  const start = JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!);
+  expect(start.scale).toBeCloseTo(PREVIEW_CAMERA.scale);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+
+  expect(onSizeToken).toHaveBeenCalledWith("4", {
+    width: 2,
+    height: 2,
+    fits: [
+      { variantId: "1", transform: fittedTransform(PREVIEW_CAMERA, 2) },
+      { variantId: "2", transform: fittedTransform(PREVIEW_CAMERA, 2) },
+    ],
+  });
+  vi.unstubAllGlobals();
 });

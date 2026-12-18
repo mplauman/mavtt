@@ -128,6 +128,16 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             connection.room.size_token(&size);
                             None
                         }
+                        Ok(Some(client_message::Body::AddVariants(add))) => {
+                            connection.room.add_variants(add.token_id, &add.variants);
+                            None
+                        }
+                        Ok(Some(client_message::Body::RemoveVariant(remove))) => {
+                            connection
+                                .room
+                                .remove_variant(remove.token_id, remove.variant_id);
+                            None
+                        }
                         Ok(Some(client_message::Body::DeleteToken(delete))) => {
                             connection.room.delete_token(delete.token_id);
                             None

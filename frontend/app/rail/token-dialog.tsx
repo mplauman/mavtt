@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import {
   SIZES,
   type Sizing,
   advanceSizing,
+  canSkip,
   fittedTransform,
   footprintRect,
   isLastToken,
@@ -35,21 +36,29 @@ import {
 
 type Props = {
   images: Blob[];
-  fit?: { squares: number; transform: Matrix };
+  squares?: number;
+  fits?: { squares: number; transforms: Matrix[] };
   onConfirm: (sized: Sizing<Blob>[]) => void;
   onCancel: () => void;
 };
 
-export function TokenDialog({ images, fit, onConfirm, onCancel }: Props) {
+export function TokenDialog({ images, squares, fits, onConfirm, onCancel }: Props) {
   const [drop, setDrop] = useState(() =>
-    fit && images[0] ? startResizing(images[0], fit.squares, fit.transform) : startSizing(images),
-  );
-  const [startCamera] = useState(() =>
-    fit ? cameraFor(fit.transform, SQUARE_PX, footprintRect(fit.squares)) : null,
+    fits
+      ? startResizing(
+          images.map((image, i) => ({ image, transform: fits.transforms[i] ?? IDENTITY })),
+          fits.squares,
+        )
+      : startSizing(images, squares),
   );
   const camera = useRef<Camera | null>(null);
   const [loaded, setLoaded] = useState(false);
   const item = drop.items[drop.index];
+  const startTransform = fits ? item?.transform : undefined;
+  const startCamera = useMemo(
+    () => (startTransform ? cameraFor(startTransform, SQUARE_PX, footprintRect(drop.startSquares)) : null),
+    [startTransform, drop.startSquares],
+  );
   const several = drop.items.length > 1;
   const rect = footprintRect(item?.squares ?? 1);
 
@@ -78,10 +87,18 @@ export function TokenDialog({ images, fit, onConfirm, onCancel }: Props) {
       <DialogContent className="w-auto max-w-none sm:max-w-none">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pr-8">
           <DialogHeader>
-            <DialogTitle>Size token{several && ` ${drop.index + 1} of ${drop.items.length}`}</DialogTitle>
-            <DialogDescription>Pick its size, then pan and zoom until it sits in its squares.</DialogDescription>
+            <DialogTitle>
+              {drop.size === "fixed" ? "Fit variant" : "Size token"}
+              {several && ` ${drop.index + 1} of ${drop.items.length}`}
+            </DialogTitle>
+            <DialogDescription>
+              {drop.size === "fixed"
+                ? "Pan and zoom until it sits in the token's squares."
+                : "Pick its size, then pan and zoom until it sits in its squares."}
+            </DialogDescription>
           </DialogHeader>
           <Select
+            disabled={drop.size === "fixed"}
             value={String(item.squares)}
             onValueChange={(value) => setDrop((d) => setSize(d, Number(value)))}
           >
@@ -123,7 +140,7 @@ export function TokenDialog({ images, fit, onConfirm, onCancel }: Props) {
           <Button variant="outline" onClick={onCancel}>
             Cancel
           </Button>
-          {several && (
+          {canSkip(drop) && (
             <Button variant="outline" onClick={() => step(true)}>
               Skip
             </Button>

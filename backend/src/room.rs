@@ -11,10 +11,10 @@ use axum::body::Bytes;
 use tokio::sync::{broadcast, watch};
 
 use crate::proto::{
-    self, GridChanged, MapRef, Move, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
-    Ripple, Scene, SceneAdded, SceneChanged, SceneDeleted, ServerMessage, SizeToken, Snapshot,
-    Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved, TokensMoved,
-    server_message::Body,
+    self, GridChanged, MapRef, Move, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined,
+    PlayerLeft, Ripple, Scene, SceneAdded, SceneChanged, SceneDeleted, ServerMessage, SizeToken,
+    Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
+    TokensMoved, Variant, server_message::Body,
 };
 
 const CHANGE_BUFFER: usize = 64;
@@ -105,25 +105,41 @@ struct SceneEntry {
     placed: Vec<PlacedToken>,
 }
 
-struct TokenEntry {
+struct VariantEntry {
     id: u64,
     image_id: [u8; 32],
+    transform: [f64; 9],
+}
+
+struct TokenEntry {
+    id: u64,
     name: String,
     width: f64,
     height: f64,
-    transform: [f64; 9],
+    variants: Vec<VariantEntry>,
 }
 
 impl TokenEntry {
     fn to_proto(&self) -> Token {
         Token {
             id: self.id,
-            image_id: self.image_id.to_vec(),
             name: self.name.clone(),
             width: self.width,
             height: self.height,
-            transform: self.transform.to_vec(),
+            variants: self
+                .variants
+                .iter()
+                .map(|v| Variant {
+                    id: v.id,
+                    image_id: v.image_id.to_vec(),
+                    transform: v.transform.to_vec(),
+                })
+                .collect(),
         }
+    }
+
+    fn holds(&self, variant_id: u64) -> bool {
+        self.variants.iter().any(|v| v.id == variant_id)
     }
 }
 
@@ -150,6 +166,7 @@ struct State {
     token_images: HashMap<[u8; 32], Image>,
     tokens: Vec<TokenEntry>,
     next_token: u64,
+    next_variant: u64,
     next_placed: u64,
     players: Vec<PlayerEntry>,
     seq: u64,
@@ -179,6 +196,7 @@ impl Default for State {
             token_images: HashMap::new(),
             tokens: Vec::new(),
             next_token: 1,
+            next_variant: 1,
             next_placed: 1,
             players: Vec::new(),
             seq: 0,
@@ -213,6 +231,28 @@ impl State {
             placed: Vec::new(),
         });
         (scene, true)
+    }
+
+    fn image_has_token(&self, image_id: &[u8; 32]) -> bool {
+        self.tokens
+            .iter()
+            .any(|t| t.variants.iter().any(|v| &v.image_id == image_id))
+    }
+
+    fn new_variant(&mut self, image_id: [u8; 32], transform: [f64; 9]) -> VariantEntry {
+        let id = self.next_variant;
+        self.next_variant += 1;
+        VariantEntry {
+            id,
+            image_id,
+            transform,
+        }
+    }
+
+    fn usable_image(&self, image_id: &[u8]) -> Option<[u8; 32]> {
+        let image_id = <[u8; 32]>::try_from(image_id).ok()?;
+        let usable = self.token_images.contains_key(&image_id) && !self.image_has_token(&image_id);
+        usable.then_some(image_id)
     }
 }
 
@@ -305,21 +345,16 @@ impl State {
         if !positive(new.width) || !positive(new.height) {
             return Vec::new();
         }
-        let Ok(image_id) = <[u8; 32]>::try_from(new.image_id) else {
+        let Some(image_id) = self.usable_image(new.image_id) else {
             return Vec::new();
         };
-        if !self.token_images.contains_key(&image_id)
-            || self.tokens.iter().any(|t| t.image_id == image_id)
-        {
-            return Vec::new();
-        }
+        let variant = self.new_variant(image_id, transform);
         let token = TokenEntry {
             id: self.next_token,
-            image_id,
             name,
             width: new.width,
             height: new.height,
-            transform,
+            variants: vec![variant],
         };
         self.next_token += 1;
         let added = token.to_proto();
@@ -330,7 +365,12 @@ impl State {
     }
 
     fn size_token(&mut self, size: &SizeToken) -> Vec<Event> {
-        let Some(transform) = parse_transform(&size.transform) else {
+        let Some(fits) = size
+            .fits
+            .iter()
+            .map(|fit| Some((fit.variant_id, parse_transform(&fit.transform)?)))
+            .collect::<Option<Vec<_>>>()
+        else {
             return Vec::new();
         };
         if !positive(size.width) || !positive(size.height) {
@@ -339,15 +379,72 @@ impl State {
         let Some(token) = self.tokens.iter_mut().find(|t| t.id == size.token_id) else {
             return Vec::new();
         };
-        if token.width == size.width && token.height == size.height && token.transform == transform
-        {
-            return Vec::new();
-        }
+        let mut changed = token.width != size.width || token.height != size.height;
         token.width = size.width;
         token.height = size.height;
-        token.transform = transform;
+        for (variant_id, transform) in fits {
+            if let Some(variant) = token.variants.iter_mut().find(|v| v.id == variant_id)
+                && variant.transform != transform
+            {
+                variant.transform = transform;
+                changed = true;
+            }
+        }
+        if !changed {
+            return Vec::new();
+        }
         vec![Event::to_all(Body::TokenChanged(TokenChanged {
             token: Some(token.to_proto()),
+        }))]
+    }
+
+    fn add_variants(&mut self, token_id: u64, new: &[NewVariant]) -> Vec<Event> {
+        if !self.tokens.iter().any(|t| t.id == token_id) {
+            return Vec::new();
+        }
+        let mut added: Vec<VariantEntry> = Vec::new();
+        for variant in new {
+            let Some(transform) = parse_transform(&variant.transform) else {
+                continue;
+            };
+            let Some(image_id) = self.usable_image(&variant.image_id) else {
+                continue;
+            };
+            if added.iter().any(|v| v.image_id == image_id) {
+                continue;
+            }
+            added.push(self.new_variant(image_id, transform));
+        }
+        let Some(token) = self.tokens.iter_mut().find(|t| t.id == token_id) else {
+            return Vec::new();
+        };
+        if added.is_empty() {
+            return Vec::new();
+        }
+        token.variants.extend(added);
+        vec![Event::to_all(Body::TokenChanged(TokenChanged {
+            token: Some(token.to_proto()),
+        }))]
+    }
+
+    fn remove_variant(&mut self, token_id: u64, variant_id: u64) -> Vec<Event> {
+        let Some(token) = self.tokens.iter_mut().find(|t| t.id == token_id) else {
+            return Vec::new();
+        };
+        let Some(index) = token.variants.iter().position(|v| v.id == variant_id) else {
+            return Vec::new();
+        };
+        if token.variants.len() == 1 {
+            return Vec::new();
+        }
+        let variant = token.variants.remove(index);
+        let changed = token.to_proto();
+        self.token_images.remove(&variant.image_id);
+        for scene in &mut self.scenes {
+            scene.placed.retain(|p| p.variant_id != variant_id);
+        }
+        vec![Event::to_all(Body::TokenChanged(TokenChanged {
+            token: Some(changed),
         }))]
     }
 
@@ -356,7 +453,9 @@ impl State {
             return Vec::new();
         };
         let token = self.tokens.remove(index);
-        self.token_images.remove(&token.image_id);
+        for variant in &token.variants {
+            self.token_images.remove(&variant.image_id);
+        }
         for scene in &mut self.scenes {
             scene.placed.retain(|p| p.token_id != token_id);
         }
@@ -383,11 +482,17 @@ impl State {
             y,
             request_id,
             restore_id,
+            variant_id,
         } = *place;
         if !x.is_finite() || !y.is_finite() {
             return Vec::new();
         }
-        if self.current != Some(scene_id) || !self.tokens.iter().any(|t| t.id == token_id) {
+        if self.current != Some(scene_id)
+            || !self
+                .tokens
+                .iter()
+                .any(|t| t.id == token_id && t.holds(variant_id))
+        {
             return Vec::new();
         }
         let restoring = restore_id != 0;
@@ -409,6 +514,7 @@ impl State {
             token_id,
             x,
             y,
+            variant_id,
         };
         let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
             return Vec::new();
@@ -653,7 +759,7 @@ impl Room {
         let mut state = self.write();
         let id = image.id;
         state.token_images.entry(id).or_insert(image);
-        state.tokens.iter().any(|t| t.image_id == id)
+        state.image_has_token(&id)
     }
 
     pub fn create_token(&self, new: &NewToken) {
@@ -662,6 +768,14 @@ impl Room {
 
     pub fn size_token(&self, size: &SizeToken) {
         self.apply(|state| state.size_token(size));
+    }
+
+    pub fn add_variants(&self, token_id: u64, new: &[NewVariant]) {
+        self.apply(|state| state.add_variants(token_id, new));
+    }
+
+    pub fn remove_variant(&self, token_id: u64, variant_id: u64) {
+        self.apply(|state| state.remove_variant(token_id, variant_id));
     }
 
     pub fn delete_token(&self, token_id: u64) {
@@ -811,6 +925,7 @@ mod tests {
             y: 20.0,
             request_id: 0,
             restore_id: 0,
+            variant_id: 1,
         });
         state
     }
@@ -902,6 +1017,7 @@ mod tests {
             y: 0.0,
             request_id: 0,
             restore_id,
+            variant_id: 1,
         };
         assert!(state.place_token(&restore(1)).is_empty());
         assert!(state.place_token(&restore(2)).is_empty());
@@ -922,6 +1038,115 @@ mod tests {
         assert!(state.tokens.is_empty());
         assert!(state.token_images.is_empty());
         assert!(state.scenes[0].placed.is_empty());
+    }
+
+    const OTHER_IMAGE: [u8; 32] = [3; 32];
+
+    fn new_variant(image_id: [u8; 32]) -> NewVariant {
+        NewVariant {
+            image_id: image_id.to_vec(),
+            transform: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn variants_need_an_unused_image_the_room_holds() {
+        let mut state = state_with_a_placed_token();
+        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        let unknown = new_variant([9; 32]);
+        let taken = new_variant(IMAGE);
+        let fresh = new_variant(OTHER_IMAGE);
+        let events = bodies(state.add_variants(1, &[unknown, taken, fresh.clone(), fresh]));
+        let [(None, Body::TokenChanged(changed))] = &events[..] else {
+            panic!("unexpected events");
+        };
+        let variants = &changed.token.as_ref().unwrap().variants;
+        assert_eq!(variants.iter().map(|v| v.id).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(variants[1].image_id, OTHER_IMAGE);
+        assert!(
+            state
+                .add_variants(1, &[new_variant(OTHER_IMAGE)])
+                .is_empty()
+        );
+        assert!(
+            state
+                .add_variants(9, &[new_variant(OTHER_IMAGE)])
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn placements_name_a_variant_of_their_token() {
+        let mut state = state_with_a_placed_token();
+        let place = |variant_id| PlaceToken {
+            scene_id: 1,
+            token_id: 1,
+            x: 0.0,
+            y: 0.0,
+            request_id: 0,
+            restore_id: 0,
+            variant_id,
+        };
+        assert!(state.place_token(&place(0)).is_empty());
+        assert!(state.place_token(&place(2)).is_empty());
+        assert_eq!(state.place_token(&place(1)).len(), 1);
+    }
+
+    #[test]
+    fn removing_a_variant_drops_its_image_and_placements_but_never_the_last() {
+        let mut state = state_with_a_placed_token();
+        assert!(state.remove_variant(1, 1).is_empty());
+        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        state.add_variants(1, &[new_variant(OTHER_IMAGE)]);
+        let events = bodies(state.remove_variant(1, 1));
+        let [(None, Body::TokenChanged(changed))] = &events[..] else {
+            panic!("unexpected events");
+        };
+        let variants = &changed.token.as_ref().unwrap().variants;
+        assert_eq!(variants.iter().map(|v| v.id).collect::<Vec<_>>(), [2]);
+        assert!(!state.token_images.contains_key(&IMAGE));
+        assert!(state.scenes[0].placed.is_empty());
+    }
+
+    #[test]
+    fn sizing_a_token_refits_only_the_named_variants() {
+        let mut state = state_with_a_placed_token();
+        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        state.add_variants(1, &[new_variant(OTHER_IMAGE)]);
+        let doubled = vec![2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0];
+        let size = |width, fits: Vec<proto::VariantFit>| SizeToken {
+            token_id: 1,
+            width,
+            height: width,
+            fits,
+        };
+        let fit = |variant_id, transform: &Vec<f64>| proto::VariantFit {
+            variant_id,
+            transform: transform.clone(),
+        };
+        assert!(state.size_token(&size(1.0, vec![])).is_empty());
+        assert!(
+            state
+                .size_token(&size(2.0, vec![fit(2, &vec![0.0; 9])]))
+                .is_empty()
+        );
+        assert_eq!(
+            state.size_token(&size(2.0, vec![fit(2, &doubled)])).len(),
+            1
+        );
+        let token = &state.tokens[0];
+        assert_eq!(token.width, 2.0);
+        assert_eq!(token.variants[0].transform, Grid::IDENTITY);
+        assert_eq!(token.variants[1].transform.to_vec(), doubled);
+    }
+
+    #[test]
+    fn deleting_a_token_drops_every_variant_image() {
+        let mut state = state_with_a_placed_token();
+        state.token_images.insert(OTHER_IMAGE, image(OTHER_IMAGE));
+        state.add_variants(1, &[new_variant(OTHER_IMAGE)]);
+        state.delete_token(1);
+        assert!(state.token_images.is_empty());
     }
 
     #[test]

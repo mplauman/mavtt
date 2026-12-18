@@ -328,18 +328,18 @@ test("new scenes are made with their names", () => {
 
 test("the Asset Rail lists the room's tokens", () => {
   render(<RoomView />);
-  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1, transform: TOKEN_SQUARES }]));
+  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: "aa", transform: TOKEN_SQUARES }] }]));
   const tokens = screen.getByRole("list", { name: "Tokens", hidden: true });
   expect(within(tokens).getByRole("listitem", { name: "Goblin", hidden: true })).toBeInTheDocument();
 });
 
 test("the map draws the current scene's placed tokens, and places and moves them", () => {
   render(<RoomView />);
-  const goblin = { id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1, transform: TOKEN_SQUARES };
+  const goblin = { id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: "aa", transform: TOKEN_SQUARES }] };
   roomSays((r) => r.onTokens([goblin]));
-  roomSays((r) => r.onPlaced([{ id: "7", tokenId: "1", x: 10, y: 20 }]));
+  roomSays((r) => r.onPlaced([{ id: "7", tokenId: "1", variantId: "1", x: 10, y: 20 }]));
   expect(map.tokens).toEqual([goblin]);
-  expect(map.placed).toEqual([{ id: "7", tokenId: "1", x: 10, y: 20 }]);
+  expect(map.placed).toEqual([{ id: "7", tokenId: "1", variantId: "1", x: 10, y: 20 }]);
 
   act(() => map.onPlaceToken?.("1", { x: 3, y: 4 }));
   expect(room.placeToken).toHaveBeenCalledWith("1", { x: 3, y: 4 });
@@ -419,11 +419,11 @@ test("deleting a token from the Asset Rail says where it's placed, then deletes 
   render(<RoomView />);
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
   fireEvent.submit(screen.getByLabelText("Name"));
-  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", imageId: "aa", width: 1, height: 1, transform: TOKEN_SQUARES }]));
+  roomSays((r) => r.onTokens([{ id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: "aa", transform: TOKEN_SQUARES }] }]));
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Delete Goblin" }));
-  expect(room.tokenUsage).toHaveBeenCalledWith("1");
+  expect(room.tokenUsage).toHaveBeenCalledWith("1", undefined);
   expect(screen.getByRole("dialog", { name: "Delete Goblin?" })).toHaveTextContent("placed 3 times on 2 scenes");
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 

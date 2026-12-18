@@ -29,28 +29,45 @@ export function fittedTransform(camera: Camera, squares: number): Matrix {
 
 export type Sizing<T> = { image: T; squares: number; transform: Matrix; skipped: boolean };
 
+export type SizeRule = "each" | "fixed" | "shared";
+
 export type TokenDrop<T> = {
   items: Sizing<T>[];
   index: number;
+  size: SizeRule;
+  startSquares: number;
 };
 
-export function startSizing<T>(images: T[]): TokenDrop<T> {
+export function startSizing<T>(images: T[], fixedSquares?: number): TokenDrop<T> {
+  const squares = fixedSquares ?? DEFAULT_SQUARES;
   return {
-    items: images.map((image) => ({ image, squares: DEFAULT_SQUARES, transform: IDENTITY, skipped: false })),
+    items: images.map((image) => ({ image, squares, transform: IDENTITY, skipped: false })),
     index: 0,
+    size: fixedSquares === undefined ? "each" : "fixed",
+    startSquares: squares,
   };
 }
 
-export function startResizing<T>(image: T, squares: number, transform: Matrix): TokenDrop<T> {
-  return { items: [{ image, squares, transform, skipped: false }], index: 0 };
+export function startResizing<T>(fits: { image: T; transform: Matrix }[], squares: number): TokenDrop<T> {
+  return {
+    items: fits.map(({ image, transform }) => ({ image, squares, transform, skipped: false })),
+    index: 0,
+    size: "shared",
+    startSquares: squares,
+  };
 }
 
 export function setSize<T>(drop: TokenDrop<T>, squares: number): TokenDrop<T> {
-  return { ...drop, items: drop.items.map((item, i) => (i === drop.index ? { ...item, squares } : item)) };
+  if (drop.size === "fixed") return drop;
+  const changes = (i: number) => drop.size === "shared" || i === drop.index;
+  return { ...drop, items: drop.items.map((item, i) => (changes(i) ? { ...item, squares } : item)) };
 }
+
+export const canSkip = <T>(drop: TokenDrop<T>) => drop.size !== "shared" && drop.items.length > 1;
 
 export function advanceSizing<T>(drop: TokenDrop<T>, transform: Matrix, skip = false): TokenDrop<T> {
   return {
+    ...drop,
     items: drop.items.map((item, i) => (i === drop.index ? { ...item, transform, skipped: skip } : item)),
     index: drop.index + 1,
   };

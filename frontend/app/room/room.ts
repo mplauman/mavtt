@@ -21,22 +21,25 @@ export type Player = { id: string; name: string };
 
 export type SceneSummary = { id: string; name: string; mapId: string };
 
+export type VariantSummary = { id: string; imageId: string; transform: Matrix };
+
 export type TokenSummary = {
   id: string;
   name: string;
-  imageId: string;
   width: number;
   height: number;
-  transform: Matrix;
+  variants: VariantSummary[];
 };
 
-export type Placed = { id: string; tokenId: string; x: number; y: number };
+export type Placed = { id: string; tokenId: string; variantId: string; x: number; y: number };
 
 export type NewToken = { imageId: Uint8Array; name: string; width: number; height: number; transform: Matrix };
 
+export type NewVariant = { imageId: Uint8Array; transform: Matrix };
+
 export type TokenMove = { placedId: string; at: Point };
 
-export type TokenFit = { width: number; height: number; transform: Matrix };
+export type TokenFit = { width: number; height: number; fits: { variantId: string; transform: Matrix }[] };
 
 export type TokenUsage = { placements: number; scenes: number };
 
@@ -62,7 +65,9 @@ export type Room = {
   showScene(id: string): void;
   createToken(token: NewToken): void;
   sizeToken(tokenId: string, fit: TokenFit): void;
-  tokenUsage(tokenId: string): TokenUsage;
+  addVariants(tokenId: string, variants: NewVariant[]): void;
+  removeVariant(tokenId: string, variantId: string): void;
+  tokenUsage(tokenId: string, variantId?: string): TokenUsage;
   deleteToken(tokenId: string): void;
   deleteScene(sceneId: string): void;
   placeToken(tokenId: string, at: Point): void;
@@ -105,15 +110,15 @@ const toPlayer = (p: ProtoPlayer): Player => ({ id: String(p.id), name: p.name }
 const toTokenSummary = (token: Token): TokenSummary => ({
   id: String(token.id),
   name: token.name,
-  imageId: toHex(token.imageId),
   width: token.width,
   height: token.height,
-  transform: toMatrix(token.transform),
+  variants: token.variants.map((v) => ({ id: String(v.id), imageId: toHex(v.imageId), transform: toMatrix(v.transform) })),
 });
 
 const toPlaced = (placed: PlacedToken): Placed => ({
   id: String(placed.id),
   tokenId: String(placed.tokenId),
+  variantId: String(placed.variantId),
   x: placed.x,
   y: placed.y,
 });
@@ -130,7 +135,7 @@ function upsertPlayer(list: Player[], player: Player): Player[] {
   return list.map((p, i) => (i === index ? player : p));
 }
 
-export function connectRoom(url: string, events: RoomEvents): Room {
+export function connectRoom(url: string, events: RoomEvents, random: () => number = Math.random): Room {
   const sessionId = crypto.getRandomValues(new Uint8Array(16));
   let socket: WebSocket | null = null;
   let greeted = false;
@@ -288,7 +293,15 @@ export function connectRoom(url: string, events: RoomEvents): Room {
           const changed = message.body.value.token;
           if (changed && tokens.some((t) => t.id === changed.id)) {
             tokens = tokens.map((t) => (t.id === changed.id ? changed : t));
+            const kept = new Set(changed.variants.map((v) => v.id));
+            const gone = (tokenId: bigint, variantId: bigint) => tokenId === changed.id && !kept.has(variantId);
+            scenes = scenes.map((s) => ({ ...s, placed: s.placed.filter((p) => !gone(p.tokenId, p.variantId)) }));
+            const steps = [...history.undo, ...history.redo];
+            if (steps.some((step) => step.some((edit) => gone(BigInt(edit.tokenId), BigInt(edit.variantId))))) {
+              setHistory(EMPTY);
+            }
             reportTokens();
+            reportPlaced();
           }
           break;
         }
@@ -324,6 +337,7 @@ export function connectRoom(url: string, events: RoomEvents): Room {
                 {
                   placedId: String(placed.id),
                   tokenId: String(placed.tokenId),
+                  variantId: String(placed.variantId),
                   before: null,
                   after: { x: placed.x, y: placed.y },
                 },
@@ -397,8 +411,11 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       send({ body: { case: "removeToken", value: { sceneId, placedId } } });
     } else if (!from) {
       const tokenId = BigInt(change.tokenId);
-      addPlaced(sceneId, create(PlacedTokenSchema, { id: placedId, tokenId, x: to.x, y: to.y }));
-      send({ body: { case: "placeToken", value: { sceneId, tokenId, x: to.x, y: to.y, restoreId: placedId } } });
+      const variantId = BigInt(change.variantId);
+      addPlaced(sceneId, create(PlacedTokenSchema, { id: placedId, tokenId, variantId, x: to.x, y: to.y }));
+      send({
+        body: { case: "placeToken", value: { sceneId, tokenId, variantId, x: to.x, y: to.y, restoreId: placedId } },
+      });
     }
   };
 
@@ -451,25 +468,61 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       }),
     createToken: (token) =>
       send({ body: { case: "createToken", value: { ...token, transform: [...token.transform] } } }),
-    sizeToken: (tokenId, fit) =>
+    sizeToken: (tokenId, { width, height, fits }) =>
       send({
-        body: { case: "sizeToken", value: { tokenId: BigInt(tokenId), ...fit, transform: [...fit.transform] } },
+        body: {
+          case: "sizeToken",
+          value: {
+            tokenId: BigInt(tokenId),
+            width,
+            height,
+            fits: fits.map((fit) => ({ variantId: BigInt(fit.variantId), transform: [...fit.transform] })),
+          },
+        },
       }),
-    tokenUsage: (tokenId) => {
+    addVariants: (tokenId, variants) =>
+      send({
+        body: {
+          case: "addVariants",
+          value: {
+            tokenId: BigInt(tokenId),
+            variants: variants.map((v) => ({ imageId: v.imageId, transform: [...v.transform] })),
+          },
+        },
+      }),
+    removeVariant: (tokenId, variantId) =>
+      send({
+        body: { case: "removeVariant", value: { tokenId: BigInt(tokenId), variantId: BigInt(variantId) } },
+      }),
+    tokenUsage: (tokenId, variantId) => {
       const id = BigInt(tokenId);
-      const counts = scenes.map((s) => s.placed.filter((p) => p.tokenId === id).length).filter((n) => n > 0);
+      const counts = scenes
+        .map((s) =>
+          s.placed.filter((p) => p.tokenId === id && (variantId === undefined || String(p.variantId) === variantId))
+            .length,
+        )
+        .filter((n) => n > 0);
       return { placements: counts.reduce((a, b) => a + b, 0), scenes: counts.length };
     },
     deleteToken: (tokenId) => send({ body: { case: "deleteToken", value: { tokenId: BigInt(tokenId) } } }),
     deleteScene: (sceneId) => send({ body: { case: "deleteScene", value: { sceneId: BigInt(sceneId) } } }),
     placeToken: (tokenId, at) => {
-      if (!currentScene) return;
+      const token = tokens.find((t) => String(t.id) === tokenId);
+      if (!currentScene || !token || token.variants.length === 0) return;
+      const variant = token.variants[Math.min(Math.floor(random() * token.variants.length), token.variants.length - 1)];
       const request = requestId();
       requests.add(request);
       send({
         body: {
           case: "placeToken",
-          value: { sceneId: currentScene, tokenId: BigInt(tokenId), x: at.x, y: at.y, requestId: request },
+          value: {
+            sceneId: currentScene,
+            tokenId: token.id,
+            variantId: variant.id,
+            x: at.x,
+            y: at.y,
+            requestId: request,
+          },
         },
       });
     },
@@ -484,7 +537,15 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       const edits = [...held].flatMap(([id, before]) => {
         const placed = placedOf(id);
         return placed && before
-          ? [{ placedId: String(id), tokenId: String(placed.tokenId), before, after: { x: placed.x, y: placed.y } }]
+          ? [
+              {
+                placedId: String(id),
+                tokenId: String(placed.tokenId),
+                variantId: String(placed.variantId),
+                before,
+                after: { x: placed.x, y: placed.y },
+              },
+            ]
           : [];
       });
       held.clear();
@@ -494,10 +555,20 @@ export function connectRoom(url: string, events: RoomEvents): Room {
       if (!currentScene || held.size > 0) return;
       const edits = placedIds.flatMap((placedId) => {
         const placed = placedOf(BigInt(placedId));
-        return placed ? [{ placedId, tokenId: String(placed.tokenId), before: { x: placed.x, y: placed.y }, after: null }] : [];
+        return placed
+          ? [
+              {
+                placedId,
+                tokenId: String(placed.tokenId),
+                variantId: String(placed.variantId),
+                before: { x: placed.x, y: placed.y },
+                after: null,
+              },
+            ]
+          : [];
       });
       setHistory(record(history, edits));
-      for (const { placedId, tokenId, before } of edits) apply({ placedId, tokenId, from: before, to: null });
+      for (const { before, ...edit } of edits) apply({ ...edit, from: before, to: null });
     },
     undo: () => {
       if (held.size === 0) replay(undo(history, spotOf));

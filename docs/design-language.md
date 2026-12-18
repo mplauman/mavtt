@@ -41,8 +41,9 @@ follows from that.
   up before anyone sees it, or from a scene's edit button to fix it; closes on
   confirm or cancel.
 - **Sizing dialog**: opens after dropping new token images on the Asset Rail,
-  to fit each one to its squares before anyone sees it, or from a token's edit
-  button to fix it; closes on confirm or cancel.
+  or on a token there to add them as its variants, to fit each one to its
+  squares before anyone sees it, or from a token's edit button to fix it;
+  closes on confirm or cancel.
 
 ## States and actions
 
@@ -56,7 +57,8 @@ follows from that.
   is cancelled, unless pinned.
 - **Peek**: hovering a collapsed surface shows it until the pointer leaves.
 - **Import mode**: while an image file is dragged in from the desktop, the
-  Asset Rail expands to show where it can be dropped. The canvas stays a drop
+  Asset Rail expands to show where it can be dropped: on the rail for a new
+  token, on a token for new variants of it. The canvas stays a drop
   target for new scenes ([decision](decisions/2026-12-12-desktop-image-drops.md)).
   The rail auto-collapses on drop or cancel.
 
