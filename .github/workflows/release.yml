@@ -1,0 +1,138 @@
+name: Weekly Release
+
+on:
+  schedule:
+    # Mondays at 06:00 UTC
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine next version
+        id: plan
+        run: |
+          set -euo pipefail
+
+          last_tag=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1 || true)
+
+          if [ -z "$last_tag" ]; then
+            echo "No existing version tags; starting at v0.1.0"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "version=0.1.0" >> "$GITHUB_OUTPUT"
+            echo "major_minor=0.1" >> "$GITHUB_OUTPUT"
+            echo "tag=v0.1.0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Skip releasing if only docs, roadmap, or markdown files changed.
+          changed=$(git diff --name-only "$last_tag"..HEAD -- ':!docs/**' ':!roadmap/**' ':!*.md')
+          if [ -z "$changed" ]; then
+            echo "No code changes since $last_tag; skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ver="${last_tag#v}"
+          IFS='.' read -r major minor patch <<< "$ver"
+
+          bump="patch"
+          while IFS= read -r subject; do
+            if [[ "$subject" =~ ^[a-z]+(\([^)]+\))?!: ]]; then
+              bump="breaking"
+              break
+            elif [[ "$subject" =~ ^feat(\([^)]+\))?: ]]; then
+              bump="minor"
+            fi
+          done < <(git log "$last_tag"..HEAD --format=%s)
+
+          if [ "$bump" != "breaking" ] && git log "$last_tag"..HEAD --format=%b | grep -qE '^BREAKING[ -]CHANGE:'; then
+            bump="breaking"
+          fi
+
+          case "$bump" in
+            breaking)
+              # Stay on 0.x pre-1.0: breaking changes bump minor until 1.0.0 is tagged manually.
+              if [ "$major" -eq 0 ]; then
+                minor=$((minor + 1))
+                patch=0
+              else
+                major=$((major + 1))
+                minor=0
+                patch=0
+              fi
+              ;;
+            minor)
+              minor=$((minor + 1))
+              patch=0
+              ;;
+            patch)
+              patch=$((patch + 1))
+              ;;
+          esac
+
+          next="${major}.${minor}.${patch}"
+          echo "Next version: v${next} (from ${last_tag}, bump=${bump})"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "version=${next}" >> "$GITHUB_OUTPUT"
+          echo "major_minor=${major}.${minor}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${next}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        if: steps.plan.outputs.should_release == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: steps.plan.outputs.should_release == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Docker metadata
+        id: meta
+        if: steps.plan.outputs.should_release == 'true'
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=${{ steps.plan.outputs.version }}
+            type=raw,value=${{ steps.plan.outputs.major_minor }}
+            type=raw,value=latest
+
+      - name: Build and push image
+        if: steps.plan.outputs.should_release == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create GitHub release
+        if: steps.plan.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.plan.outputs.tag }}" \
+            --target "${{ github.sha }}" \
+            --title "${{ steps.plan.outputs.tag }}" \
+            --generate-notes
