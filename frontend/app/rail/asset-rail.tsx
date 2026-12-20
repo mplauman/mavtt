@@ -25,7 +25,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
-import { mapUrl, tokenImageUrl } from "../api";
+import { mapThumbUrl, tokenImageUrl, tokenThumbUrl } from "../api";
 import { useFileDrag } from "../drop/file-drag";
 import { AlignDialog } from "../map/align-dialog";
 import type { Grid, Matrix } from "../map/grid";
@@ -131,7 +131,7 @@ function Variants({
           {token.variants.map((variant, i) => (
             <li key={variant.id} aria-label={`Variant ${i + 1}`} className="group relative">
               <Image
-                src={tokenImageUrl(variant.imageId)}
+                src={tokenThumbUrl(variant.imageId)}
                 alt=""
                 width={56}
                 height={56}
@@ -434,7 +434,7 @@ export function AssetRail({
                     onDragEnd={() => setExpanded(false)}
                   >
                     <Image
-                      src={mapUrl(scene.mapId)}
+                      src={mapThumbUrl(scene.mapId)}
                       alt=""
                       width={40}
                       height={40}
@@ -478,7 +478,7 @@ export function AssetRail({
                     onDragEnd={() => setExpanded(false)}
                   >
                     <Image
-                      src={mapUrl(map.id)}
+                      src={mapThumbUrl(map.id)}
                       alt=""
                       width={40}
                       height={40}
@@ -544,7 +544,7 @@ export function AssetRail({
                     onDragEnd={() => setExpanded(false)}
                   >
                     <Image
-                      src={tokenImageUrl(token.variants[0]?.imageId ?? "")}
+                      src={tokenThumbUrl(token.variants[0]?.imageId ?? "")}
                       alt=""
                       width={40}
                       height={40}

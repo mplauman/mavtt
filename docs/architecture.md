@@ -50,7 +50,8 @@ Everything stored lives in the directory `DATA_DIR` names
   counters), maps with their names and grids, scenes with their placements, and tokens
   with their variants, each a message from
   [`store.proto`](../proto/mavtt/v1/store.proto)
-- `maps/<sha256>` and `tokens/<sha256>`, the uploaded images, written by
+- `maps/<sha256>`, `tokens/<sha256>`, and their thumbnails under
+  `thumbs/maps/<sha256>` and `thumbs/tokens/<sha256>`, written by
   [`images.rs`](../backend/src/images.rs)
 
 The room still holds every record in memory. Each change marks the records it
@@ -68,12 +69,19 @@ older data, refuses newer data, and deletes token images no token uses.
   success, `413` if too large, `415` if not a supported image
 - `GET /api/map/<id>` - the map whose SHA-256 is `<id>` (64 lowercase hex
   digits), cacheable forever; `404` unless the room holds it
+- `GET /api/map/<id>/thumb` - a downscaled thumbnail (up to 128px on a side)
+  of the map, generated on upload or first request and cacheable forever
+  ([decision](decisions/2026-12-20-server-thumbnails.md)); `404` unless the
+  room holds it
 - `PUT /api/token` - store a token image without showing it: PNG, JPEG or
   WebP, at most 10 MiB ([decision](decisions/2026-12-17-token-upload.md));
   `200` with a protobuf `TokenUploaded` (its id, and whether a token has it
   as a variant),
   `413` if too large, `415` if not a supported image
 - `GET /api/token/<id>` - the token image whose SHA-256 is `<id>`, cacheable
+  forever; `404` unless the room holds it
+- `GET /api/token/<id>/thumb` - a downscaled thumbnail (up to 128px on a
+  side) of the token image, generated on upload or first request and cacheable
   forever; `404` unless the room holds it
 - `GET /api/ws` - the room [WebSocket](#real-time)
 
@@ -242,8 +250,8 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   every visit, filled in from `localStorage`
   ([decision](decisions/2026-12-12-player-names.md))
 - [`AssetRail`](../frontend/app/rail/asset-rail.tsx), full height on the
-  right over the map, lists the room's scenes by their map images, the current
-  one outlined, then its maps, then its tokens by their first variant, with
+  right over the map, lists the room's scenes by their map thumbnails, the current
+  one outlined, then its maps, then its tokens by their first variant's thumbnail, with
   names in a tooltip. Each group sits under a heading that opens and closes
   it; Scenes and Maps start closed and Tokens open, each browser remembers
   them ([`sections.ts`](../frontend/app/rail/sections.ts)), Tokens opens in

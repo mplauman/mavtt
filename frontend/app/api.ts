@@ -5,9 +5,13 @@ export const mapUploadUrl = (name = ""): string =>
 
 export const mapUrl = (id: string): string => `${API_BASE}/map/${id}`;
 
+export const mapThumbUrl = (id: string): string => `${API_BASE}/map/${id}/thumb`;
+
 export const tokenUploadUrl = (): string => `${API_BASE}/token`;
 
 export const tokenImageUrl = (imageId: string): string => `${API_BASE}/token/${imageId}`;
+
+export const tokenThumbUrl = (imageId: string): string => `${API_BASE}/token/${imageId}/thumb`;
 
 export function roomUrl(location: Location = window.location): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";

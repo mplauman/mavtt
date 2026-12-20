@@ -1080,6 +1080,10 @@ impl Room {
         self.images.path(kind, id)
     }
 
+    pub fn read_or_create_thumb(&self, kind: Kind, id: &[u8; 32]) -> io::Result<Vec<u8>> {
+        self.images.read_or_create_thumb(kind, id)
+    }
+
     pub fn store_image(&self, kind: Kind, id: &[u8; 32], bytes: &[u8]) -> io::Result<()> {
         self.images.put(kind, id, bytes)
     }

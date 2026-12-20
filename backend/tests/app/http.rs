@@ -214,3 +214,83 @@ async fn token_images_no_token_uses_are_gone_after_a_restart() {
         StatusCode::NOT_FOUND
     );
 }
+
+fn encode_png(width: u32, height: u32, alpha: bool) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let img = if alpha {
+        image::DynamicImage::ImageRgba8(image::RgbaImage::new(width, height))
+    } else {
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(width, height))
+    };
+    img.write_to(
+        &mut std::io::Cursor::new(&mut bytes),
+        image::ImageFormat::Png,
+    )
+    .unwrap();
+    bytes
+}
+
+#[tokio::test]
+async fn map_thumbnail_is_downscaled_and_cached() {
+    let (app, _, _data) = app();
+    let png = encode_png(512, 256, false);
+    send(&app, put_map(png.clone())).await;
+
+    let reply = send(&app, get(&format!("{}/thumb", map_path(&png)))).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.headers["content-type"], "image/jpeg");
+    assert_eq!(
+        reply.headers["cache-control"],
+        "public, max-age=31536000, immutable"
+    );
+    let thumb = image::load_from_memory(&reply.body).unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (128, 64));
+}
+
+#[tokio::test]
+async fn token_thumbnail_preserves_alpha() {
+    let (app, _, _data) = app();
+    let png = encode_png(256, 256, true);
+    send(&app, put_token(png.clone())).await;
+
+    let reply = send(&app, get(&format!("{}/thumb", token_path(&png)))).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.headers["content-type"], "image/webp");
+    let thumb = image::load_from_memory(&reply.body).unwrap();
+    assert_eq!((thumb.width(), thumb.height()), (128, 128));
+}
+
+#[tokio::test]
+async fn missing_thumbnail_is_generated_on_request() {
+    let (app, _, data) = app();
+    let png = encode_png(512, 256, false);
+    send(&app, put_map(png.clone())).await;
+
+    let hex_id: String = map_id(&png).iter().map(|b| format!("{b:02x}")).collect();
+    let thumb_file = data.path().join("thumbs/maps").join(&hex_id);
+    assert!(thumb_file.exists());
+    std::fs::remove_file(&thumb_file).unwrap();
+
+    let reply = send(&app, get(&format!("{}/thumb", map_path(&png)))).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(reply.headers["content-type"], "image/jpeg");
+    assert!(thumb_file.exists());
+}
+
+#[tokio::test]
+async fn thumbnails_are_not_found_when_missing_or_wrong_kind() {
+    let (app, _, _data) = app();
+    let png = encode_png(64, 64, false);
+    send(&app, put_map(png.clone())).await;
+
+    assert_eq!(
+        send(&app, get(&format!("{}/thumb", token_path(&png))))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, get("/api/map/abc/thumb")).await.status,
+        StatusCode::NOT_FOUND
+    );
+}

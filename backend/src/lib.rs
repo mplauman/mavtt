@@ -63,11 +63,13 @@ pub fn app_with_leave_grace(
             put(put_map).layer(DefaultBodyLimit::max(MAX_MAP_BYTES)),
         )
         .route("/api/map/{id}", get(get_map))
+        .route("/api/map/{id}/thumb", get(get_map_thumb))
         .route(
             "/api/token",
             put(put_token).layer(DefaultBodyLimit::max(MAX_TOKEN_BYTES)),
         )
         .route("/api/token/{id}", get(get_token_image))
+        .route("/api/token/{id}/thumb", get(get_token_thumb))
         .route("/api/ws", get(ws::upgrade))
         .with_state(room.clone())
         .fallback_service(ServeDir::new(static_dir));
@@ -78,8 +80,16 @@ async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) ->
     serve_image(room, Kind::Map, &id).await
 }
 
+async fn get_map_thumb(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
+    serve_thumb(room, Kind::Map, &id).await
+}
+
 async fn get_token_image(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
     serve_image(room, Kind::Token, &id).await
+}
+
+async fn get_token_thumb(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
+    serve_thumb(room, Kind::Token, &id).await
 }
 
 async fn serve_image(room: Arc<Room>, kind: Kind, id: &str) -> Response {
@@ -95,6 +105,26 @@ async fn serve_image(room: Arc<Room>, kind: Kind, id: &str) -> Response {
         }
         Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     };
+    image_response(bytes)
+}
+
+async fn serve_thumb(room: Arc<Room>, kind: Kind, id: &str) -> Response {
+    let Some(id) = parse_hex(id).filter(|id| room.holds_image(kind, id)) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let bytes =
+        match tokio::task::spawn_blocking(move || room.read_or_create_thumb(kind, &id)).await {
+            Ok(Ok(bytes)) => bytes,
+            Ok(Err(e)) => {
+                eprintln!("reading a thumbnail failed: {e}");
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+    image_response(bytes)
+}
+
+fn image_response(bytes: Vec<u8>) -> Response {
     let Some(content_type) = image_type(&bytes) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };

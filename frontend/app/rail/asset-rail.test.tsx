@@ -56,7 +56,7 @@ test("lists the scenes with their maps, marking the current one", () => {
   const [town, untitled] = within(list).getAllByRole("listitem");
   expect(town).toHaveAccessibleName("Town");
   expect(town).not.toHaveAttribute("aria-current");
-  expect(town.querySelector("img")).toHaveAttribute("src", "/api/map/aa");
+  expect(town.querySelector("img")).toHaveAttribute("src", "/api/map/aa/thumb");
   expect(untitled).toHaveAccessibleName("Untitled scene");
   expect(untitled).toHaveAttribute("aria-current", "true");
 });
@@ -95,7 +95,7 @@ test("lists the tokens with their images", () => {
   expect(token).toHaveAccessibleName("Untitled token");
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
   expect(within(token).getByText("2×2")).toBeInTheDocument();
-  expect(token.querySelector("img")).toHaveAttribute("src", "/api/token/cc");
+  expect(token.querySelector("img")).toHaveAttribute("src", "/api/token/cc/thumb");
 });
 
 test("dragging a token carries its id as a copy, and collapses the rail once it ends", () => {
@@ -397,8 +397,8 @@ test("a token's variants are listed in a flyout, and removing one asks first", (
   fireEvent.click(screen.getByRole("button", { name: "Variants of Goblin" }));
   const variants = screen.getByRole("list", { name: "Variants of Goblin" });
   expect(within(variants).getAllByRole("listitem").map((v) => v.querySelector("img")?.getAttribute("src"))).toEqual([
-    "/api/token/cc",
-    "/api/token/dd",
+    "/api/token/cc/thumb",
+    "/api/token/dd/thumb",
   ]);
 
   fireEvent.click(within(variants).getByRole("button", { name: "Remove variant 2" }));
@@ -498,7 +498,7 @@ test("lists the maps with their images", () => {
   openSection("Maps");
   const [town, untitled] = within(screen.getByRole("list", { name: "Maps" })).getAllByRole("listitem");
   expect(town).toHaveAccessibleName("Town map");
-  expect(town.querySelector("img")).toHaveAttribute("src", "/api/map/aa");
+  expect(town.querySelector("img")).toHaveAttribute("src", "/api/map/aa/thumb");
   expect(untitled).toHaveAccessibleName("Untitled map");
 });
 
