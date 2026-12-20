@@ -294,3 +294,24 @@ async fn thumbnails_are_not_found_when_missing_or_wrong_kind() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn healthz_returns_ok_even_when_closing() {
+    let (app, shutdown, _data) = app();
+    assert_eq!(send(&app, get("/healthz")).await.status, StatusCode::OK);
+
+    shutdown.close_connections();
+    assert_eq!(send(&app, get("/healthz")).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn readyz_returns_ok_until_closing() {
+    let (app, shutdown, _data) = app();
+    assert_eq!(send(&app, get("/readyz")).await.status, StatusCode::OK);
+
+    shutdown.close_connections();
+    assert_eq!(
+        send(&app, get("/readyz")).await.status,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+}

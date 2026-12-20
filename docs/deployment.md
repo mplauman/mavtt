@@ -24,8 +24,9 @@ No database, external services, or secrets are required.
 - **Volume permissions:** Set `securityContext.fsGroup: 65532` on the pod
 - **Probes and shutdown:** Handles `SIGTERM` to save state and exit gracefully
   ([main.rs](../backend/src/main.rs))
-  - There is no dedicated `/healthz` route; use an `httpGet` probe on `/` (port
-    `8080`) or a `tcpSocket` probe
+  - Liveness: `GET /healthz` returns `200` while the server is running
+  - Readiness: `GET /readyz` returns `200` when ready and `503` while shutting
+    down
 - **Networking:** Expose port `8080` with a `ClusterIP` `Service`; any Ingress,
   Gateway, or tunnel in front of it must allow WebSocket upgrades (`/api/ws` on
   the same origin)
@@ -63,11 +64,11 @@ spec:
               mountPath: /data
           readinessProbe:
             httpGet:
-              path: /
+              path: /readyz
               port: http
           livenessProbe:
             httpGet:
-              path: /
+              path: /healthz
               port: http
   volumeClaimTemplates:
     - metadata:

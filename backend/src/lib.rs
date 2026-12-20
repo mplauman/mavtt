@@ -58,6 +58,8 @@ pub fn app_with_leave_grace(
     let room = Arc::new(room);
     saver.run(Arc::downgrade(&room));
     let router = Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
         .route(
             "/api/map",
             put(put_map).layer(DefaultBodyLimit::max(MAX_MAP_BYTES)),
@@ -74,6 +76,18 @@ pub fn app_with_leave_grace(
         .with_state(room.clone())
         .fallback_service(ServeDir::new(static_dir));
     Ok((router, Shutdown(room)))
+}
+
+async fn healthz() -> StatusCode {
+    StatusCode::OK
+}
+
+async fn readyz(State(room): State<Arc<Room>>) -> StatusCode {
+    if room.is_closed() {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::OK
+    }
 }
 
 async fn get_map(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {

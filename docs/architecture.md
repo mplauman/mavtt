@@ -5,8 +5,9 @@ this way, see [decisions](README.md#decisions).
 
 ## Backend
 
-The [backend](../backend/src/lib.rs) serves the API and WebSocket under `/api`
-and the frontend's static files for every other path.
+The [backend](../backend/src/lib.rs) serves the API and WebSocket under `/api`,
+health probes at `/healthz` and `/readyz`, and the frontend's static files for
+every other path.
 
 The [room](../backend/src/room.rs) holds maps and scenes
 ([decision](decisions/2026-12-17-many-scenes-revised.md)), kept on disk as
@@ -83,6 +84,9 @@ older data, refuses newer data, and deletes token images no token uses.
 - `GET /api/token/<id>/thumb` - a downscaled thumbnail (up to 128px on a
   side) of the token image, generated on upload or first request and cacheable
   forever; `404` unless the room holds it
+- `GET /healthz` - liveness probe; returns `200` while the server is running
+- `GET /readyz` - readiness probe; returns `200` when ready and `503` while
+  shutting down
 - `GET /api/ws` - the room [WebSocket](#real-time)
 
 ## Real time
