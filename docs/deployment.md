@@ -11,7 +11,7 @@
 | `PORT`       | `8080`                    |
 | `STATIC_DIR` | `/app/static`             |
 | `DATA_DIR`   | `/data`                   |
-| User         | `nonroot` (`65532:65532`) |
+| User         | `root` (`0:0`)            |
 
 No database, external services, or secrets are required.
 
@@ -21,7 +21,6 @@ No database, external services, or secrets are required.
   with `strategy.type: Recreate`)
   - Scaling to multiple replicas is not supported; see [deployment shape](decisions/2026-12-12-deployment-shape-revised.md)
   - Run separate instances if you need multiple rooms
-- **Volume permissions:** Set `securityContext.fsGroup: 65532` on the pod
 - **Probes and shutdown:** Handles `SIGTERM` to save state and exit gracefully
   ([main.rs](../backend/src/main.rs))
   - Liveness: `GET /healthz` returns `200` while the server is running
@@ -51,8 +50,6 @@ spec:
       labels:
         app: mavtt
     spec:
-      securityContext:
-        fsGroup: 65532 # Matches distroless nonroot UID/GID
       containers:
         - name: mavtt
           image: ghcr.io/<owner>/mavtt:0.1

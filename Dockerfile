@@ -46,8 +46,7 @@ WORKDIR /workspace
 FROM gcr.io/distroless/cc-debian13 AS runtime
 COPY --from=backend-build /mavtt /app/mavtt
 COPY --from=frontend-build /src/frontend/out /app/static
-COPY --from=backend-build --chown=nonroot:nonroot /data /data
+COPY --from=backend-build /data /data
 ENV PORT=8080 STATIC_DIR=/app/static DATA_DIR=/data
 EXPOSE 8080
-USER nonroot
 ENTRYPOINT ["/app/mavtt"]
