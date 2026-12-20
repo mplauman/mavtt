@@ -10,10 +10,10 @@ ENV NEXT_TELEMETRY_DISABLED=1
 FROM node AS frontend-build
 WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY proto/ ../proto/
 COPY frontend/ ./
-RUN npm run build
+RUN --mount=type=cache,target=/src/frontend/.next/cache npm run build
 
 # Release build of the backend.
 FROM rust AS backend-build

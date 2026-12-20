@@ -1,6 +1,15 @@
 .git
+.github
+docs
+roadmap
+**/*.md
+Caddyfile
+compose.yaml
+Makefile
 **/target
 **/node_modules
 **/.next
 **/out
 **/gen
+backend/tests
+frontend/**/*.test.*
