@@ -79,4 +79,4 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   - Keep that in mind when designing tokens and persistence: `hidden` and fog
     belong to the scene, GM/player view is local state like the camera
   - Would soften the "Participant roles" non-goal; reword it when this lands
-
+- Standard health and readiness check endpoints
