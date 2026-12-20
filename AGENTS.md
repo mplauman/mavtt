@@ -8,7 +8,6 @@ Each area has its own `AGENTS.md`. **Always** read it when starting work there.
 
 - `frontend/` - [Next.js/TS web application](frontend/AGENTS.md)
 - `backend/` - [Rust server](backend/AGENTS.md)
-- `infra/` - [Terraform infrastructure for deploying the Docker image](infra/AGENTS.md)
 - `docs/` - [Architecture and runbooks](docs/README.md)
 - `roadmap/` - [Planned work, inbox and unreviewed proposals](roadmap/AGENTS.md)
 
@@ -17,7 +16,7 @@ Each area has its own `AGENTS.md`. **Always** read it when starting work there.
 - Respect the [README's](README.md#non-goals) non-goals
 - Ask before adding dependencies
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification),
-  scoped by area: `frontend`, `backend`, `infra`, `docs`, `roadmap`
+  scoped by area: `frontend`, `backend`, `docs`, `roadmap`
   - Omit the scope for changes that span multiple areas (docs and roadmap
     updates that accompany a change don't count)
   - Include a `Co-Authored-By: <Agent or Model> <noreply-email>` trailer when
