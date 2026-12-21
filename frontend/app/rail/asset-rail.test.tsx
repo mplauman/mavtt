@@ -264,8 +264,6 @@ test("editing a scene realigns its map from where its grid was", async () => {
   const onSetGrid = vi.fn();
   render(<AssetRail scenes={SCENES} current={null} sceneGrid={() => grid} onSetGrid={onSetGrid} />);
   openSection("Scenes");
-  expect(screen.queryByRole("button", { name: "Edit Town" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Town" })));
   expect(fetch).toHaveBeenCalledWith("/api/map/aa", expect.anything());

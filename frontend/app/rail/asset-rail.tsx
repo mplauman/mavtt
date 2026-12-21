@@ -218,20 +218,32 @@ function Asset({
       <TooltipTrigger asChild>
         <li
           aria-label={name}
-          className={cn("flex flex-row-reverse items-center gap-2 rounded-md p-1 hover:bg-muted", className)}
+          className={cn("group relative flex flex-row-reverse items-center gap-2 rounded-md p-1 hover:bg-muted", className)}
           {...item}
         >
           {children}
           {expanded && <span className="min-w-0 flex-1 truncate text-right text-sm">{name}</span>}
           {expanded && detail && <span className="text-xs text-muted-foreground tabular-nums">{detail}</span>}
           {expanded && extra}
-          {expanded && onDelete && (
-            <Button variant="ghost" size="icon-xs" aria-label={`Delete ${name}`} onClick={onDelete}>
+          {onDelete && (
+            <Button
+              variant="destructive"
+              size="icon-xs"
+              aria-label={`Delete ${name}`}
+              className="absolute top-0 right-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+              onClick={onDelete}
+            >
               <Trash2Icon />
             </Button>
           )}
-          {expanded && onEdit && (
-            <Button variant="ghost" size="icon-xs" aria-label={`Edit ${name}`} onClick={onEdit}>
+          {onEdit && (
+            <Button
+              variant="secondary"
+              size="icon-xs"
+              aria-label={`Edit ${name}`}
+              className="absolute right-0 bottom-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
+              onClick={onEdit}
+            >
               <PencilIcon />
             </Button>
           )}
