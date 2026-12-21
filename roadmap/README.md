@@ -46,6 +46,45 @@ decisions it needs before the work starts.
     made is a new one, even from a dropped image whose map has scenes
     ([maps as assets](../docs/decisions/2026-12-18-maps-as-assets.md)).
     Deleting a map deletes its scenes
+- [ ] **ML dataset loader and visual debugger**
+  - Outcome: counted maps (`<name>_<cols>_<rows>.<ext>`), transform sidecars
+    (`<name>.yml`), and gridless negatives load into one canonical line-center
+    convention with leak-free `train`/`val` splits, invariance-tested
+    augmentations, and diagnostic dumps (input, GT overlay, target `H`/`V`/`J`
+    heatmaps)
+  - Work: `ml/` project setup (`uv`), dataset parsers, `map_group_id`-grouped
+    splitting before crop/variant generation, dihedral/crop/rescale
+    augmentations with invariance tests, and `--debug-dir` visual dumps
+  - Decisions: canonical line-center coordinate convention (reconciling
+    pixel-edge counted maps and `+0.5` pixel-center transforms), `ml/` package
+    structure and dependencies
+- [ ] **ML deterministic grid solver**
+  - Outcome: a deterministic solver prototype predicts `(dx, dy, ox, oy)` and
+    a confidence score from `H`/`V`/`J` heatmaps, avoiding `2x`/`0.5x`
+    harmonic errors and rejecting gridless negatives, with 1D diagnostic plots
+  - Work: 1D projection, autocorrelation/harmonic guardrails, phase
+    maximization, confidence scoring, synthetic noisy/occluded/cross-hatched
+    and negative benchmarks, and 1D diagnostic plots
+  - Decisions: harmonic guardrail and confidence threshold criteria, and
+    alignment with the future Rust `grid-solver` port
+- [ ] **ML grid model training and ONNX export**
+  - Outcome: a trained `timm`-backed student model predicts `H`/`V`/`J`
+    heatmaps and exports to ONNX with verified PyTorch/ONNX parity and
+    end-to-end debug dumps
+  - Work: `timm` backbone and lightweight decoder, training loop, validation
+    metrics (pitch error, phase error, harmonic error rate, negative FP rate),
+    ONNX export, PyTorch/ONNX parity test, and end-to-end debug dump
+  - Decisions: student backbone/decoder architecture, loss formulation, and
+    target validation thresholds
+- [ ] **ML regression gate and model publishing**
+  - Outcome: candidate `.onnx` models pass a held-out regression gate against
+    the baseline before publishing weights, model cards, and eval metrics to
+    Hugging Face Hub
+  - Work: held-out regression gate, teacher-student distillation and replay
+    slice (compatible with a future `mavtt` manifest API), optional
+    `FP16`/`INT8` quantization, and Hugging Face Hub upload + model card
+  - Decisions: regression gate thresholds, replay manifest format,
+    quantization trade-offs, and Hugging Face repo/release policy
 
 ## Inbox
 

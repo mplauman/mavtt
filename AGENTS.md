@@ -10,13 +10,14 @@ Each area has its own `AGENTS.md`. **Always** read it when starting work there.
 - `backend/` - [Rust server](backend/AGENTS.md)
 - `docs/` - [Architecture and runbooks](docs/README.md)
 - `roadmap/` - [Planned work, inbox and unreviewed proposals](roadmap/AGENTS.md)
+- `ml/` - [Machine learning pipelines](ml/AGENTS.md)
 
 ## Ground rules
 
 - Respect the [README's](README.md#non-goals) non-goals
 - Ask before adding dependencies
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification),
-  scoped by area: `frontend`, `backend`, `docs`, `roadmap`
+  scoped by area: `frontend`, `backend`, `docs`, `roadmap`, `ml`
   - Omit the scope for changes that span multiple areas (docs and roadmap
     updates that accompany a change don't count)
   - Include a `Co-Authored-By: <Agent or Model> <noreply-email>` trailer when

@@ -82,3 +82,17 @@ Before implementing, check the repository to confirm:
 2. **Async & Blocking Boundaries:** Verify how `spawn_blocking` or persistence worker channels are structured in the Rust server so image decoding, storage reads, and ONNX inference never block the WebSocket broadcast loop.
 3. **Frontend Canvas & Grid Overlay (PixiJS):** Check how the map container, camera pan/zoom, and grid overlay are rendered in PixiJS so the stationary reference-grid alignment mode and 3×3 transform projection integrate cleanly.
 4. **Deployment Manifests:** Inspect existing `Dockerfile`, `docker-compose.yml`, and Kubernetes manifests to wire the feature flag disabling estimation by default locally and enabling GPU/pod configuration in K8s.
+
+---
+
+## 6. Scratchpad Notes
+* **Local Dataset Formats (before/alongside manifest API):**
+  * Counted maps (`<name>_<cols>_<rows>.<ext>`, e.g., `crypt_24_18.png`): edge-to-edge maps with `dx = width / cols`, `dy = height / rows`, `ox = 0`, `oy = 0` (pixel-edge convention, normalized on load).
+  * Transform sidecar (`<name>.<ext>` + `<name>.yml`): YAML with the 3×3 row-major transform matrix `[dx, 0, ox, 0, dy, oy, 0, 0, 1]` matching `mavtt`'s `Grid.transform` (`+0.5` pixel-center convention).
+  * Negative / gridless examples: title art and gridless maps used to calibrate confidence thresholds and measure false-positive rates.
+* **Debugging & Intermediate Diagnostics (`--debug-dir`):**
+  * Input/crop image with ground-truth grid lines overlaid
+  * Target `H`, `V`, `J` Gaussian heatmaps
+  * Predicted `H`, `V`, `J` heatmaps from PyTorch / ONNX
+  * 1D projection curves, harmonic spectrum (`1x`, `2x`, `0.5x`), and chosen `(dx, dy, ox, oy)` + confidence
+  * Final predicted vs. ground-truth grid overlay and error metrics
