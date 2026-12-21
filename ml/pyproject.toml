@@ -6,14 +6,19 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
+    "onnx>=1.17",
+    "onnxruntime>=1.20",
     "pillow>=11.0",
     "pyyaml>=6.0",
+    "timm>=1.0",
+    "torch>=2.5",
 ]
 
 [project.scripts]
 import-maps = "scripts.import_maps:main"
 debug-dataset = "scripts.debug_dataset:main"
 solve-debug = "scripts.solve_debug:main"
+train-grid = "scripts.train_grid:main"
 
 [dependency-groups]
 dev = [

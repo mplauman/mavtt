@@ -49,4 +49,7 @@ debug-dataset
 
 # Run the deterministic grid solver on synthetic/corrupted H/V/J heatmaps:
 solve-debug
+
+# Train the timm student model and export a local ONNX model to ml/out/train/:
+train-grid
 ```
