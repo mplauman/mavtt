@@ -24,14 +24,19 @@ def positive_int(value: str) -> int:
     return parsed
 
 
-def import_map(src: Path, dest_dir: Path, *, rows: int, cols: int) -> Path:
-    """Copy a map image to ``dest_dir`` and write its counted-grid ``.yml`` sidecar."""
+def import_map(
+    src: Path, dest_dir: Path, *, rows: int, cols: int, keep: bool = False
+) -> Path:
+    """Move (or copy with ``keep``) a map image to ``dest_dir`` with its sidecar."""
     if not src.is_file():
         raise FileNotFoundError(f"not a file: {src}")
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest_image = dest_dir / src.name
-    shutil.copy2(src, dest_image)
+    if keep:
+        shutil.copy2(src, dest_image)
+    else:
+        shutil.move(src, dest_image)
 
     sidecar = dest_image.with_suffix(".yml")
     sidecar.write_text(
@@ -44,7 +49,10 @@ def import_map(src: Path, dest_dir: Path, *, rows: int, cols: int) -> Path:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="import-maps",
-        description="Copy map images into the dataset and write counted-grid sidecars.",
+        description=(
+            "Move (or copy with --keep) map images into the dataset and write "
+            "counted-grid sidecars."
+        ),
     )
     parser.add_argument("files", nargs="+", type=Path, help="Map image files to import")
     parser.add_argument("--rows", required=True, type=positive_int, help="Grid rows")
@@ -55,6 +63,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Destination directory (default: $MAVTT_DATA_DIR/maps or ml/data/maps)",
     )
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        help="Copy source files instead of moving them",
+    )
     return parser
 
 
@@ -64,7 +77,9 @@ def main(argv: list[str] | None = None) -> int:
 
     for src in args.files:
         try:
-            dest_image = import_map(src, dest_dir, rows=args.rows, cols=args.cols)
+            dest_image = import_map(
+                src, dest_dir, rows=args.rows, cols=args.cols, keep=args.keep
+            )
         except FileNotFoundError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
