@@ -32,7 +32,8 @@ def draw_gt_overlay(image: np.ndarray, label: GridLabel) -> Image.Image:
 
 
 def _heatmap_panel(channel: np.ndarray, color: tuple[int, int, int]) -> Image.Image:
-    scaled = np.clip(channel, 0.0, 1.0)[..., None] * np.array(color, dtype=np.float32)
+    clean = np.nan_to_num(channel, nan=0.0, posinf=1.0, neginf=0.0)
+    scaled = np.clip(clean, 0.0, 1.0)[..., None] * np.array(color, dtype=np.float32)
     return Image.fromarray(scaled.astype(np.uint8), mode="RGB")
 
 

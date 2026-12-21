@@ -26,25 +26,25 @@ def export_to_onnx(
     out_path: Path,
     *,
     input_size: int = 512,
-    opset: int = 17,
+    opset: int = 18,
 ) -> Path:
     """Export ``model`` (with sigmoid probabilities) to ``out_path``."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wrapper = _ProbWrapper(model).cpu().eval()
     dummy = torch.zeros(1, 3, input_size, input_size, dtype=torch.float32)
 
+    batch = torch.export.Dim("batch", min=1)
+    height = torch.export.Dim("height", min=32)
+    width = torch.export.Dim("width", min=32)
     torch.onnx.export(
         wrapper,
         (dummy,),
         str(out_path),
         input_names=["rgb"],
         output_names=["hvj"],
-        dynamic_axes={
-            "rgb": {0: "batch", 2: "height", 3: "width"},
-            "hvj": {0: "batch", 2: "height", 3: "width"},
-        },
+        dynamic_shapes={"rgb": {0: batch, 2: height, 3: width}},
         opset_version=opset,
-        dynamo=False,
+        dynamo=True,
     )
     return out_path
 

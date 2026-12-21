@@ -1,21 +1,22 @@
+.DEFAULT_GOAL := pipeline
 .PHONY: setup check test debug train pipeline clean dist-clean
 
 setup: ## Sync Python environment with uv
 	uv sync
 
-check: ## Lint and check formatting
+check: setup ## Lint and check formatting
 	uv run ruff check && uv run ruff format --check
 
-test: ## Run ML unit tests
+test: setup ## Run ML unit tests
 	uv run pytest
 
-debug: ## Render GT overlays and H/V/J debug images
+debug: setup ## Render GT overlays and H/V/J debug images
 	uv run debug-dataset
 
-train: ## Train grid model and export ONNX
+train: setup ## Train grid model and export ONNX
 	uv run train-grid
 
-pipeline: ## Train, gate, and promote locally
+pipeline: setup check test ## Sync, lint, test, then train, gate, and promote locally
 	uv run run-pipeline
 
 clean: ## Remove generated outputs and caches (keeps data/ and .venv/)
