@@ -14,9 +14,17 @@ copyrighted assets are never redistributed with published models.
 
 ## Pipelines
 
-No pipelines are implemented here yet; each pipeline added in the future will
-live in its own module with its own dataset formats, diagnostics, and
-evaluation metrics.
+### Grid alignment (`hvj`)
+
+Models are published as `hvj-YYYYMMDD` (hardcode consumers against the `hvj`
+contract and pick the latest `YYYYMMDD` timestamp).
+
+- **Input (`rgb`)**: `float32` tensor of shape `[B, 3, H, W]` in `[0, 1]`
+- **Output (`hvj`)**: `float32` tensor of shape `[B, 3, H, W]` probabilities in
+  `[0, 1]` (`H` horizontal lines, `V` vertical lines, `J` grid intersections)
+- **ONNX metadata**: `model_contract = "hvj"`, `model_version = "hvj-YYYYMMDD"`
+- **Post-processing**: pass `hvj` to [solver.py](src/mavtt_ml/solver.py) (or the
+  Rust `grid-solver` port) to extract `(dx, dy, ox, oy)` and confidence
 
 ## Setup
 

@@ -5,11 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime as ort
 import torch
 import torch.nn as nn
 
 from mavtt_ml.model import GridHeatmapNet
+from mavtt_ml.version import MODEL_CONTRACT, model_version
 
 
 class _ProbWrapper(nn.Module):
@@ -27,6 +29,7 @@ def export_to_onnx(
     *,
     input_size: int = 512,
     opset: int = 18,
+    version: str | None = None,
 ) -> Path:
     """Export ``model`` (with sigmoid probabilities) to ``out_path``."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,6 +49,18 @@ def export_to_onnx(
         opset_version=opset,
         dynamo=True,
     )
+
+    resolved_version = version if version is not None else model_version()
+    onnx_model = onnx.load(str(out_path))
+    meta = {entry.key: entry.value for entry in onnx_model.metadata_props}
+    meta["model_version"] = resolved_version
+    meta["model_contract"] = MODEL_CONTRACT
+    del onnx_model.metadata_props[:]
+    for key, value in meta.items():
+        entry = onnx_model.metadata_props.add()
+        entry.key = key
+        entry.value = value
+    onnx.save(onnx_model, str(out_path))
     return out_path
 
 

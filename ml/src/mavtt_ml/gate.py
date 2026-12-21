@@ -8,12 +8,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime as ort
 from PIL import Image
 
 from mavtt_ml.dataset import MapSample, crop_sample, rescale_sample
 from mavtt_ml.manifest import NegativeSample
 from mavtt_ml.solver import solve_hvj
+from mavtt_ml.version import model_version
 
 
 @dataclass(frozen=True)
@@ -170,6 +172,14 @@ def check_regression_gate(
     return reasons
 
 
+def _read_onnx_version(onnx_path: Path) -> str:
+    onnx_model = onnx.load(str(onnx_path), load_external_data=False)
+    for entry in onnx_model.metadata_props:
+        if entry.key == "model_version":
+            return entry.value
+    return model_version()
+
+
 def promote_local_bundle(
     candidate_onnx: Path, metrics: GateMetrics, promote_dir: Path
 ) -> Path:
@@ -178,12 +188,15 @@ def promote_local_bundle(
     dest_onnx = promote_dir / candidate_onnx.name
     shutil.copy2(candidate_onnx, dest_onnx)
 
+    version = _read_onnx_version(candidate_onnx)
+    payload = {"model_version": version, **asdict(metrics)}
     (promote_dir / "eval_metrics.json").write_text(
-        json.dumps(asdict(metrics), indent=2) + "\n",
+        json.dumps(payload, indent=2) + "\n",
         encoding="utf-8",
     )
     card = (
         "# mavtt Grid Estimator\n\n"
+        f"- Version: `{version}`\n"
         f"- Artifact: `{candidate_onnx.name}`\n"
         f"- Gridded val maps: {metrics.num_gridded}\n"
         f"- Negative val maps: {metrics.num_negatives}\n"

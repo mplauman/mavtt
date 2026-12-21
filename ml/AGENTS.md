@@ -16,3 +16,12 @@ Training, evaluation, and export pipelines for assistive models used by
 - **Never** make core choices (e.g. model architecture, training framework, or
   artifact distribution) on your own; propose them and record the outcomes in
   [docs](../docs/AGENTS.md) once agreed
+
+## Model versioning
+
+Exported model artifacts are tagged `<contract>-YYYYMMDD` (currently `hvj-YYYYMMDD`):
+
+- **`<contract>`** (`hvj`) identifies the ONNX I/O contract (`rgb` → `hvj`
+  probabilities for the grid solver) that `backend/` is coded against.
+- **`YYYYMMDD`** is the UTC run date, so scheduled retrains publish
+  monotonically increasing artifacts without registry lookups or TOCTOU races.
