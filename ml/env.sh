@@ -19,6 +19,7 @@ else
 fi
 
 export MAVTT_DATA_DIR="${MAVTT_DATA_DIR:-$_ml_dir/data}"
+export MAVTT_OUT_DIR="${MAVTT_OUT_DIR:-$_ml_dir/out}"
 
 if [ -f "$_ml_dir/.env" ]; then
   set -a

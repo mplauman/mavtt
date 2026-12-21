@@ -43,4 +43,7 @@ uv run import-maps ~/Downloads/* --rows 32 --cols 32
 
 # Or directly after `source ml/env.sh`:
 import-maps ~/Downloads/* --rows 32 --cols 32
+
+# Render GT overlays and H/V/J heatmaps to ml/out/debug (leaves ml/data read-only):
+debug-dataset
 ```

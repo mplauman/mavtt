@@ -47,11 +47,11 @@ decisions it needs before the work starts.
     ([maps as assets](../docs/decisions/2026-12-18-maps-as-assets.md)).
     Deleting a map deletes its scenes
 - [ ] **ML dataset loader and visual debugger**
-  - Outcome: counted maps (`<name>_<cols>_<rows>.<ext>`), transform sidecars
-    (`<name>.yml`), and gridless negatives load into one canonical line-center
-    convention with leak-free `train`/`val` splits, invariance-tested
-    augmentations, and diagnostic dumps (input, GT overlay, target `H`/`V`/`J`
-    heatmaps)
+  - Outcome: counted maps (imported with `<name>.yml` sidecars), transform
+    sidecars (`<name>.yml`), and gridless negatives load into one canonical
+    line-center convention with leak-free `train`/`val` splits,
+    invariance-tested augmentations, and diagnostic dumps (input, GT overlay,
+    target `H`/`V`/`J` heatmaps)
   - Work: `ml/` project setup (`uv`), dataset parsers, `map_group_id`-grouped
     splitting before crop/variant generation, dihedral/crop/rescale
     augmentations with invariance tests, and `--debug-dir` visual dumps
