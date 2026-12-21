@@ -20,5 +20,27 @@ evaluation metrics.
 
 ## Setup
 
-Python environments and scripts use [`uv`](https://docs.astral.sh/uv/). Once a
-project configuration is in place, run `uv sync` from `ml/`.
+Python environments and scripts use [`uv`](https://docs.astral.sh/uv/):
+
+```sh
+cd ml && uv sync
+```
+
+For interactive debugging, activate the environment and set default paths:
+
+```sh
+source ml/env.sh
+```
+
+## Helper scripts
+
+Helper scripts live in [scripts/](scripts/) and are exposed as commands in the
+virtual environment:
+
+```sh
+# From ml/ with uv:
+uv run import-maps ~/Downloads/* --rows 32 --cols 32
+
+# Or directly after `source ml/env.sh`:
+import-maps ~/Downloads/* --rows 32 --cols 32
+```
