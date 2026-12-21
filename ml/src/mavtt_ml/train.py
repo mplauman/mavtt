@@ -107,11 +107,23 @@ class RandomCropGridDataset(Dataset):
         return rgb_t, hvj_t
 
 
-def heatmap_loss(logits: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-    """Combined BCE-with-logits and probability MSE for sharp Gaussian heatmaps."""
+def heatmap_loss(
+    logits: torch.Tensor,
+    target: torch.Tensor,
+    *,
+    teacher_probs: torch.Tensor | None = None,
+    distill_weight: float = 0.5,
+) -> torch.Tensor:
+    """Combined BCE-with-logits, probability MSE, and optional teacher distillation."""
     bce = F.binary_cross_entropy_with_logits(logits, target)
-    mse = F.mse_loss(torch.sigmoid(logits), target)
-    return bce + mse
+    probs = torch.sigmoid(logits)
+    mse = F.mse_loss(probs, target)
+    loss = bce + mse
+    if teacher_probs is not None:
+        loss = (1.0 - distill_weight) * loss + distill_weight * F.mse_loss(
+            probs, teacher_probs
+        )
+    return loss
 
 
 @dataclass(frozen=True)

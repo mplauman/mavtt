@@ -12,7 +12,9 @@ from torch.utils.data import DataLoader
 
 from mavtt_ml.dataset import load_counted_dataset, split_by_group
 from mavtt_ml.export_onnx import export_to_onnx, verify_onnx_parity
+from mavtt_ml.manifest import load_manifest
 from mavtt_ml.model import GridHeatmapNet
+from mavtt_ml.quantize import quantize_onnx_int8
 from mavtt_ml.train import (
     RandomCropGridDataset,
     evaluate_model,
@@ -39,9 +41,14 @@ def build_parser() -> argparse.ArgumentParser:
         description="Train timm student model for H/V/J heatmaps and export ONNX.",
     )
     parser.add_argument("--maps-dir", type=Path, default=None)
+    parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--backbone", type=str, default="mobilenetv3_small_100")
     parser.add_argument("--no-pretrained", action="store_true")
+    parser.add_argument("--resume", type=Path, default=None)
+    parser.add_argument("--teacher", type=Path, default=None)
+    parser.add_argument("--distill-weight", type=float, default=0.5)
+    parser.add_argument("--quantize-int8", action="store_true")
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--steps-per-epoch", type=int, default=32)
     parser.add_argument("--batch-size", type=int, default=4)
@@ -56,18 +63,24 @@ def main(argv: list[str] | None = None) -> int:
     maps_dir = args.maps_dir if args.maps_dir is not None else default_maps_dir()
     out_dir = args.out_dir if args.out_dir is not None else default_out_dir()
 
-    try:
-        samples = load_counted_dataset(maps_dir)
-    except RuntimeError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+    if args.manifest is not None:
+        samples, _, splits = load_manifest(args.manifest)
+        train_samples = [s for s in samples if splits.get(s.group_id) != "val"]
+        val_samples = [s for s in samples if splits.get(s.group_id) == "val"]
+    else:
+        try:
+            samples = load_counted_dataset(maps_dir)
+        except RuntimeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        train_samples, val_samples = split_by_group(
+            samples, val_fraction=0.2, seed=args.seed
+        )
+
     if not samples:
         print(f"no counted samples found in {maps_dir}", file=sys.stderr)
         return 1
 
-    train_samples, val_samples = split_by_group(
-        samples, val_fraction=0.2, seed=args.seed
-    )
     if not train_samples:
         train_samples = val_samples
     if not val_samples:
@@ -83,6 +96,19 @@ def main(argv: list[str] | None = None) -> int:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(args.seed)
     model = GridHeatmapNet(args.backbone, pretrained=not args.no_pretrained).to(device)
+    if args.resume is not None:
+        model.load_state_dict(
+            torch.load(args.resume, map_location=device, weights_only=True)
+        )
+
+    teacher: GridHeatmapNet | None = None
+    if args.teacher is not None:
+        teacher = GridHeatmapNet(args.backbone, pretrained=False).to(device)
+        teacher.load_state_dict(
+            torch.load(args.teacher, map_location=device, weights_only=True)
+        )
+        teacher.eval()
+
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -101,8 +127,14 @@ def main(argv: list[str] | None = None) -> int:
         total_loss = 0.0
         for rgb, target in loader:
             rgb, target = rgb.to(device), target.to(device)
+            teacher_probs = teacher.predict_probs(rgb) if teacher is not None else None
             optimizer.zero_grad()
-            loss = heatmap_loss(model(rgb), target)
+            loss = heatmap_loss(
+                model(rgb),
+                target,
+                teacher_probs=teacher_probs,
+                distill_weight=args.distill_weight,
+            )
             loss.backward()
             optimizer.step()
             total_loss += float(loss.item())
@@ -136,6 +168,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     max_diff = verify_onnx_parity(model, onnx_path, input_size=min(256, args.crop_size))
     print(f"exported {onnx_path} (onnx parity max_abs_diff={max_diff:.2e})")
+    if args.quantize_int8:
+        int8_path = quantize_onnx_int8(onnx_path, out_dir / "grid_estimator.int8.onnx")
+        print(f"quantized {int8_path}")
     return 0
 
 

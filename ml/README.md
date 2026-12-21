@@ -55,4 +55,7 @@ train-grid
 
 # Run the exported ONNX model + solver on any map image:
 predict-grid ~/Downloads/some_map.png
+
+# Run the held-out regression gate and promote a local artifact bundle:
+gate-model ml/out/train/grid_estimator.onnx --promote-dir ml/out/promoted
 ```
