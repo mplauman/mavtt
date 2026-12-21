@@ -13,6 +13,7 @@ dependencies = [
 [project.scripts]
 import-maps = "scripts.import_maps:main"
 debug-dataset = "scripts.debug_dataset:main"
+solve-debug = "scripts.solve_debug:main"
 
 [dependency-groups]
 dev = [

@@ -46,4 +46,7 @@ import-maps ~/Downloads/* --rows 32 --cols 32
 
 # Render GT overlays and H/V/J heatmaps to ml/out/debug (leaves ml/data read-only):
 debug-dataset
+
+# Run the deterministic grid solver on synthetic/corrupted H/V/J heatmaps:
+solve-debug
 ```
