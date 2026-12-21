@@ -108,9 +108,15 @@ def main(argv: list[str] | None = None) -> int:
         maps_dir = args.maps_dir if args.maps_dir is not None else default_maps_dir()
         gate_argv.extend(["--maps-dir", str(maps_dir)])
 
-    baseline_path = promote_dir / candidate_name
-    if baseline_path.is_file():
-        gate_argv.extend(["--baseline", str(baseline_path)])
+    contract_dir = promote_dir / "hvj"
+    if contract_dir.is_dir():
+        dated = sorted(
+            p / candidate_name
+            for p in contract_dir.iterdir()
+            if p.is_dir() and (p / candidate_name).is_file()
+        )
+        if dated:
+            gate_argv.extend(["--baseline", str(dated[-1])])
 
     print("=== Step 2/2: gate-model ===")
     return gate_main(gate_argv)

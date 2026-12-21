@@ -4,6 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from mavtt_ml.version import model_version
 from scripts.run_pipeline import main as pipeline_main
 
 
@@ -38,7 +39,9 @@ def test_run_pipeline_trains_gates_and_promotes_locally(tmp_path: Path) -> None:
     )
 
     assert code == 0
+    contract, day = model_version().split("-", 1)
+    bundle_dir = out_dir / "promoted" / contract / day
     assert (out_dir / "train" / "grid_estimator.onnx").is_file()
-    assert (out_dir / "promoted" / "grid_estimator.onnx").is_file()
-    assert (out_dir / "promoted" / "eval_metrics.json").is_file()
-    assert (out_dir / "promoted" / "model_card.md").is_file()
+    assert (bundle_dir / "grid_estimator.onnx").is_file()
+    assert (bundle_dir / "eval_metrics.json").is_file()
+    assert (bundle_dir / "model_card.md").is_file()

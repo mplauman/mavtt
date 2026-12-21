@@ -15,7 +15,7 @@ from PIL import Image
 from mavtt_ml.dataset import MapSample, crop_sample, rescale_sample
 from mavtt_ml.manifest import NegativeSample
 from mavtt_ml.solver import solve_hvj
-from mavtt_ml.version import model_version
+from mavtt_ml.version import MODEL_CONTRACT, model_version
 
 
 @dataclass(frozen=True)
@@ -172,25 +172,27 @@ def check_regression_gate(
     return reasons
 
 
-def _read_onnx_version(onnx_path: Path) -> str:
+def _read_onnx_version(onnx_path: Path) -> tuple[str, str]:
     onnx_model = onnx.load(str(onnx_path), load_external_data=False)
-    for entry in onnx_model.metadata_props:
-        if entry.key == "model_version":
-            return entry.value
-    return model_version()
+    props = {entry.key: entry.value for entry in onnx_model.metadata_props}
+    version = props.get("model_version") or model_version()
+    contract = props.get("model_contract") or MODEL_CONTRACT
+    return contract, version
 
 
 def promote_local_bundle(
     candidate_onnx: Path, metrics: GateMetrics, promote_dir: Path
 ) -> Path:
-    """Copy winning ONNX artifact and write local metrics + model card."""
-    promote_dir.mkdir(parents=True, exist_ok=True)
-    dest_onnx = promote_dir / candidate_onnx.name
+    """Copy winning ONNX artifact into ``<promote_dir>/<contract>/<YYYYMMDD>/``."""
+    contract, version = _read_onnx_version(candidate_onnx)
+    date_part = version.split("-", 1)[1] if "-" in version else version
+    bundle_dir = promote_dir / contract / date_part
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+    dest_onnx = bundle_dir / candidate_onnx.name
     shutil.copy2(candidate_onnx, dest_onnx)
 
-    version = _read_onnx_version(candidate_onnx)
     payload = {"model_version": version, **asdict(metrics)}
-    (promote_dir / "eval_metrics.json").write_text(
+    (bundle_dir / "eval_metrics.json").write_text(
         json.dumps(payload, indent=2) + "\n",
         encoding="utf-8",
     )
@@ -208,5 +210,5 @@ def promote_local_bundle(
         f"- Negative FP rate: {metrics.neg_fp_rate:.2%}\n"
         f"- Mean confidence: {metrics.mean_conf:.3f}\n"
     )
-    (promote_dir / "model_card.md").write_text(card, encoding="utf-8")
+    (bundle_dir / "model_card.md").write_text(card, encoding="utf-8")
     return dest_onnx

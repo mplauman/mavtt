@@ -15,6 +15,7 @@ from mavtt_ml.manifest import load_manifest, mix_replay_samples
 from mavtt_ml.model import GridHeatmapNet
 from mavtt_ml.quantize import quantize_onnx_int8
 from mavtt_ml.train import heatmap_loss
+from mavtt_ml.version import model_version
 from scripts.gate_model import main as gate_main
 
 
@@ -125,6 +126,8 @@ def test_check_regression_gate_and_cli(tmp_path: Path) -> None:
         ]
     )
     assert code == 0
-    assert (promote_dir / "cand.onnx").is_file()
-    assert (promote_dir / "eval_metrics.json").is_file()
-    assert (promote_dir / "model_card.md").is_file()
+    contract, day = model_version().split("-", 1)
+    bundle_dir = promote_dir / contract / day
+    assert (bundle_dir / "cand.onnx").is_file()
+    assert (bundle_dir / "eval_metrics.json").is_file()
+    assert (bundle_dir / "model_card.md").is_file()
