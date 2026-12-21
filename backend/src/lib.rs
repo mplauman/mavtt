@@ -1,4 +1,4 @@
-use std::{fs, path::Path, sync::Arc, time::Duration};
+use std::{env, fs, path::Path, sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -11,11 +11,13 @@ use axum::{
 use sha2::{Digest, Sha256};
 use tower_http::services::ServeDir;
 
+mod grid_estimator;
 mod images;
 mod room;
 mod store;
 mod ws;
 
+use grid_estimator::GridEstimator;
 use images::Kind;
 use room::Room;
 
@@ -29,6 +31,17 @@ pub const MAX_MAP_BYTES: usize = 50 * 1024 * 1024;
 
 pub const MAX_TOKEN_BYTES: usize = 10 * 1024 * 1024;
 
+#[derive(Clone)]
+struct AppState {
+    room: Arc<Room>,
+    estimator: Option<Arc<GridEstimator>>,
+}
+
+impl axum::extract::FromRef<AppState> for Arc<Room> {
+    fn from_ref(state: &AppState) -> Self {
+        state.room.clone()
+    }
+}
 #[derive(Clone)]
 pub struct Shutdown(Arc<Room>);
 
@@ -57,6 +70,12 @@ pub fn app_with_leave_grace(
     let (room, saver) = Room::open(data_dir.as_ref(), leave_grace)?;
     let room = Arc::new(room);
     saver.run(Arc::downgrade(&room));
+    let models_dir = env::var("MODELS_DIR").unwrap_or_else(|_| "/models".to_owned());
+    let estimator = GridEstimator::load_from_dir(Path::new(&models_dir)).map(Arc::new);
+    let state = AppState {
+        room: room.clone(),
+        estimator,
+    };
     let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
@@ -73,7 +92,7 @@ pub fn app_with_leave_grace(
         .route("/api/token/{id}", get(get_token_image))
         .route("/api/token/{id}/thumb", get(get_token_thumb))
         .route("/api/ws", get(ws::upgrade))
-        .with_state(room.clone())
+        .with_state(state)
         .fallback_service(ServeDir::new(static_dir));
     Ok((router, Shutdown(room)))
 }
@@ -153,19 +172,40 @@ fn image_response(bytes: Vec<u8>) -> Response {
 }
 
 async fn put_map(
-    State(room): State<Arc<Room>>,
+    State(state): State<AppState>,
     RawQuery(query): RawQuery,
     bytes: Bytes,
 ) -> Response {
-    let id = match store_image(&room, Kind::Map, bytes).await {
-        Ok(id) => id,
+    let (id, transform) = match store_map(&state, bytes).await {
+        Ok(res) => res,
         Err(status) => return status.into_response(),
     };
     let name = query.as_deref().and_then(name_param).unwrap_or_default();
-    let has_scene = room.add_map(id, &name);
+    let has_scene = state.room.add_map_with_transform(id, &name, transform);
     protobuf(proto::MapUploaded {
         map: Some(proto::MapRef { id: id.to_vec() }),
         has_scene,
+    })
+}
+
+async fn store_map(
+    state: &AppState,
+    bytes: Bytes,
+) -> Result<([u8; 32], Option<[f64; 9]>), StatusCode> {
+    image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+    let room = state.room.clone();
+    let estimator = state.estimator.clone();
+    tokio::task::spawn_blocking(move || {
+        let id: [u8; 32] = Sha256::digest(&bytes).into();
+        room.store_image(Kind::Map, &id, &bytes)?;
+        let transform = estimator.as_deref().and_then(|est| est.estimate(&bytes));
+        Ok((id, transform))
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|e: std::io::Error| {
+        eprintln!("storing an image failed: {e}");
+        StatusCode::INTERNAL_SERVER_ERROR
     })
 }
 

@@ -1,0 +1,400 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use image::{GenericImageView, imageops::FilterType};
+use tract_onnx::prelude::*;
+
+const CONTRACT_NAME: &str = "hvj";
+const INFER_SIZE: usize = 512;
+const MIN_PITCH: usize = 8;
+const MAX_PITCH: usize = 256;
+const CONFIDENCE_THRESHOLD: f64 = 0.25;
+
+type RunnableModel = Arc<TypedRunnableModel>;
+
+pub struct GridEstimator {
+    plan: RunnableModel,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SolverResult {
+    pub dx: f64,
+    pub dy: f64,
+    pub ox: f64,
+    pub oy: f64,
+    pub is_valid: bool,
+}
+
+impl GridEstimator {
+    pub fn load_from_dir(models_dir: &Path) -> Option<Self> {
+        let model_path = find_latest_model(models_dir)?;
+        match load_onnx_plan(&model_path) {
+            Ok(plan) => {
+                println!("loaded grid estimator {}", model_path.display());
+                Some(Self { plan })
+            }
+            Err(err) => {
+                eprintln!(
+                    "failed to load grid estimator {}: {err}",
+                    model_path.display()
+                );
+                None
+            }
+        }
+    }
+
+    pub fn estimate(&self, image_bytes: &[u8]) -> Option<[f64; 9]> {
+        let img = image::load_from_memory(image_bytes).ok()?;
+        let (orig_w, orig_h) = img.dimensions();
+        if orig_w == 0 || orig_h == 0 {
+            return None;
+        }
+
+        let resized = img
+            .resize_exact(INFER_SIZE as u32, INFER_SIZE as u32, FilterType::Triangle)
+            .to_rgb8();
+        let raw = resized.as_raw();
+        let plane = INFER_SIZE * INFER_SIZE;
+        let mut chw = vec![0.0_f32; 3 * plane];
+        for i in 0..plane {
+            let base = i * 3;
+            chw[i] = f32::from(raw[base]) / 255.0;
+            chw[plane + i] = f32::from(raw[base + 1]) / 255.0;
+            chw[2 * plane + i] = f32::from(raw[base + 2]) / 255.0;
+        }
+
+        let input = tract_ndarray::Array4::from_shape_vec((1, 3, INFER_SIZE, INFER_SIZE), chw)
+            .ok()?
+            .into_tensor();
+
+        let outputs = self.plan.run(tvec!(input.into())).ok()?;
+        let hvj = outputs[0].to_plain_array_view::<f32>().ok()?;
+        let hvj_slice = hvj.as_slice()?;
+        if hvj_slice.len() != 3 * plane {
+            return None;
+        }
+
+        let res = solve_hvj(hvj_slice, INFER_SIZE, INFER_SIZE);
+        if !res.is_valid {
+            return None;
+        }
+
+        let sx = f64::from(orig_w) / (INFER_SIZE as f64);
+        let sy = f64::from(orig_h) / (INFER_SIZE as f64);
+        Some([
+            res.dx * sx,
+            0.0,
+            res.ox * sx,
+            0.0,
+            res.dy * sy,
+            res.oy * sy,
+            0.0,
+            0.0,
+            1.0,
+        ])
+    }
+}
+
+fn load_onnx_plan(path: &Path) -> TractResult<RunnableModel> {
+    let model = tract_onnx::onnx()
+        .model_for_path(path)?
+        .with_input_fact(
+            0,
+            InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 3, INFER_SIZE, INFER_SIZE)),
+        )?
+        .into_optimized()?
+        .into_runnable()?;
+    Ok(model)
+}
+
+pub fn find_latest_model(models_dir: &Path) -> Option<PathBuf> {
+    let contract_dir = models_dir.join(CONTRACT_NAME);
+    let entries = fs::read_dir(contract_dir).ok()?;
+    let mut dated: Vec<(String, PathBuf)> = Vec::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if name.len() != 8 || !name.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let fp32 = path.join("grid_estimator.onnx");
+        let int8 = path.join("grid_estimator.int8.onnx");
+        if fp32.is_file() {
+            dated.push((name.to_owned(), fp32));
+        } else if int8.is_file() {
+            dated.push((name.to_owned(), int8));
+        }
+    }
+
+    dated.sort_by(|a, b| a.0.cmp(&b.0));
+    dated.pop().map(|(_, p)| p)
+}
+
+pub fn solve_hvj(hvj: &[f32], width: usize, height: usize) -> SolverResult {
+    let plane = width * height;
+    let h_map = &hvj[0..plane];
+    let v_map = &hvj[plane..2 * plane];
+    let j_map = &hvj[2 * plane..3 * plane];
+
+    let (dx, ox, conf_x) = solve_axis(v_map, j_map, width, height, true);
+    let (dy, oy, conf_y) = solve_axis(h_map, j_map, width, height, false);
+    let confidence = 0.5 * (conf_x + conf_y);
+
+    SolverResult {
+        dx,
+        dy,
+        ox,
+        oy,
+        is_valid: confidence >= CONFIDENCE_THRESHOLD,
+    }
+}
+
+fn solve_axis(
+    line_map: &[f32],
+    junc_map: &[f32],
+    width: usize,
+    height: usize,
+    reduce_rows: bool,
+) -> (f64, f64, f64) {
+    let (len, other) = if reduce_rows {
+        (width, height)
+    } else {
+        (height, width)
+    };
+    let mut p_line = vec![0.0_f64; len];
+    let mut p_junc = vec![0.0_f64; len];
+
+    for y in 0..height {
+        let row = y * width;
+        for x in 0..width {
+            let idx = if reduce_rows { x } else { y };
+            let lv = f64::from(line_map[row + x]);
+            let jv = f64::from(junc_map[row + x]);
+            if lv.is_finite() {
+                p_line[idx] += lv;
+            }
+            if jv.is_finite() {
+                p_junc[idx] += jv;
+            }
+        }
+    }
+    let inv_other = 1.0 / (other.max(1) as f64);
+    for v in &mut p_line {
+        *v *= inv_other;
+    }
+    for v in &mut p_junc {
+        *v *= inv_other;
+    }
+
+    let line_max = p_line.iter().copied().fold(0.0_f64, f64::max);
+    let junc_max = p_junc.iter().copied().fold(0.0_f64, f64::max);
+    let j_scale = line_max / junc_max.max(1e-6);
+
+    let profile: Vec<f64> = p_line
+        .iter()
+        .zip(&p_junc)
+        .map(|(l, j)| 0.65 * l + 0.35 * j * j_scale)
+        .collect();
+
+    let max_lag = (MAX_PITCH * 3).min(len / 2);
+    let r_line = normalized_autocorr(&p_line, max_lag);
+    let r_junc = normalized_autocorr(&p_junc, max_lag);
+
+    let (pitch, ac_peak) = estimate_period(&r_line, &r_junc);
+    let (phase, phase_prom) = estimate_phase(&profile, pitch);
+    let energy = (line_max * 2.0).clamp(0.0, 1.0);
+    let confidence = (ac_peak * phase_prom * energy).clamp(0.0, 1.0);
+
+    (pitch, phase, confidence)
+}
+
+fn normalized_autocorr(profile: &[f64], max_lag: usize) -> Vec<f64> {
+    let n = profile.len();
+    let mean = profile.iter().sum::<f64>() / (n.max(1) as f64);
+    let centered: Vec<f64> = profile.iter().map(|v| v - mean).collect();
+    let var: f64 = centered.iter().map(|v| v * v).sum();
+    if var < 1e-12 {
+        return vec![0.0; max_lag + 1];
+    }
+
+    let var_per_sample = var / (n as f64);
+    let mut out = vec![0.0; max_lag + 1];
+    for (lag, slot) in out.iter_mut().enumerate() {
+        let count = n - lag;
+        let dot: f64 = centered[..count]
+            .iter()
+            .zip(&centered[lag..])
+            .map(|(a, b)| a * b)
+            .sum();
+        *slot = (dot / (count as f64)) / var_per_sample;
+    }
+    out
+}
+
+fn estimate_period(r_line: &[f64], r_junc: &[f64]) -> (f64, f64) {
+    let n_lags = r_line.len();
+    let r_comb: Vec<f64> = r_line
+        .iter()
+        .zip(r_junc)
+        .map(|(l, j)| 0.6 * l + 0.4 * j)
+        .collect();
+    let hi = MAX_PITCH.min(n_lags.saturating_sub(1));
+    if hi <= MIN_PITCH {
+        return (MIN_PITCH as f64, 0.0);
+    }
+
+    let mut best_score = f64::NEG_INFINITY;
+    let mut best_lag = MIN_PITCH;
+
+    for d in MIN_PITCH..=hi {
+        let mut score = 0.55 * r_comb[d];
+        if 2 * d < n_lags {
+            score += 0.30 * r_comb[2 * d];
+        }
+        if 3 * d < n_lags {
+            score += 0.15 * r_comb[3 * d];
+        }
+
+        let max_m = (d / MIN_PITCH).max(2);
+        let mut strongest_sub = f64::NEG_INFINITY;
+        for m in 2..=max_m {
+            let center = ((d as f64) / (m as f64)).round() as usize;
+            if center < MIN_PITCH {
+                continue;
+            }
+            let lo_s = MIN_PITCH.max(center.saturating_sub(1));
+            let hi_s = hi.min(center + 1);
+            for &val in &r_comb[lo_s..=hi_s] {
+                if val > strongest_sub {
+                    strongest_sub = val;
+                }
+            }
+        }
+        if strongest_sub > 0.55 * r_comb[d].max(1e-6) {
+            score -= 0.6 * strongest_sub;
+        }
+
+        if score > best_score {
+            best_score = score;
+            best_lag = d;
+        }
+    }
+
+    let pitch = subpixel_peak(&r_comb, best_lag);
+    (pitch, r_comb[best_lag].max(0.0))
+}
+
+fn subpixel_peak(curve: &[f64], idx: usize) -> f64 {
+    if idx == 0 || idx + 1 >= curve.len() {
+        return idx as f64;
+    }
+    let y0 = curve[idx - 1];
+    let y1 = curve[idx];
+    let y2 = curve[idx + 1];
+    let denom = y0 - 2.0 * y1 + y2;
+    if denom.abs() < 1e-12 {
+        return idx as f64;
+    }
+    let delta = (0.5 * (y0 - y2) / denom).clamp(-0.5, 0.5);
+    (idx as f64) + delta
+}
+
+fn estimate_phase(profile: &[f64], pitch: f64) -> (f64, f64) {
+    let sigma = 1.5_f64;
+    let inv_two_sig2 = -0.5 / (sigma * sigma);
+    let n_cand = ((pitch * 8.0).ceil() as usize).max(32);
+
+    let mut scores = Vec::with_capacity(n_cand);
+    let mut best_idx = 0;
+    let mut best_score = f64::NEG_INFINITY;
+
+    for c in 0..n_cand {
+        let phase = pitch * (c as f64) / (n_cand as f64);
+        let mut sum = 0.0;
+        for (i, &val) in profile.iter().enumerate() {
+            let x = (i as f64) + 0.5;
+            let dist = (x - phase + 0.5 * pitch).rem_euclid(pitch) - 0.5 * pitch;
+            sum += val * (inv_two_sig2 * dist * dist).exp();
+        }
+        if sum > best_score {
+            best_score = sum;
+            best_idx = c;
+        }
+        scores.push(sum);
+    }
+
+    let best_phase = (pitch * (best_idx as f64) / (n_cand as f64)).rem_euclid(pitch);
+    scores.sort_by(f64::total_cmp);
+    let median = scores[scores.len() / 2];
+    let prominence = ((best_score - median) / best_score.max(1e-6)).clamp(0.0, 1.0);
+    (best_phase, prominence)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn synthetic_hvj(width: usize, height: usize, dx: f64, dy: f64, ox: f64, oy: f64) -> Vec<f32> {
+        let plane = width * height;
+        let mut out = vec![0.0_f32; 3 * plane];
+        let sigma = 1.5_f64;
+        let inv = -0.5 / (sigma * sigma);
+
+        for y in 0..height {
+            let cy = (y as f64) + 0.5;
+            let dh = (cy - oy + 0.5 * dy).rem_euclid(dy) - 0.5 * dy;
+            let h_val = (inv * dh * dh).exp();
+            for x in 0..width {
+                let cx = (x as f64) + 0.5;
+                let dv = (cx - ox + 0.5 * dx).rem_euclid(dx) - 0.5 * dx;
+                let v_val = (inv * dv * dv).exp();
+                let idx = y * width + x;
+                out[idx] = h_val as f32;
+                out[plane + idx] = v_val as f32;
+                out[2 * plane + idx] = (h_val * v_val) as f32;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn find_latest_model_picks_newest_dated_directory() {
+        let tmp = std::env::temp_dir().join(format!("mavtt-model-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let hvj = tmp.join("hvj");
+        fs::create_dir_all(hvj.join("20261201")).unwrap();
+        fs::create_dir_all(hvj.join("20261221")).unwrap();
+        fs::create_dir_all(hvj.join("not-a-date")).unwrap();
+        fs::write(hvj.join("20261201/grid_estimator.onnx"), b"old").unwrap();
+        fs::write(hvj.join("20261221/grid_estimator.onnx"), b"new").unwrap();
+        fs::write(hvj.join("not-a-date/grid_estimator.onnx"), b"bad").unwrap();
+
+        let found = find_latest_model(&tmp).unwrap();
+        assert_eq!(found, hvj.join("20261221/grid_estimator.onnx"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn solve_hvj_recovers_subpixel_grid_and_rejects_blank() {
+        let hvj = synthetic_hvj(512, 512, 42.3, 37.6, 11.4, 23.8);
+        let res = solve_hvj(&hvj, 512, 512);
+        assert!(res.is_valid);
+        assert!((res.dx - 42.3).abs() < 0.2);
+        assert!((res.dy - 37.6).abs() < 0.2);
+        assert!((res.ox - 11.4).abs() < 0.3);
+        assert!((res.oy - 23.8).abs() < 0.3);
+
+        let blank = vec![0.0_f32; 3 * 256 * 256];
+        let res_blank = solve_hvj(&blank, 256, 256);
+        assert!(!res_blank.is_valid);
+    }
+}

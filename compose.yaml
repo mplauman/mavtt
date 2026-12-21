@@ -34,6 +34,7 @@ services:
     environment:
       PORT: "8081"
       DATA_DIR: /data
+      MODELS_DIR: /models
     volumes:
       - .:/workspace
       - cargo-registry:/usr/local/cargo/registry
@@ -41,6 +42,7 @@ services:
       - frontend-node-modules:/workspace/frontend/node_modules
       - frontend-next:/workspace/frontend/.next
       - backend-data:/data
+      - ./ml/out/promoted:/models:ro
 
   frontend:
     <<: *dev

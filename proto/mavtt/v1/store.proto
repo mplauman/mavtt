@@ -16,6 +16,8 @@ message StoredRoom {
 message StoredMap {
   Grid grid = 1;
   string name = 2;
+  repeated double estimated_transform = 3;
+  bool grid_edited = 4;
 }
 
 message StoredScene {
