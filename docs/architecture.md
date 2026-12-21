@@ -48,9 +48,10 @@ Everything stored lives in the directory `DATA_DIR` names
 
 - `room.redb`, a [redb](https://github.com/cberner/redb) database written by
   [`store.rs`](../backend/src/store.rs): the room (version, current scene, id
-  counters), maps with their names and grids, scenes with their placements, and tokens
-  with their variants, each a message from
-  [`store.proto`](../proto/mavtt/v1/store.proto)
+  counters), maps with their names, grids, and optional machine-estimated
+  transforms ([grid estimation](decisions/2026-12-21-grid-estimation.md)),
+  scenes with their placements, and tokens with their variants, each a message
+  from [`store.proto`](../proto/mavtt/v1/store.proto)
 - `maps/<sha256>`, `tokens/<sha256>`, and their thumbnails under
   `thumbs/maps/<sha256>` and `thumbs/tokens/<sha256>`, written by
   [`images.rs`](../backend/src/images.rs)
@@ -65,7 +66,9 @@ older data, refuses newer data, and deletes token images no token uses.
 - `PUT /api/map?name=<name>` - store the raw image in the body as a map
   without making a scene: PNG, JPEG or WebP, at most 50 MiB
   ([decision](decisions/2026-12-12-map-upload-revised.md)). A new map takes
-  the URL-encoded name, trimmed, if it is at most 64 characters;
+  the URL-encoded name, trimmed, if it is at most 64 characters, and gets a
+  best-effort initial grid transform when [`grid_estimator.rs`](../backend/src/grid_estimator.rs)
+  has a model loaded ([decision](decisions/2026-12-21-grid-estimation.md));
   `200` with a protobuf `MapUploaded` (its id, and whether it has a scene) on
   success, `413` if too large, `415` if not a supported image
 - `GET /api/map/<id>` - the map whose SHA-256 is `<id>` (64 lowercase hex

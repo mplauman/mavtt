@@ -11,9 +11,12 @@
 | `PORT`       | `8080`                    |
 | `STATIC_DIR` | `/app/static`             |
 | `DATA_DIR`   | `/data`                   |
+| `MODELS_DIR` | `/models`                 |
 | User         | `root` (`0:0`)            |
 
-No database, external services, or secrets are required.
+No database, external services, or secrets are required. `MODELS_DIR` is
+optional; when no ONNX model is present under `hvj/<YYYYMMDD>/`, automatic
+grid estimation is disabled ([decision](decisions/2026-12-21-grid-estimation.md)).
 
 ## Kubernetes requirements
 
