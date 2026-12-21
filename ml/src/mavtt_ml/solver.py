@@ -178,6 +178,8 @@ def solve_hvj(
     """Estimate ``(dx, dy, ox, oy)`` and confidence from ``(3, H, W)`` H/V/J maps."""
     if hvj.ndim != 3 or hvj.shape[0] != 3:
         raise ValueError(f"expected (3, H, W) H/V/J array, got {hvj.shape}")
+    if not np.all(np.isfinite(hvj)):
+        hvj = np.nan_to_num(hvj, nan=0.0, posinf=1.0, neginf=0.0)
 
     h_map, v_map, j_map = hvj[0], hvj[1], hvj[2]
     x_diag = _solve_axis(v_map, j_map, axis=0, min_pitch=min_pitch, max_pitch=max_pitch)

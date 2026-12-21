@@ -21,6 +21,7 @@ solve-debug = "scripts.solve_debug:main"
 train-grid = "scripts.train_grid:main"
 predict-grid = "scripts.predict_grid:main"
 gate-model = "scripts.gate_model:main"
+run-pipeline = "scripts.run_pipeline:main"
 
 [dependency-groups]
 dev = [
