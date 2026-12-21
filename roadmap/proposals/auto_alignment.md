@@ -63,6 +63,7 @@ Do **not** regress `(dx, dy, ox, oy)` directly from raw RGB pixels with a small 
 * **Direct End-to-End Scalar Regression of `(dx, dy, ox, oy)`:** Rejected because small vision backbones struggle to regress exact sub-pixel grid pitch and wrapped modulo phase directly across diverse map resolutions without `2x`/`0.5x` harmonic collapse. Dense heatmap prediction + deterministic 1D projection/autocorrelation solves periodicity accurately and generalizes across image sizes.
 * **Real-Time Per-Correction Model Weight Updates:** Rejected because single-sample gradients cause weight jitter, overfitting, and regressions without validation gating. Immediate user corrections apply instantly at the application state layer and are batched into scheduled replay distillation runs.
 * **Bundling PyTorch in `mavtt` Runtime or Running Auto-Estimation by Default on `docker run`:** Rejected to keep local deployments lightweight and decoupled from Python ML dependencies.
+* **Classical 1D Edge-Energy / Autocorrelation Heuristics on Raw Pixels:** Tested and rejected. Even when constrained to borderless square-cell maps with exact `width / columns` periods (no integer-rounding drift) and multi-harmonic (`2×`/`3×`/`4×`) suppression, 1D luminance-gradient profiles cannot reliably isolate grid frequency on real maps: interior art, textures, furniture, and room-scale edges overwhelm faint/absent grid lines and cause wrong-frequency locks. This confirms the need for the learned `H`/`V`/`J` heatmap stage before running the deterministic 1D solver.
 
 ---
 
