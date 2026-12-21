@@ -52,4 +52,7 @@ solve-debug
 
 # Train the timm student model and export a local ONNX model to ml/out/train/:
 train-grid
+
+# Run the exported ONNX model + solver on any map image:
+predict-grid ~/Downloads/some_map.png
 ```

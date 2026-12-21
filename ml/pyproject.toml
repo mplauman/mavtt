@@ -19,6 +19,7 @@ import-maps = "scripts.import_maps:main"
 debug-dataset = "scripts.debug_dataset:main"
 solve-debug = "scripts.solve_debug:main"
 train-grid = "scripts.train_grid:main"
+predict-grid = "scripts.predict_grid:main"
 
 [dependency-groups]
 dev = [
