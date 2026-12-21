@@ -161,34 +161,26 @@ function Variants({
 function RailSection({
   name,
   open,
-  expanded,
   onToggle,
   children,
 }: {
   name: string;
   open: boolean;
-  expanded: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
   return (
     <section aria-label={name} className="flex flex-col gap-2">
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-expanded={open}
-            aria-label={name}
-            className="flex-row-reverse justify-start gap-1 self-stretch text-muted-foreground"
-            onClick={onToggle}
-          >
-            {open ? <ChevronDownIcon /> : <ChevronLeftIcon />}
-            {expanded && <span>{name}</span>}
-          </Button>
-        </TooltipTrigger>
-        {!expanded && <TooltipContent side="left">{name}</TooltipContent>}
-      </Tooltip>
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-expanded={open}
+        className="flex-row-reverse justify-between gap-1 self-stretch px-1 text-muted-foreground"
+        onClick={onToggle}
+      >
+        {open ? <ChevronDownIcon /> : <ChevronLeftIcon />}
+        <span>{name}</span>
+      </Button>
       {open && children}
     </section>
   );
@@ -395,7 +387,7 @@ export function AssetRail({
         aria-label="Asset Rail"
         className={cn(
           "pointer-events-auto absolute top-0 right-0 bottom-0 flex flex-col items-end gap-2 bg-background/80 p-2 shadow-md ring-1 ring-foreground/10 backdrop-blur-sm",
-          open ? "w-64" : "w-16",
+          open ? "w-64" : "w-20",
           over && "ring-2 ring-primary",
         )}
         onDragOver={onDragOver}
@@ -424,7 +416,7 @@ export function AssetRail({
         )}
         <div className="flex min-h-0 w-full flex-col gap-2 overflow-y-auto">
           {scenes.length > 0 && (
-            <RailSection name="Scenes" open={sections.scenes} expanded={open} onToggle={() => toggle("scenes")}>
+            <RailSection name="Scenes" open={sections.scenes} onToggle={() => toggle("scenes")}>
               <ul aria-label="Scenes" className="flex flex-col gap-2">
                 {scenes.map((scene) => (
                   <Asset
@@ -463,7 +455,7 @@ export function AssetRail({
             </RailSection>
           )}
           {maps.length > 0 && (
-            <RailSection name="Maps" open={sections.maps} expanded={open} onToggle={() => toggle("maps")}>
+            <RailSection name="Maps" open={sections.maps} onToggle={() => toggle("maps")}>
               <ul aria-label="Maps" className="flex flex-col gap-2">
                 {maps.map((map) => (
                   <Asset
@@ -507,7 +499,6 @@ export function AssetRail({
             <RailSection
               name="Tokens"
               open={sections.tokens || importing}
-              expanded={open}
               onToggle={() => toggle("tokens")}
             >
               <ul aria-label="Tokens" className="flex flex-col gap-2">

@@ -451,6 +451,9 @@ const GOBLIN = { id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: 
 
 test("scenes, maps and tokens sit under headings, with only tokens open at first", () => {
   render(<AssetRail scenes={SCENES} current={null} maps={MAPS} tokens={[GOBLIN]} />);
+  expect(screen.getByText("Scenes")).toBeInTheDocument();
+  expect(screen.getByText("Maps")).toBeInTheDocument();
+  expect(screen.getByText("Tokens")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Scenes" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Maps" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByRole("button", { name: "Tokens" })).toHaveAttribute("aria-expanded", "true");
