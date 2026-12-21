@@ -51,11 +51,13 @@ jobs:
           IFS='.' read -r major minor patch <<< "$ver"
 
           bump="patch"
+          breaking_re='^[a-z]+(\([^)]+\))?!:'
+          feat_re='^feat(\([^)]+\))?:'
           while IFS= read -r subject; do
-            if [[ "$subject" =~ ^[a-z]+(\([^)]+\))?!: ]]; then
+            if [[ "$subject" =~ $breaking_re ]]; then
               bump="breaking"
               break
-            elif [[ "$subject" =~ ^feat(\([^)]+\))?: ]]; then
+            elif [[ "$subject" =~ $feat_re ]]; then
               bump="minor"
             fi
           done < <(git log "$last_tag"..HEAD --format=%s)
