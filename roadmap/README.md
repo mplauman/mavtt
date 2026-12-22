@@ -9,22 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Asset Rail focus popover**
-  - Outcome: a single Focus `Popover` button at the top of the Asset Rail lets
-    each browser locally filter `Tokens` to `All`, `In Scene`, or any
-    collection, working in both collapsed (`w-20`) and expanded (`w-64`)
-    states without per-collection rail headings
-  - Work: add `frontend/app/rail/focus.ts` (`RailFocus`, `localStorage`
-    persistence under `mavtt:rail-focus`, `availableCollections`,
-    `filterTokens` with fallback to `all` when a saved collection disappears);
-    pass `inSceneTokenIds` from `RoomView` to `AssetRail`; add a compact Focus
-    `Popover` trigger at the top of `AssetRail` opening left with a filter
-    `Input`, `All`, `In Scene`, and collection items with counts; filter
-    `Tokens` while keeping `Scenes` and `Maps` visible and offering a `"Show
-    all"` reset when empty; add `focus.test.ts` and `asset-rail.test.tsx`
-    tests and update `docs/architecture.md`
-  - Decisions: local browser state only; filters `Tokens` without splitting
-    the rail into nested headings
 - [x] **Collection picker in `TokenDialog`**
   - Outcome: dropping new token images opens `TokenDialog` with a multi-tag
     collection picker pre-filled from the rail's active collection focus, and
@@ -52,6 +36,21 @@ decisions it needs before the work starts.
     verifying no image fetch occurs and update `docs/architecture.md`
   - Decisions: immediate updates via `setTokenCollections` per change,
     deferring bulk multi-select editing to the future pop-out asset manager
+
+- [x] **Backend OpenTelemetry metrics (`/metrics`)**
+  - Outcome: the backend records OpenTelemetry metrics for HTTP requests,
+    WebSocket connections and messages, room state and persistence, and image /
+    grid-estimation work, exposed as Prometheus text format at `GET /metrics`
+    on port `8080` for on-demand scraping in `make dev` and Kubernetes
+  - Work: add `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-prometheus`,
+    and `prometheus` to `backend/Cargo.toml`; add `backend/src/metrics.rs`
+    building an isolated `SdkMeterProvider` + `prometheus::Registry` per app
+    instance; expose `GET /metrics`; instrument Axum HTTP requests,
+    `ws.rs`, `room.rs` (`save` and room gauges), `images.rs`, and
+    `grid_estimator.rs`; add tests in `backend/tests/app/http.rs` and update
+    `docs/decisions/` and `docs/deployment.md`
+  - Decisions: OpenTelemetry SDK with Prometheus pull exporter on port `8080`
+    (no external collector required; easy to add OTLP push later)
 
 ## Inbox
 
@@ -89,5 +88,3 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   - Automated scheduled retraining (`CronJob`), optional external model
     publishing, and non-axis-aligned / homography escalation for photographed
     physical maps
-- Prometheus metrics on the backend (e.g. `/metrics` endpoint) for collecting
-  metrics on-demand during development (`make dev`) or from the k8s server

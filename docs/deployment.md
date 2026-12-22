@@ -29,6 +29,9 @@ grid estimation is disabled ([decision](decisions/2026-12-21-grid-estimation.md)
   - Liveness: `GET /healthz` returns `200` while the server is running
   - Readiness: `GET /readyz` returns `200` when ready and `503` while shutting
     down
+  - Metrics: `GET /metrics` exposes OpenTelemetry metrics in Prometheus text
+    format on port `8080` (block `/metrics` at your Ingress or Gateway if you do
+    not want it publicly reachable)
 - **Networking:** Expose port `8080` with a `ClusterIP` `Service`; any Ingress,
   Gateway, or tunnel in front of it must allow WebSocket upgrades (`/api/ws` on
   the same origin)

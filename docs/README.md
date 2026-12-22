@@ -4,6 +4,7 @@
 - [Deployment](deployment.md): container contract and Kubernetes setup
 - [Design language](design-language.md): UI principles, and names for the
   surfaces and their states
+- [Metrics](metrics.md): OpenTelemetry instrumentation and `/metrics` reference
 
 ## Decisions
 
@@ -46,3 +47,5 @@ for all records, including superseded and narrower feature decisions.
 - [Persistence](decisions/2026-12-18-persistence.md): records in redb,
   images as files named by their hash, saved a second after each change,
   versioned with migrations
+- [Backend metrics](decisions/2026-12-21-backend-metrics.md): OpenTelemetry SDK
+  with Prometheus pull exporter at `/metrics` on port `8080`

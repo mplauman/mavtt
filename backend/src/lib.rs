@@ -1,10 +1,16 @@
-use std::{env, fs, path::Path, sync::Arc, time::Duration};
+use std::{
+    env, fs,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Path as UrlPath, RawQuery, State},
+    extract::{DefaultBodyLimit, MatchedPath, Path as UrlPath, RawQuery, Request, State},
     http::{StatusCode, header},
+    middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, put},
 };
@@ -13,12 +19,14 @@ use tower_http::services::ServeDir;
 
 mod grid_estimator;
 mod images;
+mod metrics;
 mod room;
 mod store;
 mod ws;
 
 use grid_estimator::{GridEstimate, GridEstimator};
 use images::Kind;
+use metrics::Metrics;
 use room::Room;
 
 pub use room::OpenError;
@@ -35,6 +43,7 @@ pub const MAX_TOKEN_BYTES: usize = 10 * 1024 * 1024;
 struct AppState {
     room: Arc<Room>,
     estimator: Option<Arc<GridEstimator>>,
+    metrics: Metrics,
 }
 
 impl axum::extract::FromRef<AppState> for Arc<Room> {
@@ -42,8 +51,15 @@ impl axum::extract::FromRef<AppState> for Arc<Room> {
         state.room.clone()
     }
 }
+
+impl axum::extract::FromRef<AppState> for Metrics {
+    fn from_ref(state: &AppState) -> Self {
+        state.metrics.clone()
+    }
+}
+
 #[derive(Clone)]
-pub struct Shutdown(Arc<Room>);
+pub struct Shutdown(Arc<Room>, Metrics);
 
 impl Shutdown {
     pub fn close_connections(&self) {
@@ -52,6 +68,7 @@ impl Shutdown {
 
     pub fn save(&self) {
         self.0.save();
+        self.1.shutdown();
     }
 }
 
@@ -67,18 +84,22 @@ pub fn app_with_leave_grace(
     data_dir: impl AsRef<Path>,
     leave_grace: Duration,
 ) -> Result<(Router, Shutdown), OpenError> {
-    let (room, saver) = Room::open(data_dir.as_ref(), leave_grace)?;
+    let metrics = Metrics::new().map_err(OpenError::Metrics)?;
+    let (room, saver) = Room::open(data_dir.as_ref(), leave_grace, metrics.clone())?;
     let room = Arc::new(room);
+    metrics.register_room_gauges(Arc::downgrade(&room));
     saver.run(Arc::downgrade(&room));
     let models_dir = env::var("MODELS_DIR").unwrap_or_else(|_| "/models".to_owned());
     let estimator = GridEstimator::load_from_dir(Path::new(&models_dir)).map(Arc::new);
     let state = AppState {
         room: room.clone(),
         estimator,
+        metrics: metrics.clone(),
     };
     let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
+        .route("/metrics", get(get_metrics))
         .route(
             "/api/map",
             put(put_map).layer(DefaultBodyLimit::max(MAX_MAP_BYTES)),
@@ -93,8 +114,44 @@ pub fn app_with_leave_grace(
         .route("/api/token/{id}/thumb", get(get_token_thumb))
         .route("/api/ws", get(ws::upgrade))
         .with_state(state)
-        .fallback_service(ServeDir::new(static_dir));
-    Ok((router, Shutdown(room)))
+        .fallback_service(ServeDir::new(static_dir))
+        .layer(middleware::from_fn_with_state(
+            metrics.clone(),
+            track_http_metrics,
+        ));
+    Ok((router, Shutdown(room, metrics)))
+}
+
+async fn track_http_metrics(
+    State(metrics): State<Metrics>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let method = request.method().as_str().to_owned();
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("/*", MatchedPath::as_str)
+        .to_owned();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    metrics.record_http(
+        &method,
+        &route,
+        response.status().as_u16(),
+        started.elapsed(),
+    );
+    response
+}
+
+async fn get_metrics(State(metrics): State<Metrics>) -> Response {
+    match metrics.render_prometheus() {
+        Ok(body) => ([(header::CONTENT_TYPE, prometheus::TEXT_FORMAT)], body).into_response(),
+        Err(e) => {
+            eprintln!("encoding metrics failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }
 
 async fn healthz() -> StatusCode {
@@ -193,12 +250,24 @@ async fn store_map(
     bytes: Bytes,
 ) -> Result<([u8; 32], Option<GridEstimate>), StatusCode> {
     image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+    state
+        .metrics
+        .record_image_upload(Kind::Map.label(), bytes.len());
     let room = state.room.clone();
     let estimator = state.estimator.clone();
+    let metrics = state.metrics.clone();
     tokio::task::spawn_blocking(move || {
         let id: [u8; 32] = Sha256::digest(&bytes).into();
         room.store_image(Kind::Map, &id, &bytes)?;
-        let estimate = estimator.as_deref().and_then(|est| est.estimate(&bytes));
+        let started = Instant::now();
+        let (estimate, outcome) = match estimator.as_deref() {
+            Some(est) => match est.estimate(&bytes) {
+                Some(estimate) => (Some(estimate), "estimated"),
+                None => (None, "skipped"),
+            },
+            None => (None, "disabled"),
+        };
+        metrics.record_grid_estimate(outcome, started.elapsed());
         Ok((id, estimate))
     })
     .await
@@ -209,20 +278,26 @@ async fn store_map(
     })
 }
 
-async fn put_token(State(room): State<Arc<Room>>, bytes: Bytes) -> Response {
-    let id = match store_image(&room, Kind::Token, bytes).await {
+async fn put_token(State(state): State<AppState>, bytes: Bytes) -> Response {
+    let id = match store_image(&state.room, &state.metrics, Kind::Token, bytes).await {
         Ok(id) => id,
         Err(status) => return status.into_response(),
     };
-    let has_token = room.add_token_image(id);
+    let has_token = state.room.add_token_image(id);
     protobuf(proto::TokenUploaded {
         image_id: id.to_vec(),
         has_token,
     })
 }
 
-async fn store_image(room: &Arc<Room>, kind: Kind, bytes: Bytes) -> Result<[u8; 32], StatusCode> {
+async fn store_image(
+    room: &Arc<Room>,
+    metrics: &Metrics,
+    kind: Kind,
+    bytes: Bytes,
+) -> Result<[u8; 32], StatusCode> {
     image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
+    metrics.record_image_upload(kind.label(), bytes.len());
     let room = room.clone();
     tokio::task::spawn_blocking(move || {
         let id: [u8; 32] = Sha256::digest(&bytes).into();

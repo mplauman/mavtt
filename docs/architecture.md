@@ -90,6 +90,8 @@ older data, refuses newer data, and deletes token images no token uses.
 - `GET /healthz` - liveness probe; returns `200` while the server is running
 - `GET /readyz` - readiness probe; returns `200` when ready and `503` while
   shutting down
+- `GET /metrics` - OpenTelemetry metrics in Prometheus text exposition format
+  ([metrics](metrics.md))
 - `GET /api/ws` - the room [WebSocket](#real-time)
 
 ## Real time

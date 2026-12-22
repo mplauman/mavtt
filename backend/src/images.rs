@@ -3,6 +3,7 @@ use std::{
     io::{self, Cursor, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, Instant},
 };
 
 use image::{DynamicImage, ImageFormat, codecs::jpeg::JpegEncoder};
@@ -19,12 +20,25 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Map => "map",
+            Self::Token => "token",
+        }
+    }
+
     fn dir(self) -> &'static str {
         match self {
             Self::Map => "maps",
             Self::Token => "tokens",
         }
     }
+}
+
+pub enum ThumbRead {
+    Hit(Vec<u8>),
+    Generated(Vec<u8>, Duration),
+    Fallback(Vec<u8>),
 }
 
 pub struct Images {
@@ -52,33 +66,38 @@ impl Images {
         self.dir.join("thumbs").join(kind.dir()).join(hex(id))
     }
 
-    pub fn put(&self, kind: Kind, id: &[u8; 32], bytes: &[u8]) -> io::Result<()> {
+    pub fn put(&self, kind: Kind, id: &[u8; 32], bytes: &[u8]) -> io::Result<Option<Duration>> {
         let path = self.path(kind, id);
         if !path.exists() {
             self.write_atomic(&path, bytes)?;
         }
         let thumb_path = self.thumb_path(kind, id);
-        if !thumb_path.exists()
-            && let Some(thumb) = generate_thumbnail(bytes)
-        {
-            let _ = self.write_atomic(&thumb_path, &thumb);
+        if !thumb_path.exists() {
+            let started = Instant::now();
+            if let Some(thumb) = generate_thumbnail(bytes) {
+                let elapsed = started.elapsed();
+                let _ = self.write_atomic(&thumb_path, &thumb);
+                return Ok(Some(elapsed));
+            }
         }
-        Ok(())
+        Ok(None)
     }
 
-    pub fn read_or_create_thumb(&self, kind: Kind, id: &[u8; 32]) -> io::Result<Vec<u8>> {
+    pub fn read_or_create_thumb(&self, kind: Kind, id: &[u8; 32]) -> io::Result<ThumbRead> {
         let thumb_path = self.thumb_path(kind, id);
         match fs::read(&thumb_path) {
-            Ok(bytes) => return Ok(bytes),
+            Ok(bytes) => return Ok(ThumbRead::Hit(bytes)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
         let original = fs::read(self.path(kind, id))?;
+        let started = Instant::now();
         if let Some(thumb) = generate_thumbnail(&original) {
+            let elapsed = started.elapsed();
             let _ = self.write_atomic(&thumb_path, &thumb);
-            return Ok(thumb);
+            return Ok(ThumbRead::Generated(thumb, elapsed));
         }
-        Ok(original)
+        Ok(ThumbRead::Fallback(original))
     }
 
     fn write_atomic(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {

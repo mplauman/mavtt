@@ -315,3 +315,42 @@ async fn readyz_returns_ok_until_closing() {
         StatusCode::SERVICE_UNAVAILABLE
     );
 }
+
+#[tokio::test]
+async fn metrics_exposes_prometheus_telemetry() {
+    let (app, _shutdown, _data) = app();
+
+    assert_eq!(send(&app, get("/healthz")).await.status, StatusCode::OK);
+
+    let uploaded = send(&app, put_map(PNG)).await;
+    assert_eq!(uploaded.status, StatusCode::OK);
+    assert_eq!(
+        send(&app, get(&format!("{}/thumb", map_path(PNG))))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+
+    let reply = send(&app, get("/metrics")).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let text = String::from_utf8(reply.body).unwrap();
+    assert!(text.contains("http_server_request_count_total"), "{text}");
+    assert!(text.contains("http_route=\"/healthz\""), "{text}");
+    assert!(text.contains("http_route=\"/api/map\""), "{text}");
+    assert!(
+        text.contains("http_server_request_duration_seconds_bucket"),
+        "{text}"
+    );
+    assert!(
+        text.contains("mavtt_image_upload_size_bytes_bucket"),
+        "{text}"
+    );
+    assert!(text.contains("mavtt_thumb_requests_total"), "{text}");
+    assert!(text.contains("mavtt_room_maps"), "{text}");
+    assert!(text.contains("mavtt_room_scenes"), "{text}");
+    assert!(
+        text.contains("mavtt_room_save_duration_seconds_bucket"),
+        "{text}"
+    );
+}

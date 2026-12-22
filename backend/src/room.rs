@@ -8,14 +8,15 @@ use std::{
         mpsc::{self, Receiver, SyncSender},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use tokio::sync::{broadcast, watch};
 
 use crate::{
     grid_estimator::GridEstimate,
-    images::{Images, Kind},
+    images::{Images, Kind, ThumbRead},
+    metrics::Metrics,
     proto::{
         self, GridChanged, MapAdded, MapAsset, MapDeleted, MapRef, Move, NewVariant, PlaceToken,
         PlacedToken, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneAdded, SceneChanged,
@@ -259,10 +260,18 @@ pub struct Change {
     pub message: ServerMessage,
 }
 
+pub struct RoomStats {
+    pub scenes: u64,
+    pub maps: u64,
+    pub tokens: u64,
+    pub players: u64,
+}
+
 pub struct Room {
     state: RwLock<State>,
     store: Store,
     images: Images,
+    metrics: Metrics,
     saving: Mutex<()>,
     save_soon: SyncSender<()>,
     next_connection: AtomicU64,
@@ -1033,6 +1042,7 @@ fn ripple(id: u64, x: f64, y: f64) -> Vec<Event> {
 pub enum OpenError {
     Store(store::Error),
     Images(io::Error),
+    Metrics(opentelemetry_sdk::error::OTelSdkError),
 }
 
 impl fmt::Display for OpenError {
@@ -1040,6 +1050,7 @@ impl fmt::Display for OpenError {
         match self {
             Self::Store(e) => write!(f, "{e}"),
             Self::Images(e) => write!(f, "images: {e}"),
+            Self::Metrics(e) => write!(f, "metrics: {e}"),
         }
     }
 }
@@ -1063,7 +1074,11 @@ impl Saver {
 }
 
 impl Room {
-    pub fn open(data_dir: &Path, leave_grace: Duration) -> Result<(Self, Saver), OpenError> {
+    pub fn open(
+        data_dir: &Path,
+        leave_grace: Duration,
+        metrics: Metrics,
+    ) -> Result<(Self, Saver), OpenError> {
         let images = Images::open(data_dir).map_err(OpenError::Images)?;
         let (store, saved) = Store::open(&data_dir.join("room.redb")).map_err(OpenError::Store)?;
         let map_files = images.list(Kind::Map).map_err(OpenError::Images)?;
@@ -1077,6 +1092,7 @@ impl Room {
             state: RwLock::new(state),
             store,
             images,
+            metrics,
             saving: Mutex::new(()),
             save_soon,
             next_connection: AtomicU64::new(1),
@@ -1086,6 +1102,16 @@ impl Room {
         };
         room.save();
         Ok((room, Saver(wake)))
+    }
+
+    pub fn stats(&self) -> RoomStats {
+        let state = self.read();
+        RoomStats {
+            scenes: state.scenes.len() as u64,
+            maps: state.maps.len() as u64,
+            tokens: state.tokens.len() as u64,
+            players: state.players.len() as u64,
+        }
     }
 
     pub fn save(&self) {
@@ -1100,7 +1126,11 @@ impl Room {
                 eprintln!("deleting a map image failed: {e}");
             }
         }
-        if let Err(e) = self.store.commit(&batch) {
+        let started = Instant::now();
+        let result = self.store.commit(&batch);
+        self.metrics
+            .record_room_save(started.elapsed(), result.is_ok());
+        if let Err(e) = result {
             eprintln!("saving the room failed: {e}");
             self.write().mark_unsaved(&batch);
             let _ = self.save_soon.try_send(());
@@ -1163,11 +1193,29 @@ impl Room {
     }
 
     pub fn read_or_create_thumb(&self, kind: Kind, id: &[u8; 32]) -> io::Result<Vec<u8>> {
-        self.images.read_or_create_thumb(kind, id)
+        let label = kind.label();
+        match self.images.read_or_create_thumb(kind, id)? {
+            ThumbRead::Hit(bytes) => {
+                self.metrics.record_thumb_request(label, "hit");
+                Ok(bytes)
+            }
+            ThumbRead::Generated(bytes, elapsed) => {
+                self.metrics.record_thumb_request(label, "miss");
+                self.metrics.record_thumb_generate(label, elapsed);
+                Ok(bytes)
+            }
+            ThumbRead::Fallback(bytes) => {
+                self.metrics.record_thumb_request(label, "fallback");
+                Ok(bytes)
+            }
+        }
     }
 
     pub fn store_image(&self, kind: Kind, id: &[u8; 32], bytes: &[u8]) -> io::Result<()> {
-        self.images.put(kind, id, bytes)
+        if let Some(elapsed) = self.images.put(kind, id, bytes)? {
+            self.metrics.record_thumb_generate(kind.label(), elapsed);
+        }
+        Ok(())
     }
 
     pub fn add_map(&self, id: [u8; 32], name: &str) -> bool {

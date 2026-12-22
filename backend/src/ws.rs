@@ -11,23 +11,30 @@ use prost::Message as _;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::{
+    metrics::Metrics,
     proto::{
         ClientMessage, Hello, ProtocolVersion, ServerMessage, client_message, server_message::Body,
     },
     room::{NewToken, Room, message},
 };
 
-pub async fn upgrade(State(room): State<Arc<Room>>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| serve(socket, room))
+pub async fn upgrade(
+    State(room): State<Arc<Room>>,
+    State(metrics): State<Metrics>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    upgrade.on_upgrade(move |socket| serve(socket, room, metrics))
 }
 
 struct Connection {
     room: Arc<Room>,
+    metrics: Metrics,
     id: u64,
 }
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        self.metrics.ws_disconnected();
         if self.room.is_closed() || !self.room.disconnect(self.id) {
             return;
         }
@@ -44,16 +51,24 @@ impl Drop for Connection {
     }
 }
 
-async fn serve(mut socket: WebSocket, room: Arc<Room>) {
+async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
+    metrics.ws_connected();
     let connection = Connection {
         id: room.connection_id(),
         room,
+        metrics,
     };
     let hello = message(Body::Hello(Hello {
         protocol_version: ProtocolVersion::Current as u32,
     }));
     let (snapshot, mut changes) = connection.room.subscribe();
-    if send(&mut socket, &hello).await.is_err() || send(&mut socket, &snapshot).await.is_err() {
+    if send(&mut socket, &connection.metrics, &hello)
+        .await
+        .is_err()
+        || send(&mut socket, &connection.metrics, &snapshot)
+            .await
+            .is_err()
+    {
         return;
     }
 
@@ -64,36 +79,39 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                     Ok(change) if change.except == Some(connection.id) => continue,
                     Ok(change) => change.message,
                     Err(RecvError::Lagged(_)) => {
+                        connection.metrics.record_ws_lagged();
                         let (snapshot, fresh) = connection.room.subscribe();
                         changes = fresh;
                         snapshot
                     }
                     Err(RecvError::Closed) => return,
                 };
-                if send(&mut socket, &message).await.is_err() {
+                if send(&mut socket, &connection.metrics, &message).await.is_err() {
                     return;
                 }
             }
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 Some(Ok(Message::Binary(bytes))) => {
-                    let reply = match ClientMessage::decode(bytes).map(|m| m.body) {
-                        Ok(Some(client_message::Body::Join(join))) => {
+                    let body = ClientMessage::decode(bytes).ok().and_then(|m| m.body);
+                    connection.metrics.record_ws_in(client_message_type(body.as_ref()));
+                    let reply = match body {
+                        Some(client_message::Body::Join(join)) => {
                             connection
                                 .room
                                 .join(connection.id, &join.name, &join.session_id)
                         }
-                        Ok(Some(client_message::Body::Ripple(ripple))) => {
+                        Some(client_message::Body::Ripple(ripple)) => {
                             connection.room.ripple(connection.id, ripple.x, ripple.y);
                             None
                         }
-                        Ok(Some(client_message::Body::SetGrid(set))) => {
+                        Some(client_message::Body::SetGrid(set)) => {
                             connection
                                 .room
                                 .set_grid(&set.map_id, &set.grid.unwrap_or_default());
                             None
                         }
-                        Ok(Some(client_message::Body::CreateScene(create))) => {
+                        Some(client_message::Body::CreateScene(create)) => {
                             connection.room.create_scene(
                                 &create.map_id,
                                 create.grid.as_ref(),
@@ -102,7 +120,7 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             );
                             None
                         }
-                        Ok(Some(client_message::Body::CreateToken(create))) => {
+                        Some(client_message::Body::CreateToken(create)) => {
                             connection.room.create_token(&NewToken {
                                 image_id: &create.image_id,
                                 name: &create.name,
@@ -113,58 +131,58 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                             });
                             None
                         }
-                        Ok(Some(client_message::Body::PlaceToken(place))) => {
+                        Some(client_message::Body::PlaceToken(place)) => {
                             connection.room.place_token(&place);
                             None
                         }
-                        Ok(Some(client_message::Body::RemoveToken(remove))) => {
+                        Some(client_message::Body::RemoveToken(remove)) => {
                             connection.room.remove_token(remove.scene_id, remove.placed_id);
                             None
                         }
-                        Ok(Some(client_message::Body::MoveTokens(request))) => {
+                        Some(client_message::Body::MoveTokens(request)) => {
                             connection.room.move_tokens(request.scene_id, &request.moves);
                             None
                         }
-                        Ok(Some(client_message::Body::SizeToken(size))) => {
+                        Some(client_message::Body::SizeToken(size)) => {
                             connection.room.size_token(&size);
                             None
                         }
-                        Ok(Some(client_message::Body::SetTokenCollections(set))) => {
+                        Some(client_message::Body::SetTokenCollections(set)) => {
                             connection
                                 .room
                                 .set_token_collections(&set.token_ids, &set.collections);
                             None
                         }
-                        Ok(Some(client_message::Body::AddVariants(add))) => {
+                        Some(client_message::Body::AddVariants(add)) => {
                             connection.room.add_variants(add.token_id, &add.variants);
                             None
                         }
-                        Ok(Some(client_message::Body::RemoveVariant(remove))) => {
+                        Some(client_message::Body::RemoveVariant(remove)) => {
                             connection
                                 .room
                                 .remove_variant(remove.token_id, remove.variant_id);
                             None
                         }
-                        Ok(Some(client_message::Body::DeleteToken(delete))) => {
+                        Some(client_message::Body::DeleteToken(delete)) => {
                             connection.room.delete_token(delete.token_id);
                             None
                         }
-                        Ok(Some(client_message::Body::DeleteScene(delete))) => {
+                        Some(client_message::Body::DeleteScene(delete)) => {
                             connection.room.delete_scene(delete.scene_id);
                             None
                         }
-                        Ok(Some(client_message::Body::DeleteMap(delete))) => {
+                        Some(client_message::Body::DeleteMap(delete)) => {
                             connection.room.delete_map(&delete.map_id);
                             None
                         }
-                        Ok(Some(client_message::Body::SetCurrentScene(set))) => {
+                        Some(client_message::Body::SetCurrentScene(set)) => {
                             connection.room.set_current_scene(set.scene_id);
                             None
                         }
-                        Ok(None) | Err(_) => None,
+                        None => None,
                     };
                     if let Some(reply) = reply
-                        && send(&mut socket, &reply).await.is_err()
+                        && send(&mut socket, &connection.metrics, &reply).await.is_err()
                     {
                         return;
                     }
@@ -179,8 +197,58 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
     }
 }
 
-async fn send(socket: &mut WebSocket, message: &ServerMessage) -> Result<(), axum::Error> {
+async fn send(
+    socket: &mut WebSocket,
+    metrics: &Metrics,
+    message: &ServerMessage,
+) -> Result<(), axum::Error> {
+    metrics.record_ws_out(server_message_type(message.body.as_ref()));
     socket
         .send(Message::Binary(message.encode_to_vec().into()))
         .await
+}
+
+fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
+    match body {
+        Some(client_message::Body::Join(_)) => "join",
+        Some(client_message::Body::Ripple(_)) => "ripple",
+        Some(client_message::Body::SetGrid(_)) => "set_grid",
+        Some(client_message::Body::CreateScene(_)) => "create_scene",
+        Some(client_message::Body::CreateToken(_)) => "create_token",
+        Some(client_message::Body::PlaceToken(_)) => "place_token",
+        Some(client_message::Body::RemoveToken(_)) => "remove_token",
+        Some(client_message::Body::MoveTokens(_)) => "move_tokens",
+        Some(client_message::Body::SizeToken(_)) => "size_token",
+        Some(client_message::Body::SetTokenCollections(_)) => "set_token_collections",
+        Some(client_message::Body::AddVariants(_)) => "add_variants",
+        Some(client_message::Body::RemoveVariant(_)) => "remove_variant",
+        Some(client_message::Body::DeleteToken(_)) => "delete_token",
+        Some(client_message::Body::DeleteScene(_)) => "delete_scene",
+        Some(client_message::Body::DeleteMap(_)) => "delete_map",
+        Some(client_message::Body::SetCurrentScene(_)) => "set_current_scene",
+        None => "invalid",
+    }
+}
+
+fn server_message_type(body: Option<&Body>) -> &'static str {
+    match body {
+        Some(Body::Hello(_)) => "hello",
+        Some(Body::Snapshot(_)) => "snapshot",
+        Some(Body::PlayerJoined(_)) => "player_joined",
+        Some(Body::PlayerLeft(_)) => "player_left",
+        Some(Body::Ripple(_)) => "ripple",
+        Some(Body::MapAdded(_)) => "map_added",
+        Some(Body::GridChanged(_)) => "grid_changed",
+        Some(Body::SceneAdded(_)) => "scene_added",
+        Some(Body::SceneChanged(_)) => "scene_changed",
+        Some(Body::TokenAdded(_)) => "token_added",
+        Some(Body::TokenPlaced(_)) => "token_placed",
+        Some(Body::TokenRemoved(_)) => "token_removed",
+        Some(Body::TokensMoved(_)) => "tokens_moved",
+        Some(Body::TokenDeleted(_)) => "token_deleted",
+        Some(Body::SceneDeleted(_)) => "scene_deleted",
+        Some(Body::MapDeleted(_)) => "map_deleted",
+        Some(Body::TokenChanged(_)) => "token_changed",
+        None => "unknown",
+    }
 }
