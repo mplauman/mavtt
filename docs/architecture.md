@@ -293,10 +293,15 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
   token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
   Confirm wait for the preview to load): pick a
-  size from ½×½ to 4×4 (1×1 by default), and pan and zoom the image under
+  size from ½×½ to 4×4 (1×1 by default), pick or create collection tags shared
+  across the dropped batch (pre-filled from the rail's active collection focus)
+  using [`CollectionPicker`](../frontend/app/rail/collection-picker.tsx), and
+  pan and zoom the image under
   a grid with the footprint outlined in the middle of the preview. New
-  variants keep their token's size. Editing a token steps through its
-  variants, without Skip, starting from each one's fit, at one size for all.
+  variants keep their token's size and omit the collection picker. Editing a
+  token steps through its
+  variants, without Skip, starting from each one's fit, at one size for all,
+  and lets you update its collections alongside size and fit.
   [`token-size.ts`](../frontend/app/rail/token-size.ts) turns the preview's
   camera into the token's transform and holds the dialog's steps,
   independent of React

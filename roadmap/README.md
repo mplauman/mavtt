@@ -9,15 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **ML regression gate and model publishing**
-  - Outcome: candidate `.onnx` models pass a held-out regression gate against
-    the baseline before local promotion under `/models/<contract>/<YYYYMMDD>/`
-    (with `eval_metrics.json` and `model_card.md`) and consumption by `backend/`
-  - Work: held-out regression gate, teacher-student distillation and replay
-    slice (compatible with a future `mavtt` manifest API), optional `INT8`
-    quantization, `tract-onnx` + `solve_hvj` in `backend/`, and correction
-    tracking (`estimated_transform`, `grid_edited`)
-  - Decisions: [grid estimation](../docs/decisions/2026-12-21-grid-estimation.md)
 - [x] **Token collections schema, persistence, and room API**
   - Outcome: tokens carry multi-tag `collections` strings across protobuf
     messages, `redb` persistence, and the `Room` client/server API, with batch
@@ -52,7 +43,7 @@ decisions it needs before the work starts.
     tests and update `docs/architecture.md`
   - Decisions: local browser state only; filters `Tokens` without splitting
     the rail into nested headings
-- [ ] **Collection picker in `TokenDialog`**
+- [x] **Collection picker in `TokenDialog`**
   - Outcome: dropping new token images opens `TokenDialog` with a multi-tag
     collection picker pre-filled from the rail's active collection focus, and
     editing a token lets you update its collections alongside size and fit

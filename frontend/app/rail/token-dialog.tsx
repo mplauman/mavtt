@@ -18,6 +18,7 @@ import { SQUARE_PX, cameraFor } from "../map/align";
 import { IDENTITY, type Matrix } from "../map/grid";
 import { gridOverlay } from "../map/grid-overlay";
 import { MapCanvas } from "../map/map-canvas";
+import { CollectionPicker } from "./collection-picker";
 import {
   PREVIEW_PX,
   SIZES,
@@ -38,11 +39,21 @@ type Props = {
   images: Blob[];
   squares?: number;
   fits?: { squares: number; transforms: Matrix[] };
-  onConfirm: (sized: Sizing<Blob>[]) => void;
+  initialCollections?: string[];
+  suggestions?: string[];
+  onConfirm: (sized: Sizing<Blob>[], collections: string[]) => void;
   onCancel: () => void;
 };
 
-export function TokenDialog({ images, squares, fits, onConfirm, onCancel }: Props) {
+export function TokenDialog({
+  images,
+  squares,
+  fits,
+  initialCollections,
+  suggestions = [],
+  onConfirm,
+  onCancel,
+}: Props) {
   const [drop, setDrop] = useState(() =>
     fits
       ? startResizing(
@@ -51,6 +62,7 @@ export function TokenDialog({ images, squares, fits, onConfirm, onCancel }: Prop
         )
       : startSizing(images, squares),
   );
+  const [collections, setCollections] = useState<string[]>(() => initialCollections ?? []);
   const camera = useRef<Camera | null>(null);
   const [loaded, setLoaded] = useState(false);
   const item = drop.items[drop.index];
@@ -74,7 +86,7 @@ export function TokenDialog({ images, squares, fits, onConfirm, onCancel }: Prop
     setLoaded(false);
     const next = advanceSizing(drop, transform, skip);
     if (isSized(next)) {
-      onConfirm(keptTokens(next));
+      onConfirm(keptTokens(next), collections);
     } else {
       setDrop(next);
     }
@@ -136,6 +148,9 @@ export function TokenDialog({ images, squares, fits, onConfirm, onCancel }: Prop
           />
           <div aria-hidden data-testid="sizing-grid" className="pointer-events-none absolute inset-0" style={gridOverlay(rect)} />
         </div>
+        {drop.size !== "fixed" && (
+          <CollectionPicker value={collections} suggestions={suggestions} onChange={setCollections} />
+        )}
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>
             Cancel

@@ -632,3 +632,60 @@ test("restores saved focus and falls back to All when a saved collection disappe
   expect(screen.getByRole("button", { name: "Focus tokens: All" })).toBeInTheDocument();
   expect(within(screen.getByRole("list", { name: "Tokens" })).getAllByRole("listitem")).toHaveLength(3);
 });
+
+test("new token drop pre-fills active collection focus and sends collections on confirm", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(uploaded(7)));
+  const onCreateToken = vi.fn();
+  render(<AssetRail scenes={[]} current={null} tokens={COLLECTION_TOKENS} onCreateToken={onCreateToken} />);
+
+  fireEvent.click(screen.getByRole("button", { name: /Focus tokens/i }));
+  fireEvent.click(screen.getByRole("button", { name: /Monsters\s*2/i }));
+
+  await dropOnRail([png("Orc.png")]);
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Remove Monsters" })).toBeInTheDocument();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(onCreateToken).toHaveBeenCalledWith(
+    expect.objectContaining({
+      name: "Orc",
+      collections: ["Monsters"],
+    }),
+  );
+  vi.unstubAllGlobals();
+});
+
+test("editing a token sends onSetTokenCollections only when collections change", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(image())));
+  const onSizeToken = vi.fn();
+  const onSetTokenCollections = vi.fn();
+  render(
+    <AssetRail
+      scenes={[]}
+      current={null}
+      tokens={COLLECTION_TOKENS}
+      onSizeToken={onSizeToken}
+      onSetTokenCollections={onSetTokenCollections}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  // Unchanged collections -> only onSizeToken
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  expect(onSizeToken).toHaveBeenCalledTimes(1);
+  expect(onSetTokenCollections).not.toHaveBeenCalled();
+
+  // Changed collections -> both onSizeToken and onSetTokenCollections
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Remove Monsters" }));
+  const input = within(dialog).getByRole("textbox", { name: "Collections" });
+  fireEvent.focus(input);
+  fireEvent.click(screen.getByRole("button", { name: "NPCs" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+
+  expect(onSizeToken).toHaveBeenCalledTimes(2);
+  expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["NPCs"]);
+  vi.unstubAllGlobals();
+});

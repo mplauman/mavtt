@@ -167,6 +167,10 @@ export function RoomView({ reload = reloadPage }: Props) {
   const sceneGrid = useCallback((sceneId: string) => room.current?.sceneGrid(sceneId) ?? null, []);
   const setSceneGrid = useCallback((sceneId: string, next: Grid) => room.current?.setGrid(next, sceneId), []);
   const sizeToken = useCallback((tokenId: string, fit: TokenFit) => room.current?.sizeToken(tokenId, fit), []);
+  const setTokenCollections = useCallback(
+    (tokenIds: string[], collections: string[]) => room.current?.setTokenCollections(tokenIds, collections),
+    [],
+  );
   const addVariants = useCallback(
     (tokenId: string, variants: NewVariant[]) => room.current?.addVariants(tokenId, variants),
     [],
@@ -238,6 +242,7 @@ export function RoomView({ reload = reloadPage }: Props) {
           sceneGrid={sceneGrid}
           onSetGrid={setSceneGrid}
           onSizeToken={sizeToken}
+          onSetTokenCollections={setTokenCollections}
           onAddVariants={addVariants}
           onRemoveVariant={removeVariant}
           tokenUsage={tokenUsage}

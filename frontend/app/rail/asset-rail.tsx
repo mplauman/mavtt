@@ -69,6 +69,7 @@ type Props = {
   sceneGrid?: (sceneId: string) => Grid | null;
   onSetGrid?: (sceneId: string, grid: Grid) => void;
   onSizeToken?: (tokenId: string, fit: TokenFit) => void;
+  onSetTokenCollections?: (tokenIds: string[], collections: string[]) => void;
   onAddVariants?: (tokenId: string, variants: NewVariant[]) => void;
   onRemoveVariant?: (tokenId: string, variantId: string) => void;
   tokenUsage?: (tokenId: string, variantId?: string) => TokenUsage;
@@ -80,7 +81,14 @@ type Props = {
 
 type Editing =
   | { kind: "scene" | "map"; id: string; image: Blob; grid: Grid }
-  | { kind: "token"; id: string; images: Blob[]; squares: number; variants: { id: string; transform: Matrix }[] };
+  | {
+      kind: "token";
+      id: string;
+      images: Blob[];
+      squares: number;
+      variants: { id: string; transform: Matrix }[];
+      collections: string[];
+    };
 
 type Deleting =
   | { kind: "scene" | "token"; id: string; name: string; usage: TokenUsage | null }
@@ -90,6 +98,17 @@ type Deleting =
 type Sizing = { fresh: FreshImage[]; token: TokenSummary | null };
 
 const EMPTY_TOKEN_IDS: ReadonlySet<string> = new Set();
+
+function collectionsChanged(a: readonly string[], b: readonly string[]): boolean {
+  const norm = (list: readonly string[]) => new Set(list.map((c) => c.trim().toLowerCase()).filter(Boolean));
+  const setA = norm(a);
+  const setB = norm(b);
+  if (setA.size !== setB.size) return true;
+  for (const tag of setA) {
+    if (!setB.has(tag)) return true;
+  }
+  return false;
+}
 
 const TOKEN_ID_ATTRIBUTE = "data-token-id";
 
@@ -383,6 +402,7 @@ export function AssetRail({
   sceneGrid,
   onSetGrid,
   onSizeToken,
+  onSetTokenCollections,
   onAddVariants,
   onRemoveVariant,
   tokenUsage,
@@ -449,7 +469,14 @@ export function AssetRail({
     setLoadError(false);
     try {
       const images = await Promise.all(token.variants.map((v) => fetchToken(v.imageId)));
-      setEditing({ kind: "token", id: token.id, images, squares: token.width, variants: token.variants });
+      setEditing({
+        kind: "token",
+        id: token.id,
+        images,
+        squares: token.width,
+        variants: token.variants,
+        collections: token.collections,
+      });
     } catch {
       setLoadError(true);
     }
@@ -498,7 +525,7 @@ export function AssetRail({
     }
   };
 
-  const confirmSizing = (sized: SizedImage<Blob>[]) => {
+  const confirmSizing = (sized: SizedImage<Blob>[], selectedCollections: string[]) => {
     const fresh = sizing?.fresh ?? [];
     const token = sizing?.token;
     setSizing(null);
@@ -519,6 +546,7 @@ export function AssetRail({
           width: squares,
           height: squares,
           transform,
+          ...(selectedCollections.length > 0 ? { collections: selectedCollections } : {}),
         });
       }
     }
@@ -749,7 +777,9 @@ export function AssetRail({
         <TokenDialog
           images={editing.images}
           fits={{ squares: editing.squares, transforms: editing.variants.map((v) => v.transform) }}
-          onConfirm={(sized) => {
+          initialCollections={editing.collections}
+          suggestions={collections.map((c) => c.name)}
+          onConfirm={(sized, nextCollections) => {
             setEditing(null);
             const squares = sized[0]?.squares;
             if (squares === undefined) return;
@@ -758,6 +788,9 @@ export function AssetRail({
               return variant ? [{ variantId: variant.id, transform }] : [];
             });
             onSizeToken?.(editing.id, { width: squares, height: squares, fits });
+            if (collectionsChanged(editing.collections, nextCollections)) {
+              onSetTokenCollections?.([editing.id], nextCollections);
+            }
           }}
           onCancel={() => setEditing(null)}
         />
@@ -786,6 +819,8 @@ export function AssetRail({
         <TokenDialog
           images={sizing.fresh.map((f) => f.image)}
           squares={sizing.token?.width}
+          initialCollections={sizing.token ? undefined : effectiveFocus.kind === "collection" ? [effectiveFocus.name] : []}
+          suggestions={collections.map((c) => c.name)}
           onConfirm={confirmSizing}
           onCancel={() => setSizing(null)}
         />
