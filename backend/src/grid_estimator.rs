@@ -70,7 +70,7 @@ impl GridEstimator {
             }
             Err(err) => {
                 eprintln!(
-                    "failed to load grid estimator {}: {err}",
+                    "failed to load grid estimator {}: {err:#}",
                     model_path.display()
                 );
                 None
@@ -136,6 +136,10 @@ impl GridEstimator {
 
 fn load_onnx_plan(path: &Path, infer_size: usize) -> TractResult<RunnableModel> {
     let model = tract_onnx::onnx()
+        // Dynamic-shape PyTorch exports stamp symbolic dims (e.g. "batch") into
+        // value_info, which fail to unify against concrete input dim 1 during
+        // inference unless ignored.
+        .with_ignore_value_info(true)
         .model_for_path(path)?
         .with_input_fact(
             0,
@@ -545,6 +549,101 @@ mod tests {
                 confidence_threshold: 0.35,
             }
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_from_dir_handles_symbolic_value_info_dims() {
+        use prost::Message as _;
+        use tract_onnx::pb::{
+            GraphProto, ModelProto, NodeProto, OperatorSetIdProto, TensorShapeProto, TypeProto,
+            ValueInfoProto,
+            tensor_proto::DataType,
+            tensor_shape_proto::{Dimension, dimension::Value as DimValue},
+            type_proto::{Tensor as TensorType, Value as TypeValue},
+        };
+
+        let tensor_type = |dims: &[DimValue]| TypeProto {
+            denotation: String::new(),
+            value: Some(TypeValue::TensorType(TensorType {
+                elem_type: DataType::Float as i32,
+                shape: Some(TensorShapeProto {
+                    dim: dims
+                        .iter()
+                        .cloned()
+                        .map(|v| Dimension {
+                            denotation: String::new(),
+                            value: Some(v),
+                        })
+                        .collect(),
+                }),
+            })),
+        };
+        let sym_shape = [
+            DimValue::DimParam("batch".into()),
+            DimValue::DimValue(3),
+            DimValue::DimParam("height".into()),
+            DimValue::DimParam("width".into()),
+        ];
+
+        let model = ModelProto {
+            ir_version: 9,
+            opset_import: vec![OperatorSetIdProto {
+                domain: String::new(),
+                version: 18,
+            }],
+            graph: Some(GraphProto {
+                name: "test".into(),
+                input: vec![ValueInfoProto {
+                    name: "rgb".into(),
+                    r#type: Some(tensor_type(&sym_shape)),
+                    doc_string: String::new(),
+                }],
+                output: vec![ValueInfoProto {
+                    name: "hvj".into(),
+                    r#type: Some(tensor_type(&sym_shape)),
+                    doc_string: String::new(),
+                }],
+                value_info: vec![ValueInfoProto {
+                    name: "mid".into(),
+                    r#type: Some(tensor_type(&sym_shape)),
+                    doc_string: String::new(),
+                }],
+                node: vec![
+                    NodeProto {
+                        name: "relu".into(),
+                        op_type: "Relu".into(),
+                        input: vec!["rgb".into()],
+                        output: vec!["mid".into()],
+                        ..Default::default()
+                    },
+                    NodeProto {
+                        name: "sig".into(),
+                        op_type: "Sigmoid".into(),
+                        input: vec!["mid".into()],
+                        output: vec!["hvj".into()],
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        let dir = std::env::temp_dir().join(format!("mavtt-onnx-sym-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let bundle = dir.join("hvj/20261222");
+        fs::create_dir_all(&bundle).unwrap();
+        fs::write(
+            bundle.join("grid_estimator.int8.onnx"),
+            model.encode_to_vec(),
+        )
+        .unwrap();
+        fs::write(bundle.join("eval_metrics.json"), r#"{"infer_size": 32}"#).unwrap();
+
+        let estimator = GridEstimator::load_from_dir(&dir);
+        assert!(estimator.is_some());
 
         let _ = fs::remove_dir_all(&dir);
     }
