@@ -121,7 +121,12 @@ function Variants({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="xs" aria-label={`Variants of ${name}`} className="tabular-nums">
+        <Button
+          variant="secondary"
+          size="xs"
+          aria-label={`Variants of ${name}`}
+          className="absolute bottom-0 left-0 h-5 gap-0.5 px-1 text-[10px] tabular-nums"
+        >
           <LayersIcon />
           {token.variants.length}
         </Button>
@@ -189,7 +194,6 @@ function RailSection({
 function Asset({
   name,
   detail,
-  expanded,
   onEdit,
   onDelete,
   extra,
@@ -199,7 +203,6 @@ function Asset({
 }: {
   name: string;
   detail?: string;
-  expanded: boolean;
   onEdit?: () => void;
   onDelete?: () => void;
   extra?: ReactNode;
@@ -210,13 +213,11 @@ function Asset({
       <TooltipTrigger asChild>
         <li
           aria-label={name}
-          className={cn("group relative flex flex-row-reverse items-center gap-2 rounded-md p-1 hover:bg-muted", className)}
+          className={cn("group relative w-fit rounded-md p-1 hover:bg-muted", className)}
           {...item}
         >
           {children}
-          {expanded && <span className="min-w-0 flex-1 truncate text-right text-sm">{name}</span>}
-          {expanded && detail && <span className="text-xs text-muted-foreground tabular-nums">{detail}</span>}
-          {expanded && extra}
+          {extra}
           {onDelete && (
             <Button
               variant="destructive"
@@ -275,6 +276,7 @@ export function AssetRail({
   const [loadError, setLoadError] = useState(false);
   const [deleting, setDeleting] = useState<Deleting | null>(null);
   const open = expanded || importing;
+  const listClass = open ? "grid grid-cols-4 gap-2" : "flex flex-col items-end gap-2";
 
   const toggle = (section: Section) => {
     const next = { ...sections, [section]: !sections[section] };
@@ -417,12 +419,11 @@ export function AssetRail({
         <div className="flex min-h-0 w-full flex-col gap-2 overflow-y-auto">
           {scenes.length > 0 && (
             <RailSection name="Scenes" open={sections.scenes} onToggle={() => toggle("scenes")}>
-              <ul aria-label="Scenes" className="flex flex-col gap-2">
+              <ul aria-label="Scenes" className={listClass}>
                 {scenes.map((scene) => (
                   <Asset
                     key={scene.id}
                     name={scene.name || "Untitled scene"}
-                    expanded={open}
                     onEdit={onSetGrid && (() => editScene(scene))}
                     onDelete={
                       onDeleteScene &&
@@ -456,12 +457,11 @@ export function AssetRail({
           )}
           {maps.length > 0 && (
             <RailSection name="Maps" open={sections.maps} onToggle={() => toggle("maps")}>
-              <ul aria-label="Maps" className="flex flex-col gap-2">
+              <ul aria-label="Maps" className={listClass}>
                 {maps.map((map) => (
                   <Asset
                     key={map.id}
                     name={map.name || "Untitled map"}
-                    expanded={open}
                     onEdit={onSetMapGrid && (() => editMap(map))}
                     onDelete={
                       onDeleteMap &&
@@ -501,13 +501,12 @@ export function AssetRail({
               open={sections.tokens || importing}
               onToggle={() => toggle("tokens")}
             >
-              <ul aria-label="Tokens" className="flex flex-col gap-2">
+              <ul aria-label="Tokens" className={listClass}>
                 {tokens.map((token) => (
                   <Asset
                     key={token.id}
                     name={token.name || "Untitled token"}
                     detail={sizeLabel(token.width, token.height)}
-                    expanded={open}
                     onEdit={onSizeToken && (() => editToken(token))}
                     onDelete={
                       onDeleteToken &&

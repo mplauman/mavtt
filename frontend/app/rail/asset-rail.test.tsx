@@ -61,16 +61,34 @@ test("lists the scenes with their maps, marking the current one", () => {
   expect(untitled).toHaveAttribute("aria-current", "true");
 });
 
-test("shows names only once expanded", () => {
+const stubResizeObserver = () =>
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+
+test("expanded rail shows a grid of thumbnails, with names only on mouseover", async () => {
+  stubResizeObserver();
   render(<AssetRail scenes={SCENES} current={null} />);
   openSection("Scenes");
+  const list = screen.getByRole("list", { name: "Scenes" });
+  expect(list).not.toHaveClass("grid");
   expect(screen.queryByText("Town")).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
-  expect(screen.getByText("Town")).toBeInTheDocument();
+  expect(list).toHaveClass("grid");
+  expect(screen.queryByText("Town")).not.toBeInTheDocument();
+
+  fireEvent.focus(screen.getByRole("listitem", { name: "Town" }));
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Town");
 
   fireEvent.click(screen.getByRole("button", { name: "Collapse Asset Rail" }));
-  expect(screen.queryByText("Town")).not.toBeInTheDocument();
+  expect(list).not.toHaveClass("grid");
+  vi.unstubAllGlobals();
 });
 
 test("dragging a scene carries its id, and collapses the rail once it ends", () => {
@@ -89,13 +107,16 @@ test("dragging a scene carries its id, and collapses the rail once it ends", () 
   expect(screen.getByRole("button", { name: "Expand Asset Rail" })).toBeInTheDocument();
 });
 
-test("lists the tokens with their images", () => {
+test("lists the tokens with their images, and shows size on mouseover", async () => {
+  stubResizeObserver();
   render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", width: 2, height: 2, variants: [{ id: "1", imageId: "cc", transform: SQUARES }] }]} />);
   const token = within(screen.getByRole("list", { name: "Tokens" })).getByRole("listitem");
   expect(token).toHaveAccessibleName("Untitled token");
-  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
-  expect(within(token).getByText("2×2")).toBeInTheDocument();
   expect(token.querySelector("img")).toHaveAttribute("src", "/api/token/cc/thumb");
+  expect(within(token).queryByText("2×2")).not.toBeInTheDocument();
+  fireEvent.focus(token);
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Untitled token · 2×2");
+  vi.unstubAllGlobals();
 });
 
 test("dragging a token carries its id as a copy, and collapses the rail once it ends", () => {
@@ -121,11 +142,11 @@ test("expands while files are dragged in, inviting them as tokens", () => {
 
   fireEvent.dragEnter(window, { dataTransfer: files([]) });
   expect(screen.getByText("Drop images here to add tokens")).toBeInTheDocument();
-  expect(screen.getByText("Town")).toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Scenes" })).toHaveClass("grid");
 
   fireEvent.dragLeave(window, { dataTransfer: files([]) });
   expect(screen.queryByText("Drop images here to add tokens")).not.toBeInTheDocument();
-  expect(screen.queryByText("Town")).not.toBeInTheDocument();
+  expect(screen.getByRole("list", { name: "Scenes" })).not.toHaveClass("grid");
 });
 
 const uploaded = (byte: number, hasToken = false) =>
@@ -378,14 +399,7 @@ test("images dropped on a token are fitted at its size, then added as its varian
 });
 
 test("a token's variants are listed in a flyout, and removing one asks first", () => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+  stubResizeObserver();
   const onRemoveVariant = vi.fn();
   const tokenUsage = vi.fn().mockReturnValue({ placements: 2, scenes: 1 });
   render(
