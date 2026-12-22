@@ -1,4 +1,4 @@
-import { SQUARE_PX, alignedTransform } from "../map/align";
+import { alignedTransform } from "../map/align";
 import { type Camera, type Point, type Size } from "../map/camera";
 import { IDENTITY, type Matrix } from "../map/grid";
 
@@ -15,16 +15,20 @@ export const SIZES: readonly TokenSize[] = [0.5, 1, 2, 3, 4].map((squares) => ({
   squares,
 }));
 
+const MAX_SQUARES = Math.max(...SIZES.map((size) => size.squares));
+
+export const PREVIEW_SQUARE_PX = PREVIEW_PX / MAX_SQUARES;
+
 export const DEFAULT_SQUARES = 1;
 
 export function footprintRect(squares: number): Point & Size {
-  const side = squares * SQUARE_PX;
+  const side = squares * PREVIEW_SQUARE_PX;
   const at = (PREVIEW_PX - side) / 2;
   return { x: at, y: at, width: side, height: side };
 }
 
 export function fittedTransform(camera: Camera, squares: number): Matrix {
-  return alignedTransform(camera, SQUARE_PX, footprintRect(squares));
+  return alignedTransform(camera, PREVIEW_SQUARE_PX, footprintRect(squares));
 }
 
 export type Sizing<T> = { image: T; squares: number; transform: Matrix; skipped: boolean };

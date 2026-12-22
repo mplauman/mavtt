@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 
-import { SQUARE_PX } from "../map/align";
 import { IDENTITY, apply, gridToScreen } from "../map/grid";
 import {
   PREVIEW_PX,
+  PREVIEW_SQUARE_PX,
   SIZES,
   advanceSizing,
   canSkip,
@@ -23,12 +23,19 @@ test("sizes read the way people write them", () => {
   expect(sizeLabel(2, 4)).toBe("2×4");
 });
 
-test("the footprint is framed in the middle of the preview", () => {
+test("the footprint is framed in the middle of the preview, with the biggest filling it", () => {
   expect(footprintRect(2)).toEqual({
-    x: PREVIEW_PX / 2 - SQUARE_PX,
-    y: PREVIEW_PX / 2 - SQUARE_PX,
-    width: 2 * SQUARE_PX,
-    height: 2 * SQUARE_PX,
+    x: PREVIEW_PX / 2 - PREVIEW_SQUARE_PX,
+    y: PREVIEW_PX / 2 - PREVIEW_SQUARE_PX,
+    width: 2 * PREVIEW_SQUARE_PX,
+    height: 2 * PREVIEW_SQUARE_PX,
+  });
+  const biggest = SIZES[SIZES.length - 1]!.squares;
+  expect(footprintRect(biggest)).toEqual({
+    x: 0,
+    y: 0,
+    width: PREVIEW_PX,
+    height: PREVIEW_PX,
   });
 });
 

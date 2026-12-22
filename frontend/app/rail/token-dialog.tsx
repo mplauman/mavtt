@@ -14,13 +14,14 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { type Camera } from "../map/camera";
-import { SQUARE_PX, cameraFor } from "../map/align";
+import { cameraFor } from "../map/align";
 import { IDENTITY, type Matrix } from "../map/grid";
 import { gridOverlay } from "../map/grid-overlay";
 import { MapCanvas } from "../map/map-canvas";
 import { CollectionPicker } from "./collection-picker";
 import {
   PREVIEW_PX,
+  PREVIEW_SQUARE_PX,
   SIZES,
   type Sizing,
   advanceSizing,
@@ -68,7 +69,7 @@ export function TokenDialog({
   const item = drop.items[drop.index];
   const startTransform = fits ? item?.transform : undefined;
   const startCamera = useMemo(
-    () => (startTransform ? cameraFor(startTransform, SQUARE_PX, footprintRect(drop.startSquares)) : null),
+    () => (startTransform ? cameraFor(startTransform, PREVIEW_SQUARE_PX, footprintRect(drop.startSquares)) : null),
     [startTransform, drop.startSquares],
   );
   const several = drop.items.length > 1;
@@ -146,7 +147,12 @@ export function TokenDialog({
               boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.3)",
             }}
           />
-          <div aria-hidden data-testid="sizing-grid" className="pointer-events-none absolute inset-0" style={gridOverlay(rect)} />
+          <div
+            aria-hidden
+            data-testid="sizing-grid"
+            className="pointer-events-none absolute inset-0"
+            style={gridOverlay(rect, PREVIEW_SQUARE_PX)}
+          />
         </div>
         {drop.size !== "fixed" && (
           <CollectionPicker value={collections} suggestions={suggestions} onChange={setCollections} />
