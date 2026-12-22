@@ -689,3 +689,31 @@ test("editing a token sends onSetTokenCollections only when collections change",
   expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["NPCs"]);
   vi.unstubAllGlobals();
 });
+
+test("expanded token tile collections popover updates collections without fetching images", () => {
+  stubResizeObserver();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const onSetTokenCollections = vi.fn();
+  render(
+    <AssetRail
+      scenes={[]}
+      current={null}
+      tokens={COLLECTION_TOKENS}
+      onSetTokenCollections={onSetTokenCollections}
+    />,
+  );
+
+  expect(screen.queryByRole("button", { name: "Collections for Goblin" })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  fireEvent.click(screen.getByRole("button", { name: "Collections for Goblin" }));
+
+  const input = screen.getByRole("textbox", { name: "Collections" });
+  fireEvent.focus(input);
+  fireEvent.click(screen.getByRole("button", { name: "NPCs" }));
+
+  expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["Monsters", "NPCs"]);
+  expect(fetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});

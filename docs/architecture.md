@@ -283,7 +283,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   token has edit and delete buttons: edit reopens the alignment or sizing
   dialog where it was left, for every variant of a token, and delete asks to
   confirm, saying how many placements a token has on how many scenes, or how
-  many scenes go with a map. A token with
+  many scenes go with a map. Expanded tokens also have a Collections button that
+  opens a `CollectionPicker` popover to add or remove collections immediately
+  without fetching full-resolution images. A token with
   several variants also shows their count, which opens a flyout listing them;
   removing one asks to confirm the same way.
   [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene, map and

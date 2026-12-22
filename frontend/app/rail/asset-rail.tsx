@@ -10,6 +10,7 @@ import {
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   PencilIcon,
+  TagIcon,
   Trash2Icon,
 } from "lucide-react";
 import Image from "next/image";
@@ -44,6 +45,7 @@ import type {
   TokenUsage,
 } from "../room/room";
 import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName } from "./assets";
+import { CollectionPicker } from "./collection-picker";
 import {
   type CollectionCount,
   type RailFocus,
@@ -193,6 +195,36 @@ function Variants({
             </li>
           ))}
         </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function TokenCollections({
+  token,
+  suggestions,
+  onChange,
+}: {
+  token: TokenSummary;
+  suggestions: string[];
+  onChange: (collections: string[]) => void;
+}) {
+  const name = token.name || "Untitled token";
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="secondary"
+          size="icon-xs"
+          aria-label={`Collections for ${name}`}
+          className="absolute top-0 left-0 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <TagIcon />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="start" className="w-60 p-2">
+        <CollectionPicker value={token.collections} suggestions={suggestions} onChange={onChange} />
       </PopoverContent>
     </Popover>
   );
@@ -706,22 +738,31 @@ export function AssetRail({
                           }))
                       }
                       extra={
-                        token.variants.length > 1 && (
-                          <Variants
-                            token={token}
-                            onRemove={
-                              onRemoveVariant &&
-                              ((variantId) =>
-                                setDeleting({
-                                  kind: "variant",
-                                  id: variantId,
-                                  tokenId: token.id,
-                                  name: token.name || "Untitled token",
-                                  usage: tokenUsage?.(token.id, variantId) ?? null,
-                                }))
-                            }
-                          />
-                        )
+                        <>
+                          {open && onSetTokenCollections && (
+                            <TokenCollections
+                              token={token}
+                              suggestions={collections.map((c) => c.name)}
+                              onChange={(next) => onSetTokenCollections([token.id], next)}
+                            />
+                          )}
+                          {token.variants.length > 1 && (
+                            <Variants
+                              token={token}
+                              onRemove={
+                                onRemoveVariant &&
+                                ((variantId) =>
+                                  setDeleting({
+                                    kind: "variant",
+                                    id: variantId,
+                                    tokenId: token.id,
+                                    name: token.name || "Untitled token",
+                                    usage: tokenUsage?.(token.id, variantId) ?? null,
+                                  }))
+                              }
+                            />
+                          )}
+                        </>
                       }
                       {...{ [TOKEN_ID_ATTRIBUTE]: token.id }}
                       draggable

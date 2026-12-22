@@ -9,24 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Token collections schema, persistence, and room API**
-  - Outcome: tokens carry multi-tag `collections` strings across protobuf
-    messages, `redb` persistence, and the `Room` client/server API, with batch
-    updates via `SetTokenCollections`
-  - Work: bump `PROTOCOL_VERSION_CURRENT` (`13` -> `14`) in
-    `proto/mavtt/v1/room.proto`; add `repeated string collections` to `Token`,
-    `CreateToken`, and `StoredToken` (`proto/mavtt/v1/store.proto`); add
-    `SetTokenCollections` (`repeated uint64 token_ids`, `repeated string
-    collections`) to `ClientMessage`; normalize tags in `backend/src/room.rs`
-    (trim, drop empty, max 64 chars, case-insensitive dedupe/sort) and wire
-    `ws.rs` so changed tokens emit `TokenChanged`; expose `collections` on
-    `TokenSummary` / `NewToken` and `setTokenCollections` on `Room` in
-    `frontend/app/room/room.ts`; add Rust unit/WS tests, `room.test.ts`
-    coverage, and update `docs/architecture.md` and
-    `docs/decisions/2026-12-13-asset-library.md`
-  - Decisions: tokens-only scope for now (`Scene`/`MapAsset` can reuse
-    `repeated string collections` later); reuse `TokenChanged` broadcasts;
-    no `Store` migration needed for proto3 repeated fields
 - [x] **Asset Rail focus popover**
   - Outcome: a single Focus `Popover` button at the top of the Asset Rail lets
     each browser locally filter `Tokens` to `All`, `In Scene`, or any
@@ -58,7 +40,7 @@ decisions it needs before the work starts.
     `TokenDialog`, and `AssetRail`, and update `docs/architecture.md`
   - Decisions: one shared collection selection per dropped batch; reuse
     existing UI primitives without adding dependencies
-- [ ] **Quick per-token collections popover in Asset Rail**
+- [x] **Quick per-token collections popover in Asset Rail**
   - Outcome: expanding the Asset Rail lets you add or remove collections on an
     existing token directly from a lightweight popover on its tile without
     fetching full-resolution images or reopening `TokenDialog`
