@@ -17,7 +17,7 @@ train: setup ## Train grid model and export ONNX
 	uv run train-grid
 
 pipeline: setup check test ## Sync, lint, test, then train, gate, and promote locally
-	uv run run-pipeline
+	uv run run-pipeline --quantize-int8
 
 clean: ## Remove generated outputs and caches (keeps data/ and .venv/)
 	rm -rf out .pytest_cache .ruff_cache
