@@ -182,7 +182,7 @@ test("images dropped on the rail are claimed, sized, then made tokens", async ()
   expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-fit", String(footprintRect(1).width));
   expect(onCreateToken).not.toHaveBeenCalled();
 
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
 
   expect(onCreateToken).toHaveBeenCalledWith({
     imageId: new Uint8Array([5]),
@@ -207,7 +207,7 @@ test("a token's size can be picked from a list", async () => {
   fireEvent.keyDown(screen.getByRole("combobox", { name: "Token size" }), { key: "Enter" });
   fireEvent.click(await screen.findByRole("option", { name: "2×2" }));
   expect(screen.getByTestId("preview")).toHaveAttribute("data-fit", String(footprintRect(2).width));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
   expect(onCreateToken).toHaveBeenCalledWith(
     expect.objectContaining({ width: 2, height: 2, transform: fittedTransform(PREVIEW_CAMERA, 2) }),
@@ -226,7 +226,7 @@ test("steps through several new images, leaving skipped and known ones out", asy
 
   expect(screen.getByText("Size token 1 of 2")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
   expect(onCreateToken).toHaveBeenCalledTimes(1);
   expect(onCreateToken).toHaveBeenCalledWith(
@@ -242,7 +242,7 @@ test("a token can't be confirmed until its preview has loaded", async () => {
   render(<AssetRail scenes={[]} current={null} onCreateToken={onCreateToken} />);
   await dropOnRail([png("a.png")]);
 
-  const confirm = screen.getByRole("button", { name: "Confirm" });
+  const confirm = screen.getByRole("button", { name: "Import" });
   expect(confirm).toBeDisabled();
   fireEvent.click(confirm);
 
@@ -296,7 +296,7 @@ test("editing a scene realigns its map from where its grid was", async () => {
   expect(within(dialog).queryByText("Make current")).not.toBeInTheDocument();
   expect(JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!)).toMatchObject({ scale: 2 });
 
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSetGrid).toHaveBeenCalledWith("1", { ...grid, transform: alignedTransform(PREVIEW_CAMERA) });
   vi.unstubAllGlobals();
 });
@@ -322,7 +322,7 @@ test("editing a token resizes it", async () => {
   const start = JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!);
   expect(start.scale).toBeCloseTo(PREVIEW_CAMERA.scale);
 
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSizeToken).toHaveBeenCalledWith("4", {
     width: 2,
     height: 2,
@@ -392,7 +392,7 @@ test("images dropped on a token are fitted at its size, then added as its varian
   expect(within(dialog).getByRole("combobox", { name: "Token size" })).toBeDisabled();
   expect(within(dialog).getByRole("combobox", { name: "Token size" })).toHaveTextContent("2×2");
   fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
 
   expect(onCreateToken).not.toHaveBeenCalled();
   expect(onAddVariants).toHaveBeenCalledWith("4", [
@@ -447,7 +447,7 @@ test("editing a token steps through every variant at one size", async () => {
   fireEvent.click(within(dialog).getByRole("button", { name: "Next" }));
   const start = JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!);
   expect(start.scale).toBeCloseTo(PREVIEW_CAMERA.scale);
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
   expect(onSizeToken).toHaveBeenCalledWith("4", {
     width: 2,
@@ -551,7 +551,7 @@ test("editing a map realigns it from its grid", async () => {
   const dialog = screen.getByRole("dialog");
   expect(JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!)).toMatchObject({ scale: 2 });
 
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSetMapGrid).toHaveBeenCalledWith("aa", { ...grid, transform: alignedTransform(PREVIEW_CAMERA) });
   vi.unstubAllGlobals();
 });
@@ -648,7 +648,7 @@ test("new token drop pre-fills active collection focus and sends collections on 
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByRole("button", { name: "Remove Monsters" })).toBeInTheDocument();
 
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
   expect(onCreateToken).toHaveBeenCalledWith(
     expect.objectContaining({
       name: "Orc",
@@ -675,7 +675,7 @@ test("editing a token sends onSetTokenCollections only when collections change",
 
   // Unchanged collections -> only onSizeToken
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
   expect(onSizeToken).toHaveBeenCalledTimes(1);
   expect(onSetTokenCollections).not.toHaveBeenCalled();
 
@@ -686,7 +686,7 @@ test("editing a token sends onSetTokenCollections only when collections change",
   const input = within(dialog).getByRole("textbox", { name: "Collections" });
   fireEvent.focus(input);
   fireEvent.click(screen.getByRole("button", { name: "NPCs" }));
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
   expect(onSizeToken).toHaveBeenCalledTimes(2);
   expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["NPCs"]);
@@ -742,7 +742,7 @@ test("editing a token sends onRenameToken only when the name changes", async () 
 
   // Unchanged name -> only onSizeToken
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
   expect(onSizeToken).toHaveBeenCalledTimes(1);
   expect(onRenameToken).not.toHaveBeenCalled();
 
@@ -750,7 +750,7 @@ test("editing a token sends onRenameToken only when the name changes", async () 
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
   const dialog = screen.getByRole("dialog");
   fireEvent.change(within(dialog).getByRole("textbox", { name: "Token name" }), { target: { value: "Goblin Boss" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSizeToken).toHaveBeenCalledTimes(2);
   expect(onRenameToken).toHaveBeenCalledWith("t1", "Goblin Boss");
   vi.unstubAllGlobals();

@@ -48,7 +48,7 @@ test("shares selected collections across a dropped batch, keeps per-token names,
   expect(screen.getByRole("button", { name: "Remove Monsters" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Remove NPCs" })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
   expect(onConfirm).toHaveBeenCalledWith(expect.any(Array), ["Monsters", "NPCs"], ["Sneaky Goblin", "Orc Brute"]);
 });
 

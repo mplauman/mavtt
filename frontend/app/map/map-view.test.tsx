@@ -199,7 +199,7 @@ test("the square size can be picked from a list", async () => {
 
   fireEvent.keyDown(size, { key: "Enter" });
   fireEvent.click(await screen.findByRole("option", { name: "10ft" }));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
     { mapId: new Uint8Array([1]), grid: { ...ALIGNED, distance: 10, unit: "ft" }, current: true, name: "map" },
@@ -213,7 +213,7 @@ test("confirming makes the scene with the aligned grid", async () => {
   await act(async () => drop([png("new map")]));
 
   fireEvent.click(screen.getByLabelText("Show grid in play"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
     { mapId: new Uint8Array([1]), grid: { ...ALIGNED, show: true }, current: true, name: "map" },
@@ -257,7 +257,7 @@ test("only new maps in a drop are aligned; known ones get scenes straight away",
   expect(onCreateScenes).toHaveBeenCalledWith([{ mapId: new Uint8Array([1]), grid: null, current: false, name: "Old" }]);
   expect(screen.getByText("Align map")).toBeInTheDocument();
   expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "9");
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
   expect(onCreateScenes).toHaveBeenLastCalledWith([{ mapId: new Uint8Array([2]), grid: ALIGNED, current: true, name: "map" }]);
 });
 
@@ -272,7 +272,7 @@ test("steps through several images, leaving skipped ones out", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Skip" }));
   expect(screen.getByTestId("preview")).toHaveAttribute("data-size", "3");
   fireEvent.click(screen.getByLabelText("Make current"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
     { mapId: new Uint8Array([1]), grid: ALIGNED, current: false, name: "map" },
@@ -320,7 +320,7 @@ test("new scenes are named after their files", async () => {
   render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
   await act(async () => drop([png("caves", "Goblin Caves.png")]));
 
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
   expect(onCreateScenes).toHaveBeenCalledWith([
     { mapId: new Uint8Array([1]), grid: ALIGNED, current: true, name: "Goblin Caves" },
@@ -406,9 +406,9 @@ test("a map can't be confirmed until its preview has loaded", async () => {
 
   expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Skip" }));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
 
-  expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   expect(onCreateScenes).not.toHaveBeenCalled();
 });
 

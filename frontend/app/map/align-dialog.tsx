@@ -141,7 +141,7 @@ export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
               </Button>
             )}
             <Button disabled={!loaded} onClick={() => step(false)}>
-              {isLast(drop) ? "Confirm" : "Next"}
+              {isLast(drop) ? (grid ? "Save" : "Import") : "Next"}
             </Button>
           </div>
         </DialogFooter>

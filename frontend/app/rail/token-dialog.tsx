@@ -201,7 +201,7 @@ export function TokenDialog({
             </Button>
           )}
           <Button disabled={!loaded} onClick={() => step(false)}>
-            {isLastToken(drop) ? "Confirm" : "Next"}
+            {isLastToken(drop) ? (fits ? "Save" : "Import") : "Next"}
           </Button>
         </DialogFooter>
       </DialogContent>
