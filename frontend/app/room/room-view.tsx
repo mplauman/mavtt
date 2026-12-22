@@ -65,7 +65,8 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [outdated, setOutdated] = useState(false);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
-  const tool = useTool();
+  const [joined, setJoined] = useState(false);
+  const tool = useTool(joined);
 
   const addRipple = useCallback((point: Point) => {
     const now = performance.now();
@@ -114,7 +115,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   }, [grid, ownGrid]);
 
   useEffect(() => {
-    if (!grid || !shownGrid) return;
+    if (!joined || !grid || !shownGrid) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== TOGGLE_GRID_KEY || event.repeat || typing(event)) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -122,9 +123,10 @@ export function RoomView({ reload = reloadPage }: Props) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [grid, shownGrid]);
+  }, [joined, grid, shownGrid]);
 
   useEffect(() => {
+    if (!joined) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== UNDO_KEY || typing(event)) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
@@ -134,14 +136,17 @@ export function RoomView({ reload = reloadPage }: Props) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [joined]);
 
   const removeTokens = useCallback((placedIds: string[]) => room.current?.removeTokens(placedIds), []);
 
   const undo = useCallback(() => room.current?.undo(), []);
   const redo = useCallback(() => room.current?.redo(), []);
 
-  const join = useCallback((name: string) => room.current?.join(name), []);
+  const join = useCallback((name: string) => {
+    setJoined(true);
+    room.current?.join(name);
+  }, []);
 
   const sendRipple = useCallback(
     (point: Point) => {
@@ -204,55 +209,59 @@ export function RoomView({ reload = reloadPage }: Props) {
 
   return (
     <>
-      <MapView
-        mapId={mapId}
-        grid={shownGrid}
-        ripples={ripples}
-        onRipple={sendRipple}
-        onExpireRipples={pruneRipples}
-        onCreateScenes={createScenes}
-        onShowScene={showScene}
-        onSceneFromMap={sceneFromMap}
-        tokens={tokens}
-        placed={placed}
-        onPlaceToken={placeToken}
-        onMoveTokens={moveTokens}
-        onRemoveTokens={removeTokens}
-        tool={tool.active}
-      />
-      <div className="pointer-events-none fixed inset-0">
-        <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
-          <PartyPill players={players} />
-          <ToolDock
-            active={tool.active}
-            onChoose={tool.choose}
-            canUndo={history.canUndo}
-            canRedo={history.canRedo}
-            onUndo={undo}
-            onRedo={redo}
-          />
-        </div>
-        <AssetRail
-          scenes={scenes.all}
-          current={scenes.current}
-          maps={maps}
+      <div inert={!joined}>
+        <MapView
+          mapId={mapId}
+          grid={shownGrid}
+          ripples={ripples}
+          onRipple={sendRipple}
+          onExpireRipples={pruneRipples}
+          onCreateScenes={createScenes}
+          onShowScene={showScene}
+          onSceneFromMap={sceneFromMap}
           tokens={tokens}
-          inSceneTokenIds={inSceneTokenIds}
-          onCreateToken={createToken}
-          sceneGrid={sceneGrid}
-          onSetGrid={setSceneGrid}
-          onSizeToken={sizeToken}
-          onSetTokenCollections={setTokenCollections}
-          onAddVariants={addVariants}
-          onRemoveVariant={removeVariant}
-          tokenUsage={tokenUsage}
-          onDeleteScene={deleteScene}
-          onDeleteToken={deleteToken}
-          onSetMapGrid={setMapGrid}
-          onDeleteMap={deleteMap}
+          placed={placed}
+          onPlaceToken={placeToken}
+          onMoveTokens={moveTokens}
+          onRemoveTokens={removeTokens}
+          tool={tool.active}
+          locked={!joined}
         />
-        {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}
-        {outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
+        <div className="pointer-events-none fixed inset-0">
+          <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
+            <PartyPill players={players} />
+            <ToolDock
+              active={tool.active}
+              onChoose={tool.choose}
+              canUndo={history.canUndo}
+              canRedo={history.canRedo}
+              onUndo={undo}
+              onRedo={redo}
+            />
+          </div>
+          <AssetRail
+            scenes={scenes.all}
+            current={scenes.current}
+            maps={maps}
+            tokens={tokens}
+            inSceneTokenIds={inSceneTokenIds}
+            onCreateToken={createToken}
+            sceneGrid={sceneGrid}
+            onSetGrid={setSceneGrid}
+            onSizeToken={sizeToken}
+            onSetTokenCollections={setTokenCollections}
+            onAddVariants={addVariants}
+            onRemoveVariant={removeVariant}
+            tokenUsage={tokenUsage}
+            onDeleteScene={deleteScene}
+            onDeleteToken={deleteToken}
+            onSetMapGrid={setMapGrid}
+            onDeleteMap={deleteMap}
+            locked={!joined}
+          />
+          {status === "reconnecting" && <Notice top>Reconnecting…</Notice>}
+          {outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
+        </div>
       </div>
       <NamePrompt onName={join} />
     </>

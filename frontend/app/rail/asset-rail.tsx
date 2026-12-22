@@ -79,6 +79,7 @@ type Props = {
   onDeleteToken?: (tokenId: string) => void;
   onSetMapGrid?: (mapId: string, grid: Grid) => void;
   onDeleteMap?: (mapId: string) => void;
+  locked?: boolean;
 };
 
 type Editing =
@@ -442,13 +443,14 @@ export function AssetRail({
   onDeleteToken,
   onSetMapGrid,
   onDeleteMap,
+  locked = false,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [sections, setSections] = useState<OpenSections>(() => loadSections());
   const [focus, setFocus] = useState<RailFocus>(() => loadFocus());
   const [focusOpen, setFocusOpen] = useState(false);
   const [focusQuery, setFocusQuery] = useState("");
-  const importing = useFileDrag();
+  const importing = useFileDrag(!locked);
   const [over, setOver] = useState(false);
   const [overToken, setOverToken] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -523,7 +525,7 @@ export function AssetRail({
   };
 
   const onDragOver = (event: DragEvent) => {
-    if (!dragsFiles(event)) return;
+    if (locked || !dragsFiles(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     setOver(true);
@@ -538,7 +540,7 @@ export function AssetRail({
   };
 
   const onDrop = async (event: DragEvent) => {
-    if (!dragsFiles(event)) return;
+    if (locked || !dragsFiles(event)) return;
     event.preventDefault();
     setOver(false);
     setOverToken(null);

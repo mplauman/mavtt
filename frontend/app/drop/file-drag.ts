@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 
 export const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
 
-export function useFileDrag(): boolean {
+export function useFileDrag(enabled: boolean = true): boolean {
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
+    if (!enabled) return;
     let depth = 0;
     const onDragEnter = (event: DragEvent) => {
       if (!hasFiles(event)) return;
@@ -25,10 +26,11 @@ export function useFileDrag(): boolean {
     window.addEventListener("dragleave", onDragLeave);
     window.addEventListener("drop", onDrop);
     return () => {
+      setDragging(false);
       window.removeEventListener("dragenter", onDragEnter);
       window.removeEventListener("dragleave", onDragLeave);
       window.removeEventListener("drop", onDrop);
     };
-  }, []);
-  return dragging;
+  }, [enabled]);
+  return enabled && dragging;
 }

@@ -38,6 +38,7 @@ import {
   sampleFrame,
 } from "./ripple";
 import { type Ruler } from "./ruler";
+import { typing } from "../tools/tools";
 
 extend({ Container, Graphics, Sprite });
 
@@ -117,6 +118,7 @@ type Props = {
   crosshair?: boolean;
   outlines?: Point[][];
   marquee?: { from: Point; to: Point } | null;
+  locked?: boolean;
 };
 
 export function MapCanvas({
@@ -137,6 +139,7 @@ export function MapCanvas({
   crosshair = false,
   outlines = [],
   marquee = null,
+  locked = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
@@ -243,14 +246,15 @@ export function MapCanvas({
   }, [texture]);
 
   useEffect(() => {
+    if (locked) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === RESET_VIEW_KEY && texture && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === RESET_VIEW_KEY && texture && !typing(event) && !event.ctrlKey && !event.metaKey && !event.altKey) {
         resetView(texture);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [texture, resetView]);
+  }, [locked, texture, resetView]);
 
   useEffect(() => {
     if (ripples.length === 0) return;

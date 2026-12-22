@@ -47,6 +47,7 @@ type Props = {
   onMoveTokens?: (moves: TokenMove[], done: boolean) => void;
   onRemoveTokens?: (placedIds: string[]) => void;
   tool?: Tool;
+  locked?: boolean;
 };
 
 export function MapView({
@@ -64,12 +65,13 @@ export function MapView({
   onMoveTokens,
   onRemoveTokens,
   tool = DEFAULT_TOOL,
+  locked = false,
 }: Props) {
   const [image, setImage] = useState<{ id: string; blob: Blob } | null>(null);
   const [failedId, setFailedId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const dragging = useFileDrag();
+  const dragging = useFileDrag(!locked);
   const [dropped, setDropped] = useState<Dropped | null>(null);
   const busy = useRef(false);
   const createScenes = useRef(onCreateScenes);
@@ -176,7 +178,7 @@ export function MapView({
   };
 
   useEffect(() => {
-    if (selected.length === 0) return;
+    if (locked || selected.length === 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!DELETE_KEYS.includes(event.key) || typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();
@@ -184,7 +186,7 @@ export function MapView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selected, onRemoveTokens]);
+  }, [locked, selected, onRemoveTokens]);
 
   const tap = (_at: Point, keys: Keys) => {
     if (!keys.shift) select([]);
@@ -232,6 +234,7 @@ export function MapView({
   }, [mapId]);
 
   useEffect(() => {
+    if (locked) return;
     const onDragOver = (event: DragEvent) => {
       if (hasFiles(event)) event.preventDefault();
     };
@@ -292,7 +295,7 @@ export function MapView({
       window.removeEventListener("dragover", onDragOver);
       window.removeEventListener("drop", onDrop);
     };
-  }, []);
+  }, [locked]);
 
   const finishAligning = () => {
     busy.current = false;
@@ -361,6 +364,7 @@ export function MapView({
           crosshair={tool === "ruler"}
           outlines={outlines}
           marquee={marquee}
+          locked={locked}
         />
       )}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}

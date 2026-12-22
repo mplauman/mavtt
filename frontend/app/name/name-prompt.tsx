@@ -34,8 +34,13 @@ export function NamePrompt({ onName }: Props) {
   };
 
   return (
-    <Dialog open={open}>
-      <DialogContent showCloseButton={false}>
+    <Dialog open={open} modal>
+      <DialogContent
+        showCloseButton={false}
+        onEscapeKeyDown={(event) => event.preventDefault()}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        onInteractOutside={(event) => event.preventDefault()}
+      >
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>What should we call you?</DialogTitle>

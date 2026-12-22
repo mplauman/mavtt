@@ -14,11 +14,12 @@ export const typing = (event: KeyboardEvent) =>
 
 const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || event.altKey;
 
-export function useTool(): { chosen: Tool; active: Tool; choose: (tool: Tool) => void } {
+export function useTool(enabled: boolean = true): { chosen: Tool; active: Tool; choose: (tool: Tool) => void } {
   const [chosen, choose] = useState<Tool>(DEFAULT_TOOL);
   const [held, setHeld] = useState(false);
 
   useEffect(() => {
+    if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (typing(event) || modified(event)) return;
       if (event.key.toLowerCase() === RULER_KEY) setHeld(true);
@@ -32,11 +33,12 @@ export function useTool(): { chosen: Tool; active: Tool; choose: (tool: Tool) =>
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
+      setHeld(false);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, []);
+  }, [enabled]);
 
-  return { chosen, active: held ? "ruler" : chosen, choose };
+  return { chosen, active: enabled && held ? "ruler" : chosen, choose };
 }

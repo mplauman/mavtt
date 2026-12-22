@@ -1,4 +1,4 @@
-import { act, fireEvent, render, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Children, type ReactElement, type ReactNode, isValidElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -306,4 +306,52 @@ test("draws the selection's outlines and rectangle above the tokens", async () =
   ];
   await act(async () => rerender(<MapCanvas image={image} outlines={[square]} />));
   expect(hasGraphics()).toBe(true);
+});
+
+test("0 resets the view unless locked or typing in a field", async () => {
+  const onCameraChange = vi.fn();
+  const image = new Blob(["a"]);
+  const { container, rerender } = await act(async () =>
+    render(
+      <>
+        <MapCanvas image={null} onCameraChange={onCameraChange} locked />
+        <input aria-label="Note" />
+      </>,
+    ),
+  );
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  surface.setPointerCapture = vi.fn();
+  await act(async () => latest().onInit?.());
+  await act(async () =>
+    rerender(
+      <>
+        <MapCanvas image={image} onCameraChange={onCameraChange} locked />
+        <input aria-label="Note" />
+      </>,
+    ),
+  );
+
+  fireEvent.pointerDown(surface, { pointerId: 1, clientX: 460, clientY: 260 });
+  fireEvent.pointerMove(surface, { pointerId: 1, clientX: 480, clientY: 300 });
+  fireEvent.pointerUp(surface, { pointerId: 1 });
+  expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
+
+  fireEvent.keyDown(window, { key: "0" });
+  expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
+
+  await act(async () =>
+    rerender(
+      <>
+        <MapCanvas image={image} onCameraChange={onCameraChange} />
+        <input aria-label="Note" />
+      </>,
+    ),
+  );
+  fireEvent.keyDown(screen.getByLabelText("Note"), { key: "0" });
+  expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
+
+  fireEvent.keyDown(window, { key: "0" });
+  expect(onCameraChange).toHaveBeenLastCalledWith({ x: 450, y: 250, scale: 1 });
 });

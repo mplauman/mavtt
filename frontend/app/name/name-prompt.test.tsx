@@ -48,5 +48,6 @@ test("can't be dismissed without a name", () => {
   saveName("Grog");
   render(<NamePrompt />);
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  fireEvent.pointerDown(document.body);
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });

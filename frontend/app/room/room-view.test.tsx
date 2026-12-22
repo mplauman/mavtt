@@ -137,6 +137,11 @@ vi.mock("./room", async (importOriginal) => ({
 
 const roomSays = (say: (events: RoomEvents) => void) => act(() => say(room.events!));
 
+function joinAs(name = "Ana") {
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+  fireEvent.submit(screen.getByLabelText("Name"));
+}
+
 beforeEach(() => {
   room.events = null;
   map.onRipple = null;
@@ -237,8 +242,45 @@ test("passes the map's grid to the map", () => {
   expect(map.grid).toEqual(SQUARES);
 });
 
+test("blocks room interaction until the name prompt is accepted", () => {
+  render(<RoomView />);
+  const roomRoot = screen.getByTestId("map").parentElement!;
+  expect(roomRoot).toHaveAttribute("inert");
+
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onGrid(SQUARES);
+    r.onTokens([
+      {
+        id: "1",
+        name: "Goblin",
+        width: 1,
+        height: 1,
+        variants: [{ id: "1", imageId: "aa", transform: TOKEN_SQUARES }],
+        collections: [],
+      },
+    ]);
+  });
+
+  fireEvent.keyDown(window, { key: "g" });
+  expect(map.grid).toEqual(SQUARES);
+
+  fireEvent.keyDown(window, { key: "r" });
+  expect(map.tool).toBe("move");
+
+  fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+  expect(room.undo).not.toHaveBeenCalled();
+
+  fireEvent.dragEnter(window, { dataTransfer: { types: ["Files"] } });
+  expect(screen.queryByText(/drop images here/i)).not.toBeInTheDocument();
+
+  joinAs("Pike");
+  expect(roomRoot).not.toHaveAttribute("inert");
+});
+
 test("G shows or hides the grid on this page only", () => {
   render(<RoomView />);
+  joinAs();
   fireEvent.keyDown(window, { key: "g" });
   expect(map.grid).toBeNull();
 
@@ -261,6 +303,7 @@ test("G shows or hides the grid on this page only", () => {
 
 test("the grid starts from each map's own setting", () => {
   render(<RoomView />);
+  joinAs();
   roomSays((r) => {
     r.onMap("ab12");
     r.onGrid(SQUARES);
@@ -283,6 +326,7 @@ test("the grid starts from each map's own setting", () => {
 
 test("the map's grid setting replaces this page's choice when it changes", () => {
   render(<RoomView />);
+  joinAs();
   roomSays((r) => {
     r.onMap("ab12");
     r.onGrid(SQUARES);
@@ -297,17 +341,24 @@ test("the map's grid setting replaces this page's choice when it changes", () =>
 });
 
 test("typing G in a text field leaves the grid alone", () => {
-  render(<RoomView />);
+  render(
+    <>
+      <RoomView />
+      <input aria-label="Note" />
+    </>,
+  );
+  joinAs();
   roomSays((r) => {
     r.onMap("ab12");
     r.onGrid(SQUARES);
   });
-  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "g" });
+  fireEvent.keyDown(screen.getByLabelText("Note"), { key: "g" });
   expect(map.grid).toEqual(SQUARES);
 });
 
 test("the Asset Rail lists the room's scenes", () => {
   render(<RoomView />);
+  joinAs();
   roomSays((r) =>
     r.onScenes(
       [
@@ -317,9 +368,9 @@ test("the Asset Rail lists the room's scenes", () => {
       "2",
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Scenes", hidden: true }));
-  const rail = screen.getByRole("list", { name: "Scenes", hidden: true });
-  expect(within(rail).getAllByRole("listitem", { hidden: true }).map((item) => item.getAttribute("aria-label"))).toEqual([
+  fireEvent.click(screen.getByRole("button", { name: "Scenes" }));
+  const rail = screen.getByRole("list", { name: "Scenes" });
+  expect(within(rail).getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual([
     "Town",
     "Caves",
   ]);
@@ -362,14 +413,15 @@ test("the map draws the current scene's placed tokens, and places and moves them
 
 test("the Tool Dock picks what dragging the map does, starting with moving", () => {
   render(<RoomView />);
-  const tools = screen.getByRole("radiogroup", { name: "Tools", hidden: true });
+  joinAs();
+  const tools = screen.getByRole("radiogroup", { name: "Tools" });
   expect(map.tool).toBe("move");
 
-  fireEvent.click(within(tools).getByRole("radio", { name: "Ruler", hidden: true }));
+  fireEvent.click(within(tools).getByRole("radio", { name: "Ruler" }));
   expect(map.tool).toBe("ruler");
-  expect(within(tools).getByRole("radio", { name: "Ruler", hidden: true })).toHaveAttribute("aria-checked", "true");
+  expect(within(tools).getByRole("radio", { name: "Ruler" })).toHaveAttribute("aria-checked", "true");
 
-  fireEvent.click(within(tools).getByRole("radio", { name: "Ruler", hidden: true }));
+  fireEvent.click(within(tools).getByRole("radio", { name: "Ruler" }));
   expect(map.tool).toBe("ruler");
 
   fireEvent.keyDown(window, { key: "Escape" });
@@ -377,8 +429,14 @@ test("the Tool Dock picks what dragging the map does, starting with moving", () 
 });
 
 test("holding R measures until it is released", () => {
-  render(<RoomView />);
-  const ruler = within(screen.getByRole("radiogroup", { name: "Tools", hidden: true })).getByRole("radio", { name: "Ruler", hidden: true });
+  render(
+    <>
+      <RoomView />
+      <input aria-label="Note" />
+    </>,
+  );
+  joinAs();
+  const ruler = within(screen.getByRole("radiogroup", { name: "Tools" })).getByRole("radio", { name: "Ruler" });
 
   fireEvent.keyDown(window, { key: "r" });
   expect(map.tool).toBe("ruler");
@@ -391,12 +449,18 @@ test("holding R measures until it is released", () => {
   expect(map.tool).toBe("move");
 
   fireEvent.keyDown(window, { key: "r", ctrlKey: true });
-  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "r" });
+  fireEvent.keyDown(screen.getByLabelText("Note"), { key: "r" });
   expect(map.tool).toBe("move");
 });
 
 test("Ctrl or Cmd+Z undoes, and with Shift redoes", () => {
-  render(<RoomView />);
+  render(
+    <>
+      <RoomView />
+      <input aria-label="Note" />
+    </>,
+  );
+  joinAs();
   expect(fireEvent.keyDown(window, { key: "z", ctrlKey: true })).toBe(false);
   fireEvent.keyDown(window, { key: "z", metaKey: true });
   expect(room.undo).toHaveBeenCalledTimes(2);
@@ -406,14 +470,15 @@ test("Ctrl or Cmd+Z undoes, and with Shift redoes", () => {
 
   fireEvent.keyDown(window, { key: "z" });
   fireEvent.keyDown(window, { key: "z", ctrlKey: true, altKey: true });
-  fireEvent.keyDown(screen.getByLabelText("Name"), { key: "z", ctrlKey: true });
+  fireEvent.keyDown(screen.getByLabelText("Note"), { key: "z", ctrlKey: true });
   expect(room.undo).toHaveBeenCalledTimes(2);
   expect(room.redo).toHaveBeenCalledTimes(1);
 });
 
 test("the Tool Dock's undo follows what the room says can be undone", () => {
   render(<RoomView />);
-  const undo = screen.getByRole("button", { name: "Undo", hidden: true });
+  joinAs();
+  const undo = screen.getByRole("button", { name: "Undo" });
   expect(undo).toHaveAttribute("aria-disabled", "true");
 
   roomSays((r) => r.onHistory(true, false));

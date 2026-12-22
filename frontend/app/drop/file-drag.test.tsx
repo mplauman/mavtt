@@ -3,8 +3,8 @@ import { expect, test } from "vitest";
 
 import { useFileDrag } from "./file-drag";
 
-function Probe() {
-  return <p data-testid="probe">{String(useFileDrag())}</p>;
+function Probe({ enabled = true }: { enabled?: boolean }) {
+  return <p data-testid="probe">{String(useFileDrag(enabled))}</p>;
 }
 
 const files = { dataTransfer: { types: ["Files"] } };
@@ -29,5 +29,11 @@ test("turns off on drop, and ignores drags without files", () => {
 
   fireEvent.dragEnter(window, files);
   fireEvent.drop(window, files);
+  expect(screen.getByTestId("probe")).toHaveTextContent("false");
+});
+
+test("ignores drags when disabled", () => {
+  render(<Probe enabled={false} />);
+  fireEvent.dragEnter(window, files);
   expect(screen.getByTestId("probe")).toHaveTextContent("false");
 });
