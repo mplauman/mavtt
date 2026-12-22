@@ -89,3 +89,5 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
   - Automated scheduled retraining (`CronJob`), optional external model
     publishing, and non-axis-aligned / homography escalation for photographed
     physical maps
+- Prometheus metrics on the backend (e.g. `/metrics` endpoint) for collecting
+  metrics on-demand during development (`make dev`) or from the k8s server
