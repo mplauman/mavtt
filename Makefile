@@ -7,7 +7,7 @@ export DOCKER_DEFAULT_PLATFORM ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;
 
 RUN := docker compose run --rm --no-deps tools sh -c
 
-.PHONY: dev down check check-backend check-frontend test test-backend test-frontend image shell ui deps data-clean clean
+.PHONY: dev down check check-backend check-frontend test test-backend test-frontend train image shell ui deps data-clean clean
 
 dev: ## Run at http://localhost:8080, reloading the frontend on edits
 	docker compose up --build
@@ -38,6 +38,9 @@ test-frontend: deps ## Run frontend tests
 	$(RUN) 'cd frontend && npm test'
 
 test: test-backend test-frontend ## Run all tests
+
+train: ## Train, gate, and promote the ML grid model for make dev
+	$(MAKE) -C ml pipeline
 
 image: ## Build the production image as mavtt
 	docker build -t mavtt .
