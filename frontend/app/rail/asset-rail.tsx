@@ -58,7 +58,7 @@ import {
 } from "./focus";
 import { type OpenSections, type Section, loadSections, saveSections } from "./sections";
 import { TokenDialog } from "./token-dialog";
-import { type Sizing as SizedImage, sizeLabel } from "./token-size";
+import { type Sizing as SizedImage } from "./token-size";
 import { type FreshImage, uploadTokens } from "./tokens";
 
 type Props = {
@@ -373,7 +373,6 @@ function RailSection({
 
 function Asset({
   name,
-  detail,
   onEdit,
   onDelete,
   extra,
@@ -382,7 +381,6 @@ function Asset({
   ...item
 }: {
   name: string;
-  detail?: string;
   onEdit?: () => void;
   onDelete?: () => void;
   extra?: ReactNode;
@@ -422,7 +420,7 @@ function Asset({
           )}
         </li>
       </TooltipTrigger>
-      <TooltipContent side="left">{detail ? `${name} · ${detail}` : name}</TooltipContent>
+      <TooltipContent side="left">{name}</TooltipContent>
     </Tooltip>
   );
 }
@@ -733,7 +731,6 @@ export function AssetRail({
                     <Asset
                       key={token.id}
                       name={token.name || "Untitled token"}
-                      detail={sizeLabel(token.width, token.height)}
                       onEdit={onSizeToken && (() => editToken(token))}
                       onDelete={
                         onDeleteToken &&
