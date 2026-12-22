@@ -9,15 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **ML deterministic grid solver**
-  - Outcome: a deterministic solver prototype predicts `(dx, dy, ox, oy)` and
-    a confidence score from `H`/`V`/`J` heatmaps, avoiding `2x`/`0.5x`
-    harmonic errors and rejecting gridless negatives, with 1D diagnostic plots
-  - Work: 1D projection, autocorrelation/harmonic guardrails, phase
-    maximization, confidence scoring, synthetic noisy/occluded/cross-hatched
-    and negative benchmarks, and 1D diagnostic plots
-  - Decisions: harmonic guardrail and confidence threshold criteria, and
-    alignment with the future Rust `grid-solver` port
 - [x] **ML grid model training and ONNX export**
   - Outcome: a trained `timm`-backed student model predicts `H`/`V`/`J`
     heatmaps and exports to ONNX with verified PyTorch/ONNX parity and
@@ -36,6 +27,67 @@ decisions it needs before the work starts.
     quantization, `tract-onnx` + `solve_hvj` in `backend/`, and correction
     tracking (`estimated_transform`, `grid_edited`)
   - Decisions: [grid estimation](../docs/decisions/2026-12-21-grid-estimation.md)
+- [x] **Token collections schema, persistence, and room API**
+  - Outcome: tokens carry multi-tag `collections` strings across protobuf
+    messages, `redb` persistence, and the `Room` client/server API, with batch
+    updates via `SetTokenCollections`
+  - Work: bump `PROTOCOL_VERSION_CURRENT` (`13` -> `14`) in
+    `proto/mavtt/v1/room.proto`; add `repeated string collections` to `Token`,
+    `CreateToken`, and `StoredToken` (`proto/mavtt/v1/store.proto`); add
+    `SetTokenCollections` (`repeated uint64 token_ids`, `repeated string
+    collections`) to `ClientMessage`; normalize tags in `backend/src/room.rs`
+    (trim, drop empty, max 64 chars, case-insensitive dedupe/sort) and wire
+    `ws.rs` so changed tokens emit `TokenChanged`; expose `collections` on
+    `TokenSummary` / `NewToken` and `setTokenCollections` on `Room` in
+    `frontend/app/room/room.ts`; add Rust unit/WS tests, `room.test.ts`
+    coverage, and update `docs/architecture.md` and
+    `docs/decisions/2026-12-13-asset-library.md`
+  - Decisions: tokens-only scope for now (`Scene`/`MapAsset` can reuse
+    `repeated string collections` later); reuse `TokenChanged` broadcasts;
+    no `Store` migration needed for proto3 repeated fields
+- [ ] **Asset Rail focus popover**
+  - Outcome: a single Focus `Popover` button at the top of the Asset Rail lets
+    each browser locally filter `Tokens` to `All`, `In Scene`, or any
+    collection, working in both collapsed (`w-20`) and expanded (`w-64`)
+    states without per-collection rail headings
+  - Work: add `frontend/app/rail/focus.ts` (`RailFocus`, `localStorage`
+    persistence under `mavtt:rail-focus`, `availableCollections`,
+    `filterTokens` with fallback to `all` when a saved collection disappears);
+    pass `inSceneTokenIds` from `RoomView` to `AssetRail`; add a compact Focus
+    `Popover` trigger at the top of `AssetRail` opening left with a filter
+    `Input`, `All`, `In Scene`, and collection items with counts; filter
+    `Tokens` while keeping `Scenes` and `Maps` visible and offering a `"Show
+    all"` reset when empty; add `focus.test.ts` and `asset-rail.test.tsx`
+    tests and update `docs/architecture.md`
+  - Decisions: local browser state only; filters `Tokens` without splitting
+    the rail into nested headings
+- [ ] **Collection picker in `TokenDialog`**
+  - Outcome: dropping new token images opens `TokenDialog` with a multi-tag
+    collection picker pre-filled from the rail's active collection focus, and
+    editing a token lets you update its collections alongside size and fit
+  - Work: build `frontend/app/rail/collection-picker.tsx` from existing
+    shadcn `Input`, `Button`, and `Popover` (removable chips, case-insensitive
+    suggestions, create new tag `<= 64` chars on `Enter` or click); integrate
+    into `frontend/app/rail/token-dialog.tsx` (`collections` shared across a
+    dropped batch, no "confirm all remaining" shortcut); wire `AssetRail` and
+    `RoomView` so new tokens send `collections` in `createToken` (pre-filled
+    when rail focus is a collection) and token `Edit` sends `onSizeToken` and
+    `onSetTokenCollections` when changed; add tests for `CollectionPicker`,
+    `TokenDialog`, and `AssetRail`, and update `docs/architecture.md`
+  - Decisions: one shared collection selection per dropped batch; reuse
+    existing UI primitives without adding dependencies
+- [ ] **Quick per-token collections popover in Asset Rail**
+  - Outcome: expanding the Asset Rail lets you add or remove collections on an
+    existing token directly from a lightweight popover on its tile without
+    fetching full-resolution images or reopening `TokenDialog`
+  - Work: add a `Collections` trigger button on expanded token tiles in
+    `frontend/app/rail/asset-rail.tsx` opening a `Popover` (`side="left"`)
+    with `CollectionPicker` wired directly to `onSetTokenCollections([token.id],
+    next)` without calling `fetchToken`; ensure tooltips, dragging, and
+    `Variants` popover don't conflict; add `asset-rail.test.tsx` coverage
+    verifying no image fetch occurs and update `docs/architecture.md`
+  - Decisions: immediate updates via `setTokenCollections` per change,
+    deferring bulk multi-select editing to the future pop-out asset manager
 
 ## Inbox
 
@@ -49,11 +101,9 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - Pull / focus: move other players' view to a spot on the map, for players who
   lose track of where things are. Like the "look here" ripple, but it moves
   the map instead of just marking a spot
-- Finding things in the Asset Rail: search, type filters, collections (e.g.
-  'beasts', 'dragons')
+- Finding things in the Asset Rail: `/` asset search, type filters, and
+  collections on scenes/maps
   ([decision](../docs/decisions/2026-12-13-asset-library.md))
-  - Images dropped onto a collection open the sizing dialog for new tokens,
-    with the hovered or open collection already picked
 - A pop-out asset manager for upkeep the Asset Rail shouldn't carry: bulk
   editing, detailed variant and metadata editing, cleanup. The rail only
   needs entry points into it

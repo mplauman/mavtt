@@ -123,10 +123,10 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 11. `Ripple` whenever another player double-clicks the map or empty void
 12. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
     `CreateScene`, to every connection including theirs
-13. `TokenChanged` with the whole token whenever someone resizes it or changes
-    its variants, with `SizeToken`, `AddVariants` or `RemoveVariant`, to every
-    connection including theirs; placements of variants it no longer has are
-    gone from every scene
+13. `TokenChanged` with the whole token whenever someone resizes it, changes
+    its variants, or updates its collections, with `SizeToken`, `AddVariants`,
+    `RemoveVariant` or `SetTokenCollections`, to every connection including
+    theirs; placements of variants it no longer has are gone from every scene
 14. `TokenDeleted` with the token's id whenever someone deletes it, with
     `DeleteToken`; its placements are gone from every scene
 15. `SceneDeleted` with the scene's id whenever someone deletes it, with
@@ -162,12 +162,14 @@ the canvas. The server ignores it unless it holds the map, the grid, if set,
 is usable, and the name is at most 64 characters once trimmed.
 
 The client sends `CreateToken` with an uploaded token image's id, a name, its
-footprint (width and height in squares) and a transform from footprint points
-to image pixels, for each image dropped on the Asset Rail that has no token
-yet, once the sizing dialog is confirmed; the token gets one variant. The
-server ignores it unless it holds the image, the image has no token, the name
-is at most 64 characters once trimmed, the width and height are finite numbers
-above 0, and the transform is usable as a grid's is.
+footprint (width and height in squares), a transform from footprint points
+to image pixels, and collection tags for each image dropped on the Asset Rail
+that has no token yet, once the sizing dialog is confirmed; the token gets one
+variant. The server ignores it unless it holds the image, the image has no
+token, the name is at most 64 characters once trimmed, the width and height are
+finite numbers above 0, and the transform is usable as a grid's is.
+Collection tags are trimmed, empty tags dropped, limited to 64 characters, and
+case-insensitively deduplicated and sorted.
 
 The client sends `AddVariants` with a token's id and, for each image dropped
 on that token in the Asset Rail that has no token yet, its id and transform,
@@ -183,6 +185,11 @@ of its variants once its sizing dialog is confirmed from the Asset Rail. The
 server ignores unknown tokens, unchanged sizes and fits, sizes `CreateToken`
 would refuse and messages with any unusable fit, and fits for variants the
 token doesn't have.
+
+The client sends `SetTokenCollections` with token ids and collection tags to
+replace those tokens' collections. The server normalizes the tags like
+`CreateToken` and emits `TokenChanged` for each existing token whose
+normalized collections changed.
 
 The client sends `DeleteToken`, `DeleteScene` or `DeleteMap` with an id once a
 deletion is confirmed in the Asset Rail. The server ignores ids it doesn't
@@ -234,7 +241,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes (from a map by its name, too), scene
-  switches, new tokens,
+  switches, new tokens, token collection updates,
   placements of random variants and moves, removes tokens, resizes and
   deletes tokens, scenes and maps, adds and removes variants, undoes and redoes this
   page's own token placements, moves and deletes (forgetting all of that

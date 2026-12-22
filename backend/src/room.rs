@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet, hash_map::Entry},
+    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
     fmt, io, mem,
     path::{Path, PathBuf},
     sync::{
@@ -143,6 +143,7 @@ struct TokenEntry {
     width: f64,
     height: f64,
     variants: Vec<VariantEntry>,
+    collections: Vec<String>,
 }
 
 impl TokenEntry {
@@ -153,6 +154,7 @@ impl TokenEntry {
             width: self.width,
             height: self.height,
             variants: self.variant_protos(),
+            collections: self.collections.clone(),
         }
     }
 
@@ -173,6 +175,7 @@ impl TokenEntry {
             width: self.width,
             height: self.height,
             variants: self.variant_protos(),
+            collections: self.collections.clone(),
         }
     }
 
@@ -194,6 +197,7 @@ impl TokenEntry {
             width: stored.width,
             height: stored.height,
             variants,
+            collections: normalize_collections(&stored.collections),
         })
     }
 
@@ -208,6 +212,7 @@ pub struct NewToken<'a> {
     pub width: f64,
     pub height: f64,
     pub transform: &'a [f64],
+    pub collections: &'a [String],
 }
 
 struct PlayerEntry {
@@ -603,6 +608,7 @@ impl State {
             width: new.width,
             height: new.height,
             variants: vec![variant],
+            collections: normalize_collections(new.collections),
         };
         self.next_token += 1;
         self.dirty.room = true;
@@ -647,6 +653,21 @@ impl State {
         vec![Event::to_all(Body::TokenChanged(TokenChanged {
             token: Some(token.to_proto()),
         }))]
+    }
+
+    fn set_token_collections(&mut self, token_ids: &[u64], collections: &[String]) -> Vec<Event> {
+        let normalized = normalize_collections(collections);
+        let mut events = Vec::new();
+        for token in &mut self.tokens {
+            if token_ids.contains(&token.id) && token.collections != normalized {
+                token.collections = normalized.clone();
+                self.dirty.tokens.insert(token.id);
+                events.push(Event::to_all(Body::TokenChanged(TokenChanged {
+                    token: Some(token.to_proto()),
+                })));
+            }
+        }
+        events
     }
 
     fn add_variants(&mut self, token_id: u64, new: &[NewVariant]) -> Vec<Event> {
@@ -1173,6 +1194,10 @@ impl Room {
         self.apply(|state| state.size_token(size));
     }
 
+    pub fn set_token_collections(&self, token_ids: &[u64], collections: &[String]) {
+        self.apply(|state| state.set_token_collections(token_ids, collections));
+    }
+
     pub fn add_variants(&self, token_id: u64, new: &[NewVariant]) {
         self.apply(|state| state.add_variants(token_id, new));
     }
@@ -1262,6 +1287,19 @@ fn clean_asset_name(raw: &str) -> Option<String> {
     (name.chars().count() <= MAX_ASSET_NAME_CHARS).then(|| name.to_owned())
 }
 
+fn normalize_collections(raw: &[String]) -> Vec<String> {
+    let mut tags = BTreeMap::new();
+    for tag in raw {
+        let trimmed = tag.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > MAX_ASSET_NAME_CHARS {
+            continue;
+        }
+        tags.entry(trimmed.to_lowercase())
+            .or_insert_with(|| trimmed.to_owned());
+    }
+    tags.into_values().collect()
+}
+
 fn snapshot(state: &State) -> ServerMessage {
     let mut snapshot = message(Body::Snapshot(Snapshot {
         players: state
@@ -1311,6 +1349,7 @@ mod tests {
             width: 1.0,
             height: 1.0,
             transform: &[],
+            collections: &[],
         });
         state.place_token(&PlaceToken {
             scene_id: 1,
@@ -1794,5 +1833,56 @@ mod tests {
             [(Some(3), Body::Ripple(_))]
         ));
         assert!(ripple(3, f64::INFINITY, 2.0).is_empty());
+    }
+
+    #[test]
+    fn token_collections_are_normalized_on_create_and_batch_update() {
+        let mut state = state_with_a_placed_token();
+        state.token_images.insert(OTHER_IMAGE);
+        let too_long = "a".repeat(MAX_ASSET_NAME_CHARS + 1);
+        state.create_token(&NewToken {
+            image_id: &OTHER_IMAGE,
+            name: "Goblin",
+            width: 1.0,
+            height: 1.0,
+            transform: &[],
+            collections: &[
+                "  Undead ".to_owned(),
+                "".to_owned(),
+                "   ".to_owned(),
+                "undead".to_owned(),
+                "Beasts".to_owned(),
+                too_long,
+            ],
+        });
+        assert_eq!(state.tokens[1].collections, vec!["Beasts", "Undead"]);
+
+        state.take_batch();
+        let events = bodies(state.set_token_collections(
+            &[1, 2, 99],
+            &[
+                "  Beasts ".to_owned(),
+                "Undead".to_owned(),
+                "beasts".to_owned(),
+            ],
+        ));
+        assert_eq!(events.len(), 1);
+        let [(None, Body::TokenChanged(changed))] = &events[..] else {
+            panic!("unexpected events: {events:?}");
+        };
+        let changed = changed.token.as_ref().unwrap();
+        assert_eq!(changed.id, 1);
+        assert_eq!(changed.collections, vec!["Beasts", "Undead"]);
+
+        let batch = state.take_batch().unwrap();
+        assert_eq!(batch.tokens.len(), 1);
+        assert_eq!(batch.tokens[0].0, 1);
+        assert_eq!(
+            batch.tokens[0].1.as_ref().unwrap().collections,
+            vec!["Beasts", "Undead"]
+        );
+
+        let restored = TokenEntry::from_stored(1, batch.tokens[0].1.clone().unwrap()).unwrap();
+        assert_eq!(restored.collections, vec!["Beasts", "Undead"]);
     }
 }

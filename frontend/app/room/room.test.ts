@@ -35,7 +35,7 @@ class FakeSocket {
   removals: { sceneId: bigint; placedId: bigint }[] = [];
   moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
   batches: number[] = [];
-  tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[] }[] = [];
+  tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[]; collections: string[] }[] = [];
   library: unknown[] = [];
 
   constructor(readonly url: string) {
@@ -71,10 +71,11 @@ class FakeSocket {
       this.batches.push(moves.length);
       for (const { placedId, x, y } of moves) this.moves.push({ sceneId, placedId, x, y });
     } else if (message.body.case === "createToken") {
-      const { imageId, name, width, height, transform } = message.body.value;
-      this.tokens.push({ imageId, name, width, height, transform });
+      const { imageId, name, width, height, transform, collections } = message.body.value;
+      this.tokens.push({ imageId, name, width, height, transform, collections });
     } else if (
       message.body.case === "sizeToken" ||
+      message.body.case === "setTokenCollections" ||
       message.body.case === "addVariants" ||
       message.body.case === "removeVariant" ||
       message.body.case === "deleteToken" ||
@@ -172,13 +173,21 @@ const variant = (id: bigint, imageId: Uint8Array): Variant => ({
   imageId,
   transform: [...SQUARES],
 });
-const token = (id: bigint, imageId: Uint8Array, name: string, width = 1, variants = [variant(id, imageId)]): Token => ({
+const token = (
+  id: bigint,
+  imageId: Uint8Array,
+  name: string,
+  width = 1,
+  variants = [variant(id, imageId)],
+  collections: string[] = [],
+): Token => ({
   $typeName: "mavtt.v1.Token",
   id,
   name,
   width,
   height: width,
   variants,
+  collections,
 });
 const tokenAdded = (added: Token): ServerMessage["body"] => ({
   case: "tokenAdded",
@@ -606,15 +615,15 @@ test("reports the snapshot's tokens, and adds new ones", () => {
   connectRoom("ws://x/api/ws", events);
   latest().receive(hello());
   latest().receive(snapshotOf([], BigInt(0), [], [token(BigInt(1), ID, "Goblin")]));
-  expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: HEX, transform: SQUARES }] }]);
+  expect(events.onTokens).toHaveBeenLastCalledWith([{ id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: HEX, transform: SQUARES }], collections: [] }]);
 
   latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear", 2)));
   latest().receive(tokenAdded(token(BigInt(2), OTHER_ID, "Owlbear", 2)));
 
   expect(events.onTokens).toHaveBeenCalledTimes(2);
   expect(events.onTokens).toHaveBeenLastCalledWith([
-    { id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: HEX, transform: SQUARES }] },
-    { id: "2", name: "Owlbear", width: 2, height: 2, variants: [{ id: "2", imageId: "cd".repeat(32), transform: SQUARES }] },
+    { id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: HEX, transform: SQUARES }], collections: [] },
+    { id: "2", name: "Owlbear", width: 2, height: 2, variants: [{ id: "2", imageId: "cd".repeat(32), transform: SQUARES }], collections: [] },
   ]);
 });
 
@@ -623,9 +632,11 @@ test("creates tokens once greeted", () => {
   room.createToken({ imageId: ID, name: "Early", width: 1, height: 1, transform: SQUARES });
   latest().receive(hello());
 
-  room.createToken({ imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: SQUARES });
+  room.createToken({ imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: SQUARES, collections: ["Beasts"] });
 
-  expect(latest().tokens).toEqual([{ imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: [...SQUARES] }]);
+  expect(latest().tokens).toEqual([
+    { imageId: OTHER_ID, name: "Owlbear", width: 2, height: 2, transform: [...SQUARES], collections: ["Beasts"] },
+  ]);
 });
 
 test("reports the current scene's placed tokens, following placements and scene changes", () => {
@@ -932,7 +943,7 @@ test("adds and removes variants, and drops a removed variant's placements and un
   });
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "1", x: 0, y: 0 }]);
   expect(events.onTokens).toHaveBeenLastCalledWith([
-    { id: "7", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: HEX, transform: SQUARES }] },
+    { id: "7", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: HEX, transform: SQUARES }], collections: [] },
   ]);
   expect(events.onHistory).toHaveBeenLastCalledWith(false, false);
 });
@@ -1079,6 +1090,24 @@ test("resizes tokens and follows them as they change", () => {
     value: { $typeName: "mavtt.v1.TokenChanged", token: token(BigInt(7), ID, "Goblin", 2) },
   });
   expect(events.onTokens).toHaveBeenLastCalledWith([expect.objectContaining({ id: "7", width: 2, height: 2 })]);
+
+  room.setTokenCollections(["7"], ["Beasts", "Undead"]);
+  expect(latest().library.at(-1)).toEqual({
+    case: "setTokenCollections",
+    tokenIds: [BigInt(7)],
+    collections: ["Beasts", "Undead"],
+  });
+
+  latest().receive({
+    case: "tokenChanged",
+    value: {
+      $typeName: "mavtt.v1.TokenChanged",
+      token: { ...token(BigInt(7), ID, "Goblin", 2), collections: ["Beasts", "Undead"] },
+    },
+  });
+  expect(events.onTokens).toHaveBeenLastCalledWith([
+    expect.objectContaining({ id: "7", collections: ["Beasts", "Undead"] }),
+  ]);
 });
 
 const tokenDeleted = (tokenId: bigint): ServerMessage["body"] => ({

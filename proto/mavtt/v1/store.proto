@@ -31,4 +31,5 @@ message StoredToken {
   double width = 2;
   double height = 3;
   repeated Variant variants = 4;
+  repeated string collections = 5;
 }

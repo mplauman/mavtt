@@ -109,6 +109,7 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                                 width: create.width,
                                 height: create.height,
                                 transform: &create.transform,
+                                collections: &create.collections,
                             });
                             None
                         }
@@ -126,6 +127,12 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>) {
                         }
                         Ok(Some(client_message::Body::SizeToken(size))) => {
                             connection.room.size_token(&size);
+                            None
+                        }
+                        Ok(Some(client_message::Body::SetTokenCollections(set))) => {
+                            connection
+                                .room
+                                .set_token_collections(&set.token_ids, &set.collections);
                             None
                         }
                         Ok(Some(client_message::Body::AddVariants(add))) => {

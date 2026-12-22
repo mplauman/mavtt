@@ -6,9 +6,9 @@ use mavtt::proto::{
     Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapDeleted, MapRef, MapUploaded, Move,
     MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
     ProtocolVersion, RemoveToken, RemoveVariant, Ripple, Scene, SceneAdded, SceneChanged,
-    SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SizeToken, Snapshot, Token, TokenAdded,
-    TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved, Variant,
-    VariantFit, client_message, server_message::Body,
+    SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SetTokenCollections, SizeToken,
+    Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
+    TokenUploaded, TokensMoved, Variant, VariantFit, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -462,6 +462,7 @@ fn token(id: u64, image: &[u8], name: &str) -> Token {
         width: 1.0,
         height: 1.0,
         variants: vec![variant(id, image, &SQUARES)],
+        collections: Vec::new(),
     }
 }
 
@@ -1261,6 +1262,7 @@ fn tokens_keep_their_size_and_fit() {
         width: 2.0,
         height: 2.0,
         transform: IDENTITY.to_vec(),
+        collections: Vec::new(),
     });
 
     let owlbear = Token {
@@ -1989,4 +1991,57 @@ fn the_room_survives_a_restart() {
 
     client.place_token(2, 1, 7.0, 8.0);
     assert_eq!(client.next(), token_placed(2, placed(2, 1, 7.0, 8.0)));
+}
+
+#[test]
+fn setting_token_collections_normalizes_and_broadcasts_changed_tokens() {
+    let server = room_with_a_token();
+    server.upload_token(JPEG);
+    let mut editor = server.connect();
+    let mut observer = server.connect();
+    editor.next();
+    observer.next();
+
+    editor.create_sized_token(CreateToken {
+        image_id: map_id(JPEG),
+        name: "Wolf".to_owned(),
+        width: 1.0,
+        height: 1.0,
+        transform: SQUARES.to_vec(),
+        collections: vec!["  Beasts ".to_owned(), "beasts".to_owned(), "".to_owned()],
+    });
+    let wolf = Token {
+        collections: vec!["Beasts".to_owned()],
+        ..token(2, JPEG, "Wolf")
+    };
+    assert_eq!(editor.next(), token_added(wolf.clone()));
+    assert_eq!(observer.next(), token_added(wolf));
+
+    editor.ask(client_message::Body::SetTokenCollections(
+        SetTokenCollections {
+            token_ids: vec![1, 2, 99],
+            collections: vec!["  Beasts ".to_owned(), "Session 1".to_owned()],
+        },
+    ));
+
+    let expected_1 = Token {
+        collections: vec!["Beasts".to_owned(), "Session 1".to_owned()],
+        ..token(1, PNG, "Goblin")
+    };
+    let expected_2 = Token {
+        collections: vec!["Beasts".to_owned(), "Session 1".to_owned()],
+        ..token(2, JPEG, "Wolf")
+    };
+    for expected in [expected_1.clone(), expected_2.clone()] {
+        let message = body(Body::TokenChanged(TokenChanged {
+            token: Some(expected),
+        }));
+        assert_eq!(editor.next(), message);
+        assert_eq!(observer.next(), message);
+    }
+
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.tokens, [expected_1, expected_2]);
 }

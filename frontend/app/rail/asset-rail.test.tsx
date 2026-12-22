@@ -109,7 +109,7 @@ test("dragging a scene carries its id, and collapses the rail once it ends", () 
 
 test("lists the tokens with their images, and shows size on mouseover", async () => {
   stubResizeObserver();
-  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", width: 2, height: 2, variants: [{ id: "1", imageId: "cc", transform: SQUARES }] }]} />);
+  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", width: 2, height: 2, variants: [{ id: "1", imageId: "cc", transform: SQUARES }], collections: [] }]} />);
   const token = within(screen.getByRole("list", { name: "Tokens" })).getByRole("listitem");
   expect(token).toHaveAccessibleName("Untitled token");
   expect(token.querySelector("img")).toHaveAttribute("src", "/api/token/cc/thumb");
@@ -120,7 +120,7 @@ test("lists the tokens with their images, and shows size on mouseover", async ()
 });
 
 test("dragging a token carries its id as a copy, and collapses the rail once it ends", () => {
-  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }] }]} />);
+  render(<AssetRail scenes={[]} current={null} tokens={[{ id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }], collections: [] }]} />);
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
   const data = new Map<string, string>();
   const dataTransfer = { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" };
@@ -306,7 +306,7 @@ test("editing a token resizes it", async () => {
     <AssetRail
       scenes={[]}
       current={null}
-      tokens={[{ id: "4", name: "Goblin", width: 2, height: 2, variants: [{ id: "4", imageId: "cc", transform: fittedTransform(PREVIEW_CAMERA, 2) }] }]}
+      tokens={[{ id: "4", name: "Goblin", width: 2, height: 2, variants: [{ id: "4", imageId: "cc", transform: fittedTransform(PREVIEW_CAMERA, 2) }], collections: [] }]}
       onSizeToken={onSizeToken}
     />,
   );
@@ -346,7 +346,7 @@ test("a token with no placements is deleted without counting them", () => {
     <AssetRail
       scenes={[]}
       current={null}
-      tokens={[{ id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }] }]}
+      tokens={[{ id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }], collections: [] }]}
       tokenUsage={() => ({ placements: 0, scenes: 0 })}
       onDeleteToken={onDeleteToken}
     />,
@@ -368,6 +368,7 @@ const TWO_FACED = {
     { id: "1", imageId: "cc", transform: SQUARES },
     { id: "2", imageId: "dd", transform: fittedTransform(PREVIEW_CAMERA, 2) },
   ],
+  collections: [],
 };
 
 test("images dropped on a token are fitted at its size, then added as its variants", async () => {
@@ -461,7 +462,7 @@ const MAPS = [
   { id: "ee", name: "", grid: DEFAULT_GRID },
 ];
 
-const GOBLIN = { id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }] };
+const GOBLIN = { id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }], collections: [] };
 
 test("scenes, maps and tokens sit under headings, with only tokens open at first", () => {
   render(<AssetRail scenes={SCENES} current={null} maps={MAPS} tokens={[GOBLIN]} />);

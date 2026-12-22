@@ -32,11 +32,19 @@ export type TokenSummary = {
   width: number;
   height: number;
   variants: VariantSummary[];
+  collections: string[];
 };
 
 export type Placed = { id: string; tokenId: string; variantId: string; x: number; y: number };
 
-export type NewToken = { imageId: Uint8Array; name: string; width: number; height: number; transform: Matrix };
+export type NewToken = {
+  imageId: Uint8Array;
+  name: string;
+  width: number;
+  height: number;
+  transform: Matrix;
+  collections?: string[];
+};
 
 export type NewVariant = { imageId: Uint8Array; transform: Matrix };
 
@@ -72,6 +80,7 @@ export type Room = {
   showScene(id: string): void;
   createToken(token: NewToken): void;
   sizeToken(tokenId: string, fit: TokenFit): void;
+  setTokenCollections(tokenIds: string[], collections: string[]): void;
   addVariants(tokenId: string, variants: NewVariant[]): void;
   removeVariant(tokenId: string, variantId: string): void;
   tokenUsage(tokenId: string, variantId?: string): TokenUsage;
@@ -124,6 +133,7 @@ const toTokenSummary = (token: Token): TokenSummary => ({
   width: token.width,
   height: token.height,
   variants: token.variants.map((v) => ({ id: String(v.id), imageId: toHex(v.imageId), transform: toMatrix(v.transform) })),
+  collections: [...token.collections],
 });
 
 const toPlaced = (placed: PlacedToken): Placed => ({
@@ -519,7 +529,12 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
       if (map) send({ body: { case: "deleteMap", value: { mapId: map.id } } });
     },
     createToken: (token) =>
-      send({ body: { case: "createToken", value: { ...token, transform: [...token.transform] } } }),
+      send({
+        body: {
+          case: "createToken",
+          value: { ...token, transform: [...token.transform], collections: token.collections ?? [] },
+        },
+      }),
     sizeToken: (tokenId, { width, height, fits }) =>
       send({
         body: {
@@ -530,6 +545,13 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
             height,
             fits: fits.map((fit) => ({ variantId: BigInt(fit.variantId), transform: [...fit.transform] })),
           },
+        },
+      }),
+    setTokenCollections: (tokenIds, collections) =>
+      send({
+        body: {
+          case: "setTokenCollections",
+          value: { tokenIds: tokenIds.map((id) => BigInt(id)), collections },
         },
       }),
     addVariants: (tokenId, variants) =>

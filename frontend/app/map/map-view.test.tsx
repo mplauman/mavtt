@@ -412,7 +412,7 @@ test("a map can't be confirmed until its preview has loaded", async () => {
   expect(onCreateScenes).not.toHaveBeenCalled();
 });
 
-const GOBLIN = { id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: "aa", transform: [100, 0, 0, 0, 100, 0, 0, 0, 1] as const }] };
+const GOBLIN = { id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: "aa", transform: [100, 0, 0, 0, 100, 0, 0, 0, 1] as const }], collections: [] };
 
 const tokenDrag = (id: string) => ({
   types: [TOKEN_DRAG_TYPE],

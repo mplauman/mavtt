@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 13;
+  PROTOCOL_VERSION_CURRENT = 14;
 }
 
 message ServerMessage {
@@ -123,6 +123,7 @@ message Token {
   double width = 4;
   double height = 5;
   repeated Variant variants = 7;
+  repeated string collections = 8;
 }
 
 message Variant {
@@ -183,6 +184,7 @@ message ClientMessage {
     AddVariants add_variants = 14;
     RemoveVariant remove_variant = 15;
     DeleteMap delete_map = 16;
+    SetTokenCollections set_token_collections = 17;
   }
 }
 
@@ -209,6 +211,7 @@ message CreateToken {
   double width = 3;
   double height = 4;
   repeated double transform = 5;
+  repeated string collections = 6;
 }
 
 message SizeToken {
@@ -237,6 +240,11 @@ message AddVariants {
 message RemoveVariant {
   uint64 token_id = 1;
   uint64 variant_id = 2;
+}
+
+message SetTokenCollections {
+  repeated uint64 token_ids = 1;
+  repeated string collections = 2;
 }
 
 message DeleteToken {
