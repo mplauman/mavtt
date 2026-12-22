@@ -15,8 +15,18 @@
 | User         | `root` (`0:0`)            |
 
 No database, external services, or secrets are required. `MODELS_DIR` is
-optional; when no ONNX model is present under `hvj/<YYYYMMDD>/`, automatic
-grid estimation is disabled ([decision](decisions/2026-12-21-grid-estimation.md)).
+optional; see [Models](#models) for the bundle layout.
+
+## Models
+
+`MODELS_DIR` is an optional directory for ML model bundles, disabled cleanly
+when missing or empty.
+
+- **Layout:** Versioned bundles live under `<contract>/<YYYYMMDD>/`; see
+  [decision](decisions/2026-12-21-grid-estimation.md)
+  - Each directory holds the model file and an optional config/metrics sidecar
+- **Discovery:** The backend loads the newest 8-digit `YYYYMMDD` directory for
+  its contract at startup
 
 ## Kubernetes requirements
 

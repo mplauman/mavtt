@@ -388,3 +388,7 @@ Code for the protobuf schema in [`proto/`](../proto) is generated, never
 committed: the backend's [`build.rs`](../backend/build.rs) generates Rust on
 every build, and `npm run generate` (run before `dev`, `test`, `typecheck`
 and `build`) generates TypeScript into `frontend/gen/`.
+
+`make train` runs the [`ml/`](../ml/README.md) pipeline and promotes local
+model bundles into `ml/out/promoted/`, which [compose.yaml](../compose.yaml)
+mounts read-only at `/models` in `make dev`.
