@@ -20,11 +20,18 @@ pub struct GridEstimator {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub struct GridEstimate {
+    pub transform: [f64; 9],
+    pub confidence: f64,
+}
+
+#[derive(Debug, Clone, Copy)]
 pub struct SolverResult {
     pub dx: f64,
     pub dy: f64,
     pub ox: f64,
     pub oy: f64,
+    pub confidence: f64,
     pub is_valid: bool,
 }
 
@@ -46,7 +53,7 @@ impl GridEstimator {
         }
     }
 
-    pub fn estimate(&self, image_bytes: &[u8]) -> Option<[f64; 9]> {
+    pub fn estimate(&self, image_bytes: &[u8]) -> Option<GridEstimate> {
         let img = image::load_from_memory(image_bytes).ok()?;
         let (orig_w, orig_h) = img.dimensions();
         if orig_w == 0 || orig_h == 0 {
@@ -84,17 +91,20 @@ impl GridEstimator {
 
         let sx = f64::from(orig_w) / (INFER_SIZE as f64);
         let sy = f64::from(orig_h) / (INFER_SIZE as f64);
-        Some([
-            res.dx * sx,
-            0.0,
-            res.ox * sx,
-            0.0,
-            res.dy * sy,
-            res.oy * sy,
-            0.0,
-            0.0,
-            1.0,
-        ])
+        Some(GridEstimate {
+            transform: [
+                res.dx * sx,
+                0.0,
+                res.ox * sx,
+                0.0,
+                res.dy * sy,
+                res.oy * sy,
+                0.0,
+                0.0,
+                1.0,
+            ],
+            confidence: res.confidence,
+        })
     }
 }
 
@@ -154,6 +164,7 @@ pub fn solve_hvj(hvj: &[f32], width: usize, height: usize) -> SolverResult {
         dy,
         ox,
         oy,
+        confidence,
         is_valid: confidence >= CONFIDENCE_THRESHOLD,
     }
 }

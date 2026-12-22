@@ -14,6 +14,7 @@ use std::{
 use tokio::sync::{broadcast, watch};
 
 use crate::{
+    grid_estimator::GridEstimate,
     images::{Images, Kind},
     proto::{
         self, GridChanged, MapAdded, MapAsset, MapDeleted, MapRef, Move, NewVariant, PlaceToken,
@@ -100,6 +101,7 @@ struct MapEntry {
     name: String,
     grid: Grid,
     estimated_transform: Option<[f64; 9]>,
+    estimated_confidence: Option<f64>,
     grid_edited: bool,
 }
 
@@ -108,7 +110,7 @@ impl MapEntry {
         if self.grid == grid {
             return false;
         }
-        if self.estimated_transform.is_some() && self.grid.transform != grid.transform {
+        if self.grid.transform != grid.transform {
             self.grid_edited = true;
         }
         self.grid = grid;
@@ -303,11 +305,16 @@ impl State {
                 let estimated_transform = (!map.estimated_transform.is_empty())
                     .then(|| parse_transform(&map.estimated_transform))
                     .flatten();
+                let estimated_confidence = estimated_transform.and(
+                    map.estimated_confidence
+                        .filter(|c| c.is_finite() && (0.0..=1.0).contains(c)),
+                );
                 let entry = MapEntry {
                     name: map.name,
                     grid: grid.unwrap_or_default(),
                     estimated_transform,
-                    grid_edited: estimated_transform.is_some() && map.grid_edited,
+                    estimated_confidence,
+                    grid_edited: map.grid_edited,
                 };
                 (id, entry)
             })
@@ -319,6 +326,7 @@ impl State {
                     name: String::new(),
                     grid: Grid::default(),
                     estimated_transform: None,
+                    estimated_confidence: None,
                     grid_edited: false,
                 }
             });
@@ -403,6 +411,7 @@ impl State {
                             .estimated_transform
                             .map(|t| t.to_vec())
                             .unwrap_or_default(),
+                        estimated_confidence: map.estimated_confidence,
                         grid_edited: map.grid_edited,
                     });
                     (id, map)
@@ -755,12 +764,23 @@ impl State {
         &mut self,
         id: [u8; 32],
         name: &str,
-        transform: Option<[f64; 9]>,
+        estimate: Option<GridEstimate>,
     ) -> Vec<Event> {
         let Entry::Vacant(entry) = self.maps.entry(id) else {
             return Vec::new();
         };
-        let estimated_transform = transform.and_then(|v| parse_transform(&v));
+        let (estimated_transform, estimated_confidence) = match estimate {
+            Some(est) => match parse_transform(&est.transform) {
+                Some(t) => (
+                    Some(t),
+                    est.confidence
+                        .is_finite()
+                        .then(|| est.confidence.clamp(0.0, 1.0)),
+                ),
+                None => (None, None),
+            },
+            None => (None, None),
+        };
         let mut grid = Grid::default();
         if let Some(t) = estimated_transform {
             grid.transform = t;
@@ -769,6 +789,7 @@ impl State {
             name: clean_asset_name(name).unwrap_or_default(),
             grid,
             estimated_transform,
+            estimated_confidence,
             grid_edited: false,
         });
         let added = map.to_proto(&id);
@@ -1157,10 +1178,10 @@ impl Room {
         &self,
         id: [u8; 32],
         name: &str,
-        transform: Option<[f64; 9]>,
+        estimate: Option<GridEstimate>,
     ) -> bool {
         let mut state = self.write();
-        let events = state.add_map_with_transform(id, name, transform);
+        let events = state.add_map_with_transform(id, name, estimate);
         self.publish(&mut state, events);
         self.save_soon(&state);
         state.scenes.iter().any(|s| s.map_id == id)
@@ -1753,8 +1774,11 @@ mod tests {
     }
 
     #[test]
-    fn grid_edited_tracks_human_changes_to_estimated_transforms_only() {
-        let estimate = [48.0, 0.0, 4.0, 0.0, 48.0, 6.0, 0.0, 0.0, 1.0];
+    fn grid_edited_tracks_human_transform_changes() {
+        let estimate = GridEstimate {
+            transform: [48.0, 0.0, 4.0, 0.0, 48.0, 6.0, 0.0, 0.0, 1.0],
+            confidence: 0.72,
+        };
         let corrected = [50.0, 0.0, 2.0, 0.0, 50.0, 3.0, 0.0, 0.0, 1.0];
         let mut state = State::default();
         state.add_map_with_transform(MAP, "Crypt", Some(estimate));
@@ -1766,48 +1790,83 @@ mod tests {
         assert!(!state.maps.get(&MAP).unwrap().grid_edited);
         assert_eq!(
             state.maps.get(&MAP).unwrap().estimated_transform,
-            Some(estimate)
+            Some(estimate.transform)
+        );
+        assert_eq!(
+            state.maps.get(&MAP).unwrap().estimated_confidence,
+            Some(estimate.confidence)
         );
 
-        // Changing transform marks edited while keeping the original estimate.
+        // Changing transform marks edited while keeping the original estimate and confidence.
         let mut updated = toggled;
         updated.transform = corrected;
         state.set_grid(&MAP, &updated.to_proto());
         let entry = state.maps.get(&MAP).unwrap();
         assert!(entry.grid_edited);
-        assert_eq!(entry.estimated_transform, Some(estimate));
+        assert_eq!(entry.estimated_transform, Some(estimate.transform));
+        assert_eq!(entry.estimated_confidence, Some(estimate.confidence));
         assert_eq!(entry.grid.transform, corrected);
 
-        // Round-trip through StoredMap preserves both transforms and the flag.
+        // A manual map (no machine estimate) also tracks transform edits,
+        // without setting estimated_transform or estimated_confidence, and ignores show-only changes.
+        let manual_id = [8; 32];
+        state.add_map(manual_id, "Manual");
+        let mut manual_toggled = state.maps.get(&manual_id).unwrap().grid.clone();
+        manual_toggled.show = true;
+        state.set_grid(&manual_id, &manual_toggled.to_proto());
+        assert!(!state.maps.get(&manual_id).unwrap().grid_edited);
+
+        let mut manual_grid = manual_toggled;
+        manual_grid.transform = corrected;
+        state.set_grid(&manual_id, &manual_grid.to_proto());
+        let manual_entry = state.maps.get(&manual_id).unwrap();
+        assert!(manual_entry.grid_edited);
+        assert_eq!(manual_entry.estimated_transform, None);
+        assert_eq!(manual_entry.estimated_confidence, None);
+
+        // Round-trip through StoredMap preserves transforms, confidence, and grid_edited.
         let batch = state.take_batch().unwrap();
-        let (_, Some(stored_map)) = batch.maps.into_iter().next().unwrap() else {
-            panic!("expected stored map");
-        };
-        assert!(stored_map.grid_edited);
-        assert_eq!(stored_map.estimated_transform, estimate.to_vec());
+        let stored: HashMap<[u8; 32], StoredMap> = batch
+            .maps
+            .into_iter()
+            .filter_map(|(id, map)| map.map(|m| (id, m)))
+            .collect();
+        assert!(stored[&MAP].grid_edited);
+        assert_eq!(
+            stored[&MAP].estimated_transform,
+            estimate.transform.to_vec()
+        );
+        assert_eq!(stored[&MAP].estimated_confidence, Some(estimate.confidence));
+        assert!(stored[&manual_id].grid_edited);
+        assert!(stored[&manual_id].estimated_transform.is_empty());
+        assert_eq!(stored[&manual_id].estimated_confidence, None);
+
         let (restored, _) = State::restore(
             Saved {
                 room: Some(batch.room),
-                maps: vec![(MAP, stored_map)],
+                maps: vec![
+                    (MAP, stored[&MAP].clone()),
+                    (manual_id, stored[&manual_id].clone()),
+                ],
                 ..Saved::default()
             },
-            vec![MAP],
+            vec![MAP, manual_id],
             Vec::new(),
         );
         let restored_entry = restored.maps.get(&MAP).unwrap();
         assert!(restored_entry.grid_edited);
-        assert_eq!(restored_entry.estimated_transform, Some(estimate));
+        assert_eq!(restored_entry.estimated_transform, Some(estimate.transform));
+        assert_eq!(
+            restored_entry.estimated_confidence,
+            Some(estimate.confidence)
+        );
         assert_eq!(restored_entry.grid.transform, corrected);
 
-        // A manual map (no machine estimate) never sets grid_edited.
-        let manual_id = [8; 32];
-        state.add_map(manual_id, "Manual");
-        let mut manual_grid = state.maps.get(&manual_id).unwrap().grid.clone();
-        manual_grid.transform = corrected;
-        state.set_grid(&manual_id, &manual_grid.to_proto());
-        let manual_entry = state.maps.get(&manual_id).unwrap();
-        assert!(!manual_entry.grid_edited);
-        assert_eq!(manual_entry.estimated_transform, None);
+        let restored_manual = restored.maps.get(&manual_id).unwrap();
+        assert!(restored_manual.grid_edited);
+        assert_eq!(restored_manual.estimated_transform, None);
+        assert_eq!(restored_manual.estimated_confidence, None);
+        assert_eq!(restored_manual.grid.transform, corrected);
     }
 
     #[test]

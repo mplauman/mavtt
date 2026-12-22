@@ -1,7 +1,7 @@
 # Grid estimation in the backend
 
 Date: 2026-12-21
-Status: Accepted
+Status: Accepted (Refined)
 
 ## Context
 
@@ -22,10 +22,11 @@ alignment when no model is mounted or confidence is low.
   deterministic `solve_hvj` post-processor run inside `spawn_blocking` when a
   map is uploaded. Low-confidence predictions fall back to identity (`Grid::default()`).
 - **Correction tracking in `StoredMap`:** When a map receives a machine
-  estimate, `estimated_transform` preserves it alongside `grid`. `grid_edited`
-  is set to `true` only when a human subsequently changes a machine-estimated
-  transform, preserving both the original estimate and the final transform for
-  future training without logging every intermediate edit.
+  estimate, `estimated_transform` and `estimated_confidence` preserve it
+  alongside `grid`. `grid_edited` is set to `true` whenever a human changes
+  `grid.transform` (whether or not a machine estimate was present), preserving
+  both any original estimate/confidence and the final transform for future
+  training without logging every intermediate edit.
 - **Local dev integration:** `compose.yaml` mounts `./ml/out/promoted` onto
   `/models:ro` for `backend`.
 

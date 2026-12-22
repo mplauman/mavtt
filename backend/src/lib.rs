@@ -17,7 +17,7 @@ mod room;
 mod store;
 mod ws;
 
-use grid_estimator::GridEstimator;
+use grid_estimator::{GridEstimate, GridEstimator};
 use images::Kind;
 use room::Room;
 
@@ -176,12 +176,12 @@ async fn put_map(
     RawQuery(query): RawQuery,
     bytes: Bytes,
 ) -> Response {
-    let (id, transform) = match store_map(&state, bytes).await {
+    let (id, estimate) = match store_map(&state, bytes).await {
         Ok(res) => res,
         Err(status) => return status.into_response(),
     };
     let name = query.as_deref().and_then(name_param).unwrap_or_default();
-    let has_scene = state.room.add_map_with_transform(id, &name, transform);
+    let has_scene = state.room.add_map_with_transform(id, &name, estimate);
     protobuf(proto::MapUploaded {
         map: Some(proto::MapRef { id: id.to_vec() }),
         has_scene,
@@ -191,15 +191,15 @@ async fn put_map(
 async fn store_map(
     state: &AppState,
     bytes: Bytes,
-) -> Result<([u8; 32], Option<[f64; 9]>), StatusCode> {
+) -> Result<([u8; 32], Option<GridEstimate>), StatusCode> {
     image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
     let room = state.room.clone();
     let estimator = state.estimator.clone();
     tokio::task::spawn_blocking(move || {
         let id: [u8; 32] = Sha256::digest(&bytes).into();
         room.store_image(Kind::Map, &id, &bytes)?;
-        let transform = estimator.as_deref().and_then(|est| est.estimate(&bytes));
-        Ok((id, transform))
+        let estimate = estimator.as_deref().and_then(|est| est.estimate(&bytes));
+        Ok((id, estimate))
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?

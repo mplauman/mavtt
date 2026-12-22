@@ -18,6 +18,7 @@ message StoredMap {
   string name = 2;
   repeated double estimated_transform = 3;
   bool grid_edited = 4;
+  optional double estimated_confidence = 5;
 }
 
 message StoredScene {
