@@ -45,7 +45,9 @@ docker run -p 8080:8080 -v mavtt-data:/data mavtt
 ```
 
 Then open http://localhost:8080. Scenes, maps and tokens are kept in the
-`/data` volume.
+`/data` volume. See [docs/deployment.md](docs/deployment.md) for Kubernetes
+setup and environment variables, and [docs/](docs/README.md) for architecture
+and metrics.
 
 ## Implementation
 

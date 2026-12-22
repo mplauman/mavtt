@@ -8,6 +8,7 @@ Each area has its own `AGENTS.md`. **Always** read it when starting work there.
 
 - `frontend/` - [Next.js/TS web application](frontend/AGENTS.md)
 - `backend/` - [Rust server](backend/AGENTS.md)
+- `proto/` - [shared protobuf schema](proto/AGENTS.md)
 - `docs/` - [Architecture and runbooks](docs/README.md)
 - `roadmap/` - [Planned work, inbox and unreviewed proposals](roadmap/AGENTS.md)
 - `ml/` - [Machine learning pipelines](ml/AGENTS.md)
@@ -46,8 +47,9 @@ The backend is single-instance [by design](docs/decisions/2026-12-12-deployment-
 
 Run from the repo root. See the [Makefile](Makefile) for the full list.
 
-- `make check` - format, lint, type-check and build
-- `make test` - run all tests
+- `make check` - format, lint, type-check and build (`backend/` and `frontend/`)
+- `make test` - run `backend/` and `frontend/` tests (`ml/` uses its own checks
+  in [ml/AGENTS.md](ml/AGENTS.md))
 - `make dev` - run at http://localhost:8080, reloading the frontend as it's
   edited; the backend doesn't reload, so changes to it or the protobuf schema
   need `make down && make dev`
