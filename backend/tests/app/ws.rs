@@ -5,9 +5,9 @@ use mavtt::proto::{
     AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene, DeleteToken,
     Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapDeleted, MapRef, MapUploaded, Move,
     MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
-    ProtocolVersion, RemoveToken, RemoveVariant, Ripple, Scene, SceneAdded, SceneChanged,
-    SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SetTokenCollections, SizeToken,
-    Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
+    ProtocolVersion, RemoveToken, RemoveVariant, RenameToken, Ripple, Scene, SceneAdded,
+    SceneChanged, SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SetTokenCollections,
+    SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
     TokenUploaded, TokensMoved, Variant, VariantFit, client_message, server_message::Body,
 };
 use prost::Message as _;
@@ -1262,7 +1262,7 @@ fn tokens_keep_their_size_and_fit() {
         width: 2.0,
         height: 2.0,
         transform: IDENTITY.to_vec(),
-        collections: Vec::new(),
+        ..CreateToken::default()
     });
 
     let owlbear = Token {
@@ -1676,6 +1676,34 @@ fn unusable_or_unchanged_sizes_and_unknown_tokens_are_ignored() {
 }
 
 #[test]
+fn renaming_a_token_tells_everyone_and_sticks() {
+    let server = room_with_a_token();
+    let mut renamer = server.connect();
+    let mut observer = server.connect();
+    renamer.next();
+    observer.next();
+
+    renamer.ask(client_message::Body::RenameToken(RenameToken {
+        token_id: 1,
+        name: "  Goblin Boss ".to_owned(),
+    }));
+
+    let changed = Token {
+        variants: vec![variant(1, PNG, &SQUARES)],
+        ..token(1, PNG, "Goblin Boss")
+    };
+    let message = body(Body::TokenChanged(TokenChanged {
+        token: Some(changed.clone()),
+    }));
+    assert_eq!(renamer.next(), message);
+    assert_eq!(observer.next(), message);
+    let Some(Body::Snapshot(snapshot)) = server.connect().next().body else {
+        panic!("expected a snapshot");
+    };
+    assert_eq!(snapshot.tokens, [changed]);
+}
+
+#[test]
 fn deleting_a_token_removes_it_its_image_and_its_placements_everywhere() {
     let server = room_with_a_token();
     let mut client = server.connect();
@@ -2009,6 +2037,7 @@ fn setting_token_collections_normalizes_and_broadcasts_changed_tokens() {
         height: 1.0,
         transform: SQUARES.to_vec(),
         collections: vec!["  Beasts ".to_owned(), "beasts".to_owned(), "".to_owned()],
+        ..CreateToken::default()
     });
     let wolf = Token {
         collections: vec!["Beasts".to_owned()],

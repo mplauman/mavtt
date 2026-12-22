@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, isDrag } from "./assets";
+import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, guessTokenName, isDrag } from "./assets";
 
 const transfer = (types: string[], data: Record<string, string> = {}) =>
   ({ types, getData: (type: string) => data[type] ?? "" }) as unknown as DataTransfer;
@@ -15,6 +15,20 @@ test("asset names come from file names, without the extension", () => {
 test("asset names are cut to 64 characters", () => {
   expect(assetName(`${"é".repeat(70)}.jpg`)).toBe("é".repeat(64));
   expect(assetName(`${"x".repeat(63)} tail.png`)).toBe("x".repeat(63));
+});
+
+test("guesses capitalized English token names from filenames", () => {
+  expect(guessTokenName("goblin-archer.png")).toBe("Goblin Archer");
+  expect(guessTokenName("goblin_archer.webp")).toBe("Goblin Archer");
+  expect(guessTokenName("GOBLIN_ARCHER.png")).toBe("Goblin Archer");
+  expect(guessTokenName("goblinArcher.png")).toBe("Goblin Archer");
+  expect(guessTokenName("GoblinArcher.png")).toBe("Goblin Archer");
+  expect(guessTokenName("NPCGuard.png")).toBe("Npc Guard");
+  expect(guessTokenName("knight_of_the_realm.png")).toBe("Knight of the Realm");
+  expect(guessTokenName("the-goblin-king.jpg")).toBe("The Goblin King");
+  expect(guessTokenName("lord.of.rings.png")).toBe("Lord of Rings");
+  expect(guessTokenName(".png")).toBe("");
+  expect(guessTokenName(`${"a-".repeat(40)}tail.png`).length).toBeLessThanOrEqual(64);
 });
 
 test("tells asset drags apart from each other and from file drags", () => {

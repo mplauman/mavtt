@@ -187,6 +187,7 @@ test("images dropped on the rail are claimed, sized, then made tokens", async ()
   expect(onCreateToken).toHaveBeenCalledWith({
     imageId: new Uint8Array([5]),
     name: "Goblin",
+    estimatedName: "Goblin",
     width: 1,
     height: 1,
     transform: fittedTransform(PREVIEW_CAMERA, 1),
@@ -228,7 +229,9 @@ test("steps through several new images, leaving skipped and known ones out", asy
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
 
   expect(onCreateToken).toHaveBeenCalledTimes(1);
-  expect(onCreateToken).toHaveBeenCalledWith(expect.objectContaining({ imageId: new Uint8Array([3]), name: "c" }));
+  expect(onCreateToken).toHaveBeenCalledWith(
+    expect.objectContaining({ imageId: new Uint8Array([3]), name: "C", estimatedName: "C" }),
+  );
   vi.unstubAllGlobals();
 });
 
@@ -715,5 +718,40 @@ test("expanded token tile collections popover updates collections without fetchi
 
   expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["Monsters", "NPCs"]);
   expect(fetch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+test("editing a token sends onRenameToken only when the name changes", async () => {
+  stubResizeObserver();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(new Blob(["token"], { type: "image/png" }), { status: 200 })),
+  );
+  const onSizeToken = vi.fn();
+  const onRenameToken = vi.fn();
+  render(
+    <AssetRail
+      scenes={[]}
+      current={null}
+      tokens={COLLECTION_TOKENS}
+      onSizeToken={onSizeToken}
+      onRenameToken={onRenameToken}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  // Unchanged name -> only onSizeToken
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
+  expect(onSizeToken).toHaveBeenCalledTimes(1);
+  expect(onRenameToken).not.toHaveBeenCalled();
+
+  // Changed name -> both onSizeToken and onRenameToken
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Token name" }), { target: { value: "Goblin Boss" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+  expect(onSizeToken).toHaveBeenCalledTimes(2);
+  expect(onRenameToken).toHaveBeenCalledWith("t1", "Goblin Boss");
   vi.unstubAllGlobals();
 });

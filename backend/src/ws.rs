@@ -124,6 +124,7 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                             connection.room.create_token(&NewToken {
                                 image_id: &create.image_id,
                                 name: &create.name,
+                                estimated_name: &create.estimated_name,
                                 width: create.width,
                                 height: create.height,
                                 transform: &create.transform,
@@ -151,6 +152,10 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                             connection
                                 .room
                                 .set_token_collections(&set.token_ids, &set.collections);
+                            None
+                        }
+                        Some(client_message::Body::RenameToken(rename)) => {
+                            connection.room.rename_token(rename.token_id, &rename.name);
                             None
                         }
                         Some(client_message::Body::AddVariants(add)) => {
@@ -220,6 +225,7 @@ fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
         Some(client_message::Body::MoveTokens(_)) => "move_tokens",
         Some(client_message::Body::SizeToken(_)) => "size_token",
         Some(client_message::Body::SetTokenCollections(_)) => "set_token_collections",
+        Some(client_message::Body::RenameToken(_)) => "rename_token",
         Some(client_message::Body::AddVariants(_)) => "add_variants",
         Some(client_message::Body::RemoveVariant(_)) => "remove_variant",
         Some(client_message::Body::DeleteToken(_)) => "delete_token",

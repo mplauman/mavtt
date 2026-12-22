@@ -75,6 +75,7 @@ class FakeSocket {
       this.tokens.push({ imageId, name, width, height, transform, collections });
     } else if (
       message.body.case === "sizeToken" ||
+      message.body.case === "renameToken" ||
       message.body.case === "setTokenCollections" ||
       message.body.case === "addVariants" ||
       message.body.case === "removeVariant" ||
@@ -1096,6 +1097,13 @@ test("resizes tokens and follows them as they change", () => {
     case: "setTokenCollections",
     tokenIds: [BigInt(7)],
     collections: ["Beasts", "Undead"],
+  });
+
+  room.renameToken("7", "Goblin Boss");
+  expect(latest().library.at(-1)).toEqual({
+    case: "renameToken",
+    tokenId: BigInt(7),
+    name: "Goblin Boss",
   });
 
   latest().receive({

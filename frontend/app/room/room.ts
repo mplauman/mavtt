@@ -40,6 +40,7 @@ export type Placed = { id: string; tokenId: string; variantId: string; x: number
 export type NewToken = {
   imageId: Uint8Array;
   name: string;
+  estimatedName?: string;
   width: number;
   height: number;
   transform: Matrix;
@@ -80,6 +81,7 @@ export type Room = {
   showScene(id: string): void;
   createToken(token: NewToken): void;
   sizeToken(tokenId: string, fit: TokenFit): void;
+  renameToken(tokenId: string, name: string): void;
   setTokenCollections(tokenIds: string[], collections: string[]): void;
   addVariants(tokenId: string, variants: NewVariant[]): void;
   removeVariant(tokenId: string, variantId: string): void;
@@ -532,7 +534,12 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
       send({
         body: {
           case: "createToken",
-          value: { ...token, transform: [...token.transform], collections: token.collections ?? [] },
+          value: {
+            ...token,
+            estimatedName: token.estimatedName ?? "",
+            transform: [...token.transform],
+            collections: token.collections ?? [],
+          },
         },
       }),
     sizeToken: (tokenId, { width, height, fits }) =>
@@ -545,6 +552,13 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
             height,
             fits: fits.map((fit) => ({ variantId: BigInt(fit.variantId), transform: [...fit.transform] })),
           },
+        },
+      }),
+    renameToken: (tokenId, name) =>
+      send({
+        body: {
+          case: "renameToken",
+          value: { tokenId: BigInt(tokenId), name },
         },
       }),
     setTokenCollections: (tokenIds, collections) =>

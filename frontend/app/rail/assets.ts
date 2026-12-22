@@ -22,3 +22,47 @@ export function assetName(fileName: string): string {
   const base = fileName.replace(/\.[^.]*$/, "").trim();
   return Array.from(base).slice(0, MAX_ASSET_NAME_CHARS).join("").trim();
 }
+
+const MINOR_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "as",
+  "at",
+  "but",
+  "by",
+  "for",
+  "from",
+  "in",
+  "into",
+  "nor",
+  "of",
+  "on",
+  "or",
+  "the",
+  "to",
+  "with",
+]);
+
+/** Convert a filename (kebab-case, snake_case, camelCase, PascalCase, etc.) into a capitalized English phrase. */
+export function guessTokenName(fileName: string): string {
+  const stem = fileName.replace(/\.[^.]*$/, "").trim();
+  if (!stem) return "";
+  const separated = stem
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/[-_.\s]+/g, " ")
+    .trim();
+  if (!separated) return "";
+  const words = separated.split(" ");
+  const phrased = words
+    .map((word, index) => {
+      const lower = word.toLowerCase();
+      if (index > 0 && index < words.length - 1 && MINOR_WORDS.has(lower)) {
+        return lower;
+      }
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+  return Array.from(phrased).slice(0, MAX_ASSET_NAME_CHARS).join("").trim();
+}

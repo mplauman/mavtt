@@ -21,11 +21,12 @@ vi.mock("../map/map-canvas", async () => {
 
 const img = (name: string) => new File(["x"], name, { type: "image/png" });
 
-test("shares selected collections across a dropped batch and hides picker for fixed-size variants", () => {
+test("shares selected collections across a dropped batch, keeps per-token names, and hides pickers for fixed-size variants", () => {
   const onConfirm = vi.fn();
   render(
     <TokenDialog
       images={[img("a.png"), img("b.png")]}
+      initialNames={["Goblin Archer", "Orc Brute"]}
       initialCollections={["Monsters"]}
       suggestions={["Monsters", "NPCs"]}
       onConfirm={onConfirm}
@@ -33,20 +34,25 @@ test("shares selected collections across a dropped batch and hides picker for fi
     />,
   );
 
+  const nameInput = screen.getByRole("textbox", { name: "Token name" });
+  expect(nameInput).toHaveValue("Goblin Archer");
+  fireEvent.change(nameInput, { target: { value: "Sneaky Goblin" } });
+
   expect(screen.getByRole("button", { name: "Remove Monsters" })).toBeInTheDocument();
   const input = screen.getByRole("textbox", { name: "Collections" });
   fireEvent.focus(input);
   fireEvent.click(screen.getByRole("button", { name: "NPCs" }));
 
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(screen.getByRole("textbox", { name: "Token name" })).toHaveValue("Orc Brute");
   expect(screen.getByRole("button", { name: "Remove Monsters" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Remove NPCs" })).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-  expect(onConfirm).toHaveBeenCalledWith(expect.any(Array), ["Monsters", "NPCs"]);
+  expect(onConfirm).toHaveBeenCalledWith(expect.any(Array), ["Monsters", "NPCs"], ["Sneaky Goblin", "Orc Brute"]);
 });
 
-test("hides collection picker when adding fixed-size variants", () => {
+test("hides collection and name inputs when adding fixed-size variants", () => {
   render(
     <TokenDialog
       images={[img("a.png")]}
@@ -57,6 +63,7 @@ test("hides collection picker when adding fixed-size variants", () => {
   );
 
   expect(screen.queryByRole("textbox", { name: "Collections" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("textbox", { name: "Token name" })).not.toBeInTheDocument();
 });
 
 test("uses preview square size for the sizing grid and fills the view for the biggest size", () => {

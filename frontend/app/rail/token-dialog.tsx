@@ -11,6 +11,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { type Camera } from "../map/camera";
@@ -18,6 +20,7 @@ import { cameraFor } from "../map/align";
 import { IDENTITY, type Matrix } from "../map/grid";
 import { gridOverlay } from "../map/grid-overlay";
 import { MapCanvas } from "../map/map-canvas";
+import { MAX_ASSET_NAME_CHARS } from "./assets";
 import { CollectionPicker } from "./collection-picker";
 import {
   PREVIEW_PX,
@@ -40,9 +43,10 @@ type Props = {
   images: Blob[];
   squares?: number;
   fits?: { squares: number; transforms: Matrix[] };
+  initialNames?: string[];
   initialCollections?: string[];
   suggestions?: string[];
-  onConfirm: (sized: Sizing<Blob>[], collections: string[]) => void;
+  onConfirm: (sized: Sizing<Blob>[], collections: string[], names: string[]) => void;
   onCancel: () => void;
 };
 
@@ -50,6 +54,7 @@ export function TokenDialog({
   images,
   squares,
   fits,
+  initialNames,
   initialCollections,
   suggestions = [],
   onConfirm,
@@ -63,6 +68,7 @@ export function TokenDialog({
         )
       : startSizing(images, squares),
   );
+  const [names, setNames] = useState<string[]>(() => initialNames ?? []);
   const [collections, setCollections] = useState<string[]>(() => initialCollections ?? []);
   const camera = useRef<Camera | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -87,13 +93,22 @@ export function TokenDialog({
     setLoaded(false);
     const next = advanceSizing(drop, transform, skip);
     if (isSized(next)) {
-      onConfirm(keptTokens(next), collections);
+      const keptNames =
+        drop.size === "shared"
+          ? [names[0] ?? ""]
+          : drop.size === "each"
+            ? next.items.flatMap((entry, i) => (entry.skipped ? [] : [names[i] ?? ""]))
+            : [];
+      onConfirm(keptTokens(next), collections, keptNames);
     } else {
       setDrop(next);
     }
   };
 
   if (!item) return null;
+
+  const nameIndex = drop.size === "shared" ? 0 : drop.index;
+  const currentName = names[nameIndex] ?? "";
 
   return (
     <Dialog open onOpenChange={(open) => !open && onCancel()}>
@@ -155,7 +170,26 @@ export function TokenDialog({
           />
         </div>
         {drop.size !== "fixed" && (
-          <CollectionPicker value={collections} suggestions={suggestions} onChange={setCollections} />
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="token-name">Name</Label>
+              <Input
+                id="token-name"
+                aria-label="Token name"
+                value={currentName}
+                maxLength={MAX_ASSET_NAME_CHARS}
+                placeholder="Untitled token"
+                onChange={(event) =>
+                  setNames((prev) => {
+                    const next = [...prev];
+                    next[nameIndex] = event.target.value;
+                    return next;
+                  })
+                }
+              />
+            </div>
+            <CollectionPicker value={collections} suggestions={suggestions} onChange={setCollections} />
+          </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={onCancel}>

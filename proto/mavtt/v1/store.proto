@@ -33,4 +33,6 @@ message StoredToken {
   double height = 3;
   repeated Variant variants = 4;
   repeated string collections = 5;
+  string estimated_name = 6;
+  bool name_edited = 7;
 }

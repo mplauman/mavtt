@@ -163,11 +163,13 @@ scene, or with the map's name when a map is dragged from the Asset Rail onto
 the canvas. The server ignores it unless it holds the map, the grid, if set,
 is usable, and the name is at most 64 characters once trimmed.
 
-The client sends `CreateToken` with an uploaded token image's id, a name, its
+The client sends `CreateToken` with an uploaded token image's id, a name,
+an optional filename-guessed `estimated_name`, its
 footprint (width and height in squares), a transform from footprint points
 to image pixels, and collection tags for each image dropped on the Asset Rail
 that has no token yet, once the sizing dialog is confirmed; the token gets one
-variant. The server ignores it unless it holds the image, the image has no
+variant, and `StoredToken` preserves `estimated_name` alongside `name` and
+whether the name was edited (`name_edited`). The server ignores it unless it holds the image, the image has no
 token, the name is at most 64 characters once trimmed, the width and height are
 finite numbers above 0, and the transform is usable as a grid's is.
 Collection tags are trimmed, empty tags dropped, limited to 64 characters, and
@@ -192,6 +194,11 @@ The client sends `SetTokenCollections` with token ids and collection tags to
 replace those tokens' collections. The server normalizes the tags like
 `CreateToken` and emits `TokenChanged` for each existing token whose
 normalized collections changed.
+
+The client sends `RenameToken` with a token's id and new name when a token is
+renamed in the Asset Rail. The server cleans the name like `CreateToken`,
+ignores unknown or unchanged names, marks `name_edited` in `StoredToken` while
+preserving `estimated_name`, and emits `TokenChanged`.
 
 The client sends `DeleteToken`, `DeleteScene` or `DeleteMap` with an id once a
 deletion is confirmed in the Asset Rail. The server ignores ids it doesn't
@@ -291,21 +298,21 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   several variants also shows their count, which opens a flyout listing them;
   removing one asks to confirm the same way.
   [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene, map and
-  token drag types, kept apart from desktop file drops, and names assets after
-  their files;
+  token drag types, kept apart from desktop file drops, names assets after
+  their files, and guesses capitalized English token names from filenames;
   [`tokens.ts`](../frontend/app/rail/tokens.ts) uploads dropped images
 - [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
   token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
-  Confirm wait for the preview to load): pick a
+  Confirm wait for the preview to load): edit each token's guessed name, pick a
   size from ½×½ to 4×4 (1×1 by default), pick or create collection tags shared
   across the dropped batch (pre-filled from the rail's active collection focus)
   using [`CollectionPicker`](../frontend/app/rail/collection-picker.tsx), and
   pan and zoom the image under
   a grid with the footprint outlined in the middle of the preview. New
-  variants keep their token's size and omit the collection picker. Editing a
+  variants keep their token's size and omit the name and collection inputs. Editing a
   token steps through its
   variants, without Skip, starting from each one's fit, at one size for all,
-  and lets you update its collections alongside size and fit.
+  and lets you update its name and collections alongside size and fit.
   [`token-size.ts`](../frontend/app/rail/token-size.ts) turns the preview's
   camera into the token's transform and holds the dialog's steps,
   independent of React

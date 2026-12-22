@@ -143,6 +143,8 @@ struct VariantEntry {
 struct TokenEntry {
     id: u64,
     name: String,
+    estimated_name: Option<String>,
+    name_edited: bool,
     width: f64,
     height: f64,
     variants: Vec<VariantEntry>,
@@ -179,6 +181,8 @@ impl TokenEntry {
             height: self.height,
             variants: self.variant_protos(),
             collections: self.collections.clone(),
+            estimated_name: self.estimated_name.clone().unwrap_or_default(),
+            name_edited: self.name_edited,
         }
     }
 
@@ -197,6 +201,8 @@ impl TokenEntry {
         (!variants.is_empty()).then_some(Self {
             id,
             name: stored.name,
+            estimated_name: (!stored.estimated_name.is_empty()).then_some(stored.estimated_name),
+            name_edited: stored.name_edited,
             width: stored.width,
             height: stored.height,
             variants,
@@ -212,6 +218,7 @@ impl TokenEntry {
 pub struct NewToken<'a> {
     pub image_id: &'a [u8],
     pub name: &'a str,
+    pub estimated_name: &'a str,
     pub width: f64,
     pub height: f64,
     pub transform: &'a [f64],
@@ -619,10 +626,14 @@ impl State {
         let Some(image_id) = self.usable_image(new.image_id) else {
             return Vec::new();
         };
+        let estimated_name = clean_asset_name(new.estimated_name).filter(|s| !s.is_empty());
+        let name_edited = estimated_name.as_ref().is_some_and(|est| est != &name);
         let variant = self.new_variant(image_id, transform);
         let token = TokenEntry {
             id: self.next_token,
             name,
+            estimated_name,
+            name_edited,
             width: new.width,
             height: new.height,
             variants: vec![variant],
@@ -686,6 +697,24 @@ impl State {
             }
         }
         events
+    }
+
+    fn rename_token(&mut self, token_id: u64, raw_name: &str) -> Vec<Event> {
+        let Some(name) = clean_asset_name(raw_name) else {
+            return Vec::new();
+        };
+        let Some(token) = self.tokens.iter_mut().find(|t| t.id == token_id) else {
+            return Vec::new();
+        };
+        if token.name == name {
+            return Vec::new();
+        }
+        token.name = name;
+        token.name_edited = true;
+        self.dirty.tokens.insert(token.id);
+        vec![Event::to_all(Body::TokenChanged(TokenChanged {
+            token: Some(token.to_proto()),
+        }))]
     }
 
     fn add_variants(&mut self, token_id: u64, new: &[NewVariant]) -> Vec<Event> {
@@ -1267,6 +1296,10 @@ impl Room {
         self.apply(|state| state.set_token_collections(token_ids, collections));
     }
 
+    pub fn rename_token(&self, token_id: u64, name: &str) {
+        self.apply(|state| state.rename_token(token_id, name));
+    }
+
     pub fn add_variants(&self, token_id: u64, new: &[NewVariant]) {
         self.apply(|state| state.add_variants(token_id, new));
     }
@@ -1415,6 +1448,7 @@ mod tests {
         state.create_token(&NewToken {
             image_id: &IMAGE,
             name: "Hero",
+            estimated_name: "",
             width: 1.0,
             height: 1.0,
             transform: &[],
@@ -1950,6 +1984,7 @@ mod tests {
         state.create_token(&NewToken {
             image_id: &OTHER_IMAGE,
             name: "Goblin",
+            estimated_name: "",
             width: 1.0,
             height: 1.0,
             transform: &[],
@@ -1991,5 +2026,82 @@ mod tests {
 
         let restored = TokenEntry::from_stored(1, batch.tokens[0].1.clone().unwrap()).unwrap();
         assert_eq!(restored.collections, vec!["Beasts", "Undead"]);
+    }
+
+    #[test]
+    fn token_name_editing_tracks_original_and_relabelled_names() {
+        let mut state = State::default();
+        state.token_images.insert(IMAGE);
+        state.token_images.insert(OTHER_IMAGE);
+
+        // Creating with an unchanged guessed name leaves name_edited false.
+        state.create_token(&NewToken {
+            image_id: &IMAGE,
+            name: "Goblin Archer",
+            estimated_name: "Goblin Archer",
+            width: 1.0,
+            height: 1.0,
+            transform: &[],
+            collections: &[],
+        });
+        assert!(!state.tokens[0].name_edited);
+        assert_eq!(
+            state.tokens[0].estimated_name.as_deref(),
+            Some("Goblin Archer")
+        );
+
+        // Creating with a name edited during import marks name_edited while keeping estimated_name.
+        state.create_token(&NewToken {
+            image_id: &OTHER_IMAGE,
+            name: "Sneaky Goblin",
+            estimated_name: "Goblin Rogue",
+            width: 1.0,
+            height: 1.0,
+            transform: &[],
+            collections: &[],
+        });
+        assert!(state.tokens[1].name_edited);
+        assert_eq!(
+            state.tokens[1].estimated_name.as_deref(),
+            Some("Goblin Rogue")
+        );
+        assert_eq!(state.tokens[1].name, "Sneaky Goblin");
+
+        // Renaming to the same name is a no-op.
+        state.take_batch();
+        assert!(state.rename_token(1, "  Goblin Archer ").is_empty());
+        assert!(!state.tokens[0].name_edited);
+
+        // Renaming after import marks name_edited and preserves estimated_name.
+        let events = bodies(state.rename_token(1, "  Hobgoblin Captain "));
+        assert_eq!(events.len(), 1);
+        let [(None, Body::TokenChanged(changed))] = &events[..] else {
+            panic!("unexpected events: {events:?}");
+        };
+        assert_eq!(changed.token.as_ref().unwrap().name, "Hobgoblin Captain");
+        assert!(state.tokens[0].name_edited);
+        assert_eq!(
+            state.tokens[0].estimated_name.as_deref(),
+            Some("Goblin Archer")
+        );
+
+        // Round-trip through StoredToken preserves estimated_name, name, and name_edited.
+        let batch = state.take_batch().unwrap();
+        let stored_1 = batch
+            .tokens
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .unwrap()
+            .1
+            .clone()
+            .unwrap();
+        assert_eq!(stored_1.name, "Hobgoblin Captain");
+        assert_eq!(stored_1.estimated_name, "Goblin Archer");
+        assert!(stored_1.name_edited);
+
+        let restored = TokenEntry::from_stored(1, stored_1).unwrap();
+        assert_eq!(restored.name, "Hobgoblin Captain");
+        assert_eq!(restored.estimated_name.as_deref(), Some("Goblin Archer"));
+        assert!(restored.name_edited);
     }
 }
