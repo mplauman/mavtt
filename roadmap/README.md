@@ -9,15 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **ML grid model training and ONNX export**
-  - Outcome: a trained `timm`-backed student model predicts `H`/`V`/`J`
-    heatmaps and exports to ONNX with verified PyTorch/ONNX parity and
-    end-to-end debug dumps
-  - Work: `timm` backbone and lightweight decoder, training loop, validation
-    metrics (pitch error, phase error, harmonic error rate, negative FP rate),
-    ONNX export, PyTorch/ONNX parity test, and end-to-end debug dump
-  - Decisions: student backbone/decoder architecture, loss formulation, and
-    target validation thresholds
 - [x] **ML regression gate and model publishing**
   - Outcome: candidate `.onnx` models pass a held-out regression gate against
     the baseline before local promotion under `/models/<contract>/<YYYYMMDD>/`
@@ -45,7 +36,7 @@ decisions it needs before the work starts.
   - Decisions: tokens-only scope for now (`Scene`/`MapAsset` can reuse
     `repeated string collections` later); reuse `TokenChanged` broadcasts;
     no `Store` migration needed for proto3 repeated fields
-- [ ] **Asset Rail focus popover**
+- [x] **Asset Rail focus popover**
   - Outcome: a single Focus `Popover` button at the top of the Asset Rail lets
     each browser locally filter `Tokens` to `All`, `In Scene`, or any
     collection, working in both collapsed (`w-20`) and expanded (`w-64`)

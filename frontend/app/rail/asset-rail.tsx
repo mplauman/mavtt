@@ -2,9 +2,11 @@
 
 import { cn } from "cn";
 import {
+  CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   LayersIcon,
+  ListFilterIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
   PencilIcon,
@@ -22,6 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -41,6 +44,16 @@ import type {
   TokenUsage,
 } from "../room/room";
 import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName } from "./assets";
+import {
+  type CollectionCount,
+  type RailFocus,
+  availableCollections,
+  filterTokens,
+  focusLabel,
+  loadFocus,
+  resolveFocus,
+  saveFocus,
+} from "./focus";
 import { type OpenSections, type Section, loadSections, saveSections } from "./sections";
 import { TokenDialog } from "./token-dialog";
 import { type Sizing as SizedImage, sizeLabel } from "./token-size";
@@ -51,6 +64,7 @@ type Props = {
   current: string | null;
   maps?: MapSummary[];
   tokens?: TokenSummary[];
+  inSceneTokenIds?: ReadonlySet<string>;
   onCreateToken?: (token: NewToken) => void;
   sceneGrid?: (sceneId: string) => Grid | null;
   onSetGrid?: (sceneId: string, grid: Grid) => void;
@@ -74,6 +88,8 @@ type Deleting =
   | { kind: "variant"; id: string; tokenId: string; name: string; usage: TokenUsage | null };
 
 type Sizing = { fresh: FreshImage[]; token: TokenSummary | null };
+
+const EMPTY_TOKEN_IDS: ReadonlySet<string> = new Set();
 
 const TOKEN_ID_ATTRIBUTE = "data-token-id";
 
@@ -158,6 +174,116 @@ function Variants({
             </li>
           ))}
         </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function FocusOption({
+  label,
+  count,
+  active,
+  onSelect,
+}: {
+  label: string;
+  count: number;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <Button
+      variant={active ? "secondary" : "ghost"}
+      size="sm"
+      aria-pressed={active}
+      className="w-full justify-between gap-2 px-2 font-normal"
+      onClick={onSelect}
+    >
+      <span className="flex min-w-0 items-center gap-1.5">
+        <CheckIcon className={cn("size-3.5 shrink-0", active ? "opacity-100" : "opacity-0")} />
+        <span className="truncate">{label}</span>
+      </span>
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count}</span>
+    </Button>
+  );
+}
+
+function FocusMenu({
+  focus,
+  open,
+  popoverOpen,
+  onPopoverOpenChange,
+  query,
+  onQueryChange,
+  totalCount,
+  inSceneCount,
+  collections,
+  onSelect,
+}: {
+  focus: RailFocus;
+  open: boolean;
+  popoverOpen: boolean;
+  onPopoverOpenChange: (open: boolean) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
+  totalCount: number;
+  inSceneCount: number;
+  collections: CollectionCount[];
+  onSelect: (focus: RailFocus) => void;
+}) {
+  const normalized = query.trim().toLowerCase();
+  const matches = (label: string) => !normalized || label.toLowerCase().includes(normalized);
+  const filteredCollections = collections.filter((c) => matches(c.name));
+  const label = focusLabel(focus);
+  const active = focus.kind !== "all";
+
+  return (
+    <Popover open={popoverOpen} onOpenChange={onPopoverOpenChange}>
+      <PopoverTrigger asChild>
+        <Button
+          variant={active ? "secondary" : "ghost"}
+          size={open ? "sm" : "icon-sm"}
+          aria-label={`Focus tokens: ${label}`}
+          className={cn("min-w-0", open && "max-w-44 justify-start")}
+        >
+          <ListFilterIcon />
+          {open && <span className="truncate">{label}</span>}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="left" align="start" className="w-56 gap-2 p-2">
+        <Input
+          aria-label="Filter focus"
+          placeholder="Filter…"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          className="h-7 text-xs"
+        />
+        <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto">
+          {matches("All") && (
+            <FocusOption
+              label="All"
+              count={totalCount}
+              active={focus.kind === "all"}
+              onSelect={() => onSelect({ kind: "all" })}
+            />
+          )}
+          {matches("In Scene") && (
+            <FocusOption
+              label="In Scene"
+              count={inSceneCount}
+              active={focus.kind === "in-scene"}
+              onSelect={() => onSelect({ kind: "in-scene" })}
+            />
+          )}
+          {filteredCollections.map((collection) => (
+            <FocusOption
+              key={collection.name}
+              label={collection.name}
+              count={collection.count}
+              active={focus.kind === "collection" && focus.name.toLowerCase() === collection.name.toLowerCase()}
+              onSelect={() => onSelect({ kind: "collection", name: collection.name })}
+            />
+          ))}
+        </div>
       </PopoverContent>
     </Popover>
   );
@@ -252,6 +378,7 @@ export function AssetRail({
   current,
   maps = [],
   tokens = [],
+  inSceneTokenIds = EMPTY_TOKEN_IDS,
   onCreateToken,
   sceneGrid,
   onSetGrid,
@@ -266,6 +393,9 @@ export function AssetRail({
 }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [sections, setSections] = useState<OpenSections>(() => loadSections());
+  const [focus, setFocus] = useState<RailFocus>(() => loadFocus());
+  const [focusOpen, setFocusOpen] = useState(false);
+  const [focusQuery, setFocusQuery] = useState("");
   const importing = useFileDrag();
   const [over, setOver] = useState(false);
   const [overToken, setOverToken] = useState<string | null>(null);
@@ -277,6 +407,17 @@ export function AssetRail({
   const [deleting, setDeleting] = useState<Deleting | null>(null);
   const open = expanded || importing;
   const listClass = open ? "grid grid-cols-4 gap-2" : "flex flex-col items-end gap-2";
+  const effectiveFocus = resolveFocus(focus, tokens);
+  const collections = availableCollections(tokens);
+  const inSceneCount = tokens.filter((t) => inSceneTokenIds.has(t.id)).length;
+  const visibleTokens = filterTokens(tokens, effectiveFocus, inSceneTokenIds);
+
+  const chooseFocus = (next: RailFocus) => {
+    setFocus(next);
+    saveFocus(next);
+    setFocusOpen(false);
+    setFocusQuery("");
+  };
 
   const toggle = (section: Section) => {
     const next = { ...sections, [section]: !sections[section] };
@@ -396,16 +537,33 @@ export function AssetRail({
         onDragLeave={onDragLeave}
         onDrop={onDrop}
       >
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={expanded ? "Collapse Asset Rail" : "Expand Asset Rail"}
-          aria-expanded={expanded}
-          className="mr-2"
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
-        </Button>
+        <div className={cn("flex w-full items-center gap-1", open ? "justify-between" : "justify-end")}>
+          <FocusMenu
+            focus={effectiveFocus}
+            open={open}
+            popoverOpen={focusOpen}
+            onPopoverOpenChange={(next) => {
+              setFocusOpen(next);
+              if (!next) setFocusQuery("");
+            }}
+            query={focusQuery}
+            onQueryChange={setFocusQuery}
+            totalCount={tokens.length}
+            inSceneCount={inSceneCount}
+            collections={collections}
+            onSelect={chooseFocus}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={expanded ? "Collapse Asset Rail" : "Expand Asset Rail"}
+            aria-expanded={expanded}
+            className="shrink-0"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
+          </Button>
+        </div>
         {importing && (
           <p
             className={cn(
@@ -501,62 +659,71 @@ export function AssetRail({
               open={sections.tokens || importing}
               onToggle={() => toggle("tokens")}
             >
-              <ul aria-label="Tokens" className={listClass}>
-                {tokens.map((token) => (
-                  <Asset
-                    key={token.id}
-                    name={token.name || "Untitled token"}
-                    detail={sizeLabel(token.width, token.height)}
-                    onEdit={onSizeToken && (() => editToken(token))}
-                    onDelete={
-                      onDeleteToken &&
-                      (() =>
-                        setDeleting({
-                          kind: "token",
-                          id: token.id,
-                          name: token.name || "Untitled token",
-                          usage: tokenUsage?.(token.id) ?? null,
-                        }))
-                    }
-                    extra={
-                      token.variants.length > 1 && (
-                        <Variants
-                          token={token}
-                          onRemove={
-                            onRemoveVariant &&
-                            ((variantId) =>
-                              setDeleting({
-                                kind: "variant",
-                                id: variantId,
-                                tokenId: token.id,
-                                name: token.name || "Untitled token",
-                                usage: tokenUsage?.(token.id, variantId) ?? null,
-                              }))
-                          }
-                        />
-                      )
-                    }
-                    {...{ [TOKEN_ID_ATTRIBUTE]: token.id }}
-                    draggable
-                    className={cn("cursor-grab active:cursor-grabbing", overToken === token.id && "ring-2 ring-primary")}
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData(TOKEN_DRAG_TYPE, token.id);
-                      event.dataTransfer.effectAllowed = "copy";
-                    }}
-                    onDragEnd={() => setExpanded(false)}
-                  >
-                    <Image
-                      src={tokenThumbUrl(token.variants[0]?.imageId ?? "")}
-                      alt=""
-                      width={40}
-                      height={40}
-                      unoptimized
-                      draggable={false}
-                      className="size-10 shrink-0 object-contain"
-                    />
-                  </Asset>
-                ))}
-              </ul>
+              {visibleTokens.length > 0 ? (
+                <ul aria-label="Tokens" className={listClass}>
+                  {visibleTokens.map((token) => (
+                    <Asset
+                      key={token.id}
+                      name={token.name || "Untitled token"}
+                      detail={sizeLabel(token.width, token.height)}
+                      onEdit={onSizeToken && (() => editToken(token))}
+                      onDelete={
+                        onDeleteToken &&
+                        (() =>
+                          setDeleting({
+                            kind: "token",
+                            id: token.id,
+                            name: token.name || "Untitled token",
+                            usage: tokenUsage?.(token.id) ?? null,
+                          }))
+                      }
+                      extra={
+                        token.variants.length > 1 && (
+                          <Variants
+                            token={token}
+                            onRemove={
+                              onRemoveVariant &&
+                              ((variantId) =>
+                                setDeleting({
+                                  kind: "variant",
+                                  id: variantId,
+                                  tokenId: token.id,
+                                  name: token.name || "Untitled token",
+                                  usage: tokenUsage?.(token.id, variantId) ?? null,
+                                }))
+                            }
+                          />
+                        )
+                      }
+                      {...{ [TOKEN_ID_ATTRIBUTE]: token.id }}
+                      draggable
+                      className={cn("cursor-grab active:cursor-grabbing", overToken === token.id && "ring-2 ring-primary")}
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData(TOKEN_DRAG_TYPE, token.id);
+                        event.dataTransfer.effectAllowed = "copy";
+                      }}
+                      onDragEnd={() => setExpanded(false)}
+                    >
+                      <Image
+                        src={tokenThumbUrl(token.variants[0]?.imageId ?? "")}
+                        alt=""
+                        width={40}
+                        height={40}
+                        unoptimized
+                        draggable={false}
+                        className="size-10 shrink-0 object-contain"
+                      />
+                    </Asset>
+                  ))}
+                </ul>
+              ) : (
+                <div className="flex flex-col items-center gap-2 py-2 text-center">
+                  <p className="text-xs text-muted-foreground">No matching tokens</p>
+                  <Button variant="outline" size="xs" onClick={() => chooseFocus({ kind: "all" })}>
+                    Show all
+                  </Button>
+                </div>
+              )}
             </RailSection>
           )}
         </div>

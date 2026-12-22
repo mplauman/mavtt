@@ -570,3 +570,65 @@ test("deleting a map says how many scenes go with it", () => {
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(onDeleteMap).toHaveBeenCalledWith("ee");
 });
+
+const COLLECTION_TOKENS = [
+  { id: "t1", name: "Goblin", width: 1, height: 1, variants: [{ id: "v1", imageId: "i1", transform: SQUARES }], collections: ["Monsters"] },
+  { id: "t2", name: "Guard", width: 1, height: 1, variants: [{ id: "v2", imageId: "i2", transform: SQUARES }], collections: ["NPCs"] },
+  { id: "t3", name: "Dragon", width: 2, height: 2, variants: [{ id: "v3", imageId: "i3", transform: SQUARES }], collections: ["Monsters", "Boss"] },
+];
+
+test("focus popover filters tokens by collection and in-scene while keeping scenes and maps visible", () => {
+  render(
+    <AssetRail
+      scenes={SCENES}
+      current={null}
+      maps={MAPS}
+      tokens={COLLECTION_TOKENS}
+      inSceneTokenIds={new Set(["t2"])}
+    />,
+  );
+  openSection("Scenes");
+  openSection("Maps");
+
+  // Works in collapsed state
+  fireEvent.click(screen.getByRole("button", { name: /Focus tokens/i }));
+  expect(screen.getByRole("button", { name: /All\s*3/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /In Scene\s*1/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Monsters\s*2/i })).toBeInTheDocument();
+
+  // Filter input narrows options
+  fireEvent.change(screen.getByLabelText("Filter focus"), { target: { value: "mon" } });
+  expect(screen.queryByRole("button", { name: /NPCs/i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Monsters\s*2/i }));
+
+  const tokenList = screen.getByRole("list", { name: "Tokens" });
+  expect(within(tokenList).getAllByRole("listitem").map((el) => el.getAttribute("aria-label"))).toEqual(["Goblin", "Dragon"]);
+  expect(within(screen.getByRole("list", { name: "Scenes" })).getAllByRole("listitem")).toHaveLength(2);
+  expect(within(screen.getByRole("list", { name: "Maps" })).getAllByRole("listitem")).toHaveLength(2);
+
+  // Works in expanded state and switches to In Scene
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+  const trigger = screen.getByRole("button", { name: "Focus tokens: Monsters" });
+  expect(trigger).toHaveTextContent("Monsters");
+  fireEvent.click(trigger);
+  fireEvent.click(screen.getByRole("button", { name: /In Scene\s*1/i }));
+  expect(within(screen.getByRole("list", { name: "Tokens" })).getAllByRole("listitem").map((el) => el.getAttribute("aria-label"))).toEqual(["Guard"]);
+});
+
+test("empty focused tokens offers Show all reset", () => {
+  render(<AssetRail scenes={[]} current={null} tokens={COLLECTION_TOKENS} inSceneTokenIds={new Set()} />);
+
+  fireEvent.click(screen.getByRole("button", { name: /Focus tokens/i }));
+  fireEvent.click(screen.getByRole("button", { name: /In Scene/i }));
+
+  expect(screen.queryByRole("list", { name: "Tokens" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+  expect(within(screen.getByRole("list", { name: "Tokens" })).getAllByRole("listitem")).toHaveLength(3);
+});
+
+test("restores saved focus and falls back to All when a saved collection disappears", () => {
+  localStorage.setItem("mavtt:rail-focus", JSON.stringify({ kind: "collection", name: "Missing" }));
+  render(<AssetRail scenes={[]} current={null} tokens={COLLECTION_TOKENS} />);
+  expect(screen.getByRole("button", { name: "Focus tokens: All" })).toBeInTheDocument();
+  expect(within(screen.getByRole("list", { name: "Tokens" })).getAllByRole("listitem")).toHaveLength(3);
+});

@@ -266,7 +266,11 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`AssetRail`](../frontend/app/rail/asset-rail.tsx), full height on the
   right over the map, lists the room's scenes by their map thumbnails, the current
   one outlined, then its maps, then its tokens by their first variant's thumbnail, with
-  names in a tooltip. Each group sits under a heading that opens and closes
+  names in a tooltip. A Focus popover at the top lets each browser locally
+  filter Tokens to All, In Scene, or any collection without changing Scenes or
+  Maps, remembered in `localStorage` (`mavtt:rail-focus`) and falling back to
+  All if a saved collection disappears ([`focus.ts`](../frontend/app/rail/focus.ts)).
+  Each group sits under a heading that opens and closes
   it; Scenes and Maps start closed and Tokens open, each browser remembers
   them ([`sections.ts`](../frontend/app/rail/sections.ts)), Tokens opens in
   import mode, and empty groups have no heading. Scenes, maps and tokens can

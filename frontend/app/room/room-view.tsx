@@ -189,6 +189,8 @@ export function RoomView({ reload = reloadPage }: Props) {
     [],
   );
 
+  const inSceneTokenIds = useMemo(() => new Set(placed.map((p) => p.tokenId)), [placed]);
+
   const pruneRipples = useCallback((now: number) => {
     setRipples((prev) => {
       const next = activeRipples(prev, now);
@@ -231,6 +233,7 @@ export function RoomView({ reload = reloadPage }: Props) {
           current={scenes.current}
           maps={maps}
           tokens={tokens}
+          inSceneTokenIds={inSceneTokenIds}
           onCreateToken={createToken}
           sceneGrid={sceneGrid}
           onSetGrid={setSceneGrid}
