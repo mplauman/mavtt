@@ -8,15 +8,35 @@ use image::{GenericImageView, imageops::FilterType};
 use tract_onnx::prelude::*;
 
 const CONTRACT_NAME: &str = "hvj";
-const INFER_SIZE: usize = 512;
-const MIN_PITCH: usize = 8;
-const MAX_PITCH: usize = 256;
-const CONFIDENCE_THRESHOLD: f64 = 0.25;
+const DEFAULT_INFER_SIZE: usize = 512;
+const DEFAULT_MIN_PITCH: usize = 8;
+const DEFAULT_MAX_PITCH: usize = 256;
+const DEFAULT_CONFIDENCE_THRESHOLD: f64 = 0.25;
 
 type RunnableModel = Arc<TypedRunnableModel>;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InferenceConfig {
+    pub infer_size: usize,
+    pub min_pitch: usize,
+    pub max_pitch: usize,
+    pub confidence_threshold: f64,
+}
+
+impl Default for InferenceConfig {
+    fn default() -> Self {
+        Self {
+            infer_size: DEFAULT_INFER_SIZE,
+            min_pitch: DEFAULT_MIN_PITCH,
+            max_pitch: DEFAULT_MAX_PITCH,
+            confidence_threshold: DEFAULT_CONFIDENCE_THRESHOLD,
+        }
+    }
+}
+
 pub struct GridEstimator {
     plan: RunnableModel,
+    config: InferenceConfig,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -38,10 +58,15 @@ pub struct SolverResult {
 impl GridEstimator {
     pub fn load_from_dir(models_dir: &Path) -> Option<Self> {
         let model_path = find_latest_model(models_dir)?;
-        match load_onnx_plan(&model_path) {
+        let config = load_bundle_config(&model_path);
+        match load_onnx_plan(&model_path, config.infer_size) {
             Ok(plan) => {
-                println!("loaded grid estimator {}", model_path.display());
-                Some(Self { plan })
+                println!(
+                    "loaded grid estimator {} (infer_size={})",
+                    model_path.display(),
+                    config.infer_size
+                );
+                Some(Self { plan, config })
             }
             Err(err) => {
                 eprintln!(
@@ -60,11 +85,12 @@ impl GridEstimator {
             return None;
         }
 
+        let infer_size = self.config.infer_size;
         let resized = img
-            .resize_exact(INFER_SIZE as u32, INFER_SIZE as u32, FilterType::Triangle)
+            .resize_exact(infer_size as u32, infer_size as u32, FilterType::Triangle)
             .to_rgb8();
         let raw = resized.as_raw();
-        let plane = INFER_SIZE * INFER_SIZE;
+        let plane = infer_size * infer_size;
         let mut chw = vec![0.0_f32; 3 * plane];
         for i in 0..plane {
             let base = i * 3;
@@ -73,7 +99,7 @@ impl GridEstimator {
             chw[2 * plane + i] = f32::from(raw[base + 2]) / 255.0;
         }
 
-        let input = tract_ndarray::Array4::from_shape_vec((1, 3, INFER_SIZE, INFER_SIZE), chw)
+        let input = tract_ndarray::Array4::from_shape_vec((1, 3, infer_size, infer_size), chw)
             .ok()?
             .into_tensor();
 
@@ -84,13 +110,13 @@ impl GridEstimator {
             return None;
         }
 
-        let res = solve_hvj(hvj_slice, INFER_SIZE, INFER_SIZE);
+        let res = solve_hvj_with_config(hvj_slice, infer_size, infer_size, &self.config);
         if !res.is_valid {
             return None;
         }
 
-        let sx = f64::from(orig_w) / (INFER_SIZE as f64);
-        let sy = f64::from(orig_h) / (INFER_SIZE as f64);
+        let sx = f64::from(orig_w) / (infer_size as f64);
+        let sy = f64::from(orig_h) / (infer_size as f64);
         Some(GridEstimate {
             transform: [
                 res.dx * sx,
@@ -108,16 +134,62 @@ impl GridEstimator {
     }
 }
 
-fn load_onnx_plan(path: &Path) -> TractResult<RunnableModel> {
+fn load_onnx_plan(path: &Path, infer_size: usize) -> TractResult<RunnableModel> {
     let model = tract_onnx::onnx()
         .model_for_path(path)?
         .with_input_fact(
             0,
-            InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 3, INFER_SIZE, INFER_SIZE)),
+            InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 3, infer_size, infer_size)),
         )?
         .into_optimized()?
         .into_runnable()?;
     Ok(model)
+}
+
+fn load_bundle_config(model_path: &Path) -> InferenceConfig {
+    let mut cfg = InferenceConfig::default();
+    let Some(dir) = model_path.parent() else {
+        return cfg;
+    };
+    let Ok(raw) = fs::read_to_string(dir.join("eval_metrics.json")) else {
+        return cfg;
+    };
+    if let Some(v) = parse_json_usize(&raw, "infer_size").filter(|&v| v >= 32) {
+        cfg.infer_size = v;
+    }
+    if let Some(v) = parse_json_usize(&raw, "min_pitch").filter(|&v| v >= 2) {
+        cfg.min_pitch = v;
+    }
+    if let Some(v) = parse_json_usize(&raw, "max_pitch").filter(|&v| v > cfg.min_pitch) {
+        cfg.max_pitch = v;
+    }
+    if let Some(v) = parse_json_f64(&raw, "confidence_threshold")
+        .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
+    {
+        cfg.confidence_threshold = v;
+    }
+    cfg
+}
+
+fn parse_json_usize(json: &str, key: &str) -> Option<usize> {
+    let v = parse_json_f64(json, key)?;
+    if v >= 0.0 && v.fract() == 0.0 {
+        Some(v as usize)
+    } else {
+        None
+    }
+}
+
+fn parse_json_f64(json: &str, key: &str) -> Option<f64> {
+    let needle = format!("\"{key}\"");
+    let pos = json.find(&needle)?;
+    let after_key = &json[pos + needle.len()..];
+    let colon = after_key.find(':')?;
+    let rest = after_key[colon + 1..].trim_start();
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E')))
+        .unwrap_or(rest.len());
+    rest[..end].parse::<f64>().ok()
 }
 
 pub fn find_latest_model(models_dir: &Path) -> Option<PathBuf> {
@@ -149,14 +221,40 @@ pub fn find_latest_model(models_dir: &Path) -> Option<PathBuf> {
     dated.pop().map(|(_, p)| p)
 }
 
+#[cfg(test)]
 pub fn solve_hvj(hvj: &[f32], width: usize, height: usize) -> SolverResult {
+    solve_hvj_with_config(hvj, width, height, &InferenceConfig::default())
+}
+
+pub fn solve_hvj_with_config(
+    hvj: &[f32],
+    width: usize,
+    height: usize,
+    config: &InferenceConfig,
+) -> SolverResult {
     let plane = width * height;
     let h_map = &hvj[0..plane];
     let v_map = &hvj[plane..2 * plane];
     let j_map = &hvj[2 * plane..3 * plane];
 
-    let (dx, ox, conf_x) = solve_axis(v_map, j_map, width, height, true);
-    let (dy, oy, conf_y) = solve_axis(h_map, j_map, width, height, false);
+    let (dx, ox, conf_x) = solve_axis(
+        v_map,
+        j_map,
+        width,
+        height,
+        true,
+        config.min_pitch,
+        config.max_pitch,
+    );
+    let (dy, oy, conf_y) = solve_axis(
+        h_map,
+        j_map,
+        width,
+        height,
+        false,
+        config.min_pitch,
+        config.max_pitch,
+    );
     let confidence = 0.5 * (conf_x + conf_y);
 
     SolverResult {
@@ -165,7 +263,7 @@ pub fn solve_hvj(hvj: &[f32], width: usize, height: usize) -> SolverResult {
         ox,
         oy,
         confidence,
-        is_valid: confidence >= CONFIDENCE_THRESHOLD,
+        is_valid: confidence >= config.confidence_threshold,
     }
 }
 
@@ -175,6 +273,8 @@ fn solve_axis(
     width: usize,
     height: usize,
     reduce_rows: bool,
+    min_pitch: usize,
+    max_pitch: usize,
 ) -> (f64, f64, f64) {
     let (len, other) = if reduce_rows {
         (width, height)
@@ -216,11 +316,11 @@ fn solve_axis(
         .map(|(l, j)| 0.65 * l + 0.35 * j * j_scale)
         .collect();
 
-    let max_lag = (MAX_PITCH * 3).min(len / 2);
+    let max_lag = (max_pitch * 3).min(len / 2);
     let r_line = normalized_autocorr(&p_line, max_lag);
     let r_junc = normalized_autocorr(&p_junc, max_lag);
 
-    let (pitch, ac_peak) = estimate_period(&r_line, &r_junc);
+    let (pitch, ac_peak) = estimate_period(&r_line, &r_junc, min_pitch, max_pitch);
     let (phase, phase_prom) = estimate_phase(&profile, pitch);
     let energy = (line_max * 2.0).clamp(0.0, 1.0);
     let confidence = (ac_peak * phase_prom * energy).clamp(0.0, 1.0);
@@ -251,22 +351,27 @@ fn normalized_autocorr(profile: &[f64], max_lag: usize) -> Vec<f64> {
     out
 }
 
-fn estimate_period(r_line: &[f64], r_junc: &[f64]) -> (f64, f64) {
+fn estimate_period(
+    r_line: &[f64],
+    r_junc: &[f64],
+    min_pitch: usize,
+    max_pitch: usize,
+) -> (f64, f64) {
     let n_lags = r_line.len();
     let r_comb: Vec<f64> = r_line
         .iter()
         .zip(r_junc)
         .map(|(l, j)| 0.6 * l + 0.4 * j)
         .collect();
-    let hi = MAX_PITCH.min(n_lags.saturating_sub(1));
-    if hi <= MIN_PITCH {
-        return (MIN_PITCH as f64, 0.0);
+    let hi = max_pitch.min(n_lags.saturating_sub(1));
+    if hi <= min_pitch {
+        return (min_pitch as f64, 0.0);
     }
 
     let mut best_score = f64::NEG_INFINITY;
-    let mut best_lag = MIN_PITCH;
+    let mut best_lag = min_pitch;
 
-    for d in MIN_PITCH..=hi {
+    for d in min_pitch..=hi {
         let mut score = 0.55 * r_comb[d];
         if 2 * d < n_lags {
             score += 0.30 * r_comb[2 * d];
@@ -275,14 +380,14 @@ fn estimate_period(r_line: &[f64], r_junc: &[f64]) -> (f64, f64) {
             score += 0.15 * r_comb[3 * d];
         }
 
-        let max_m = (d / MIN_PITCH).max(2);
+        let max_m = (d / min_pitch).max(2);
         let mut strongest_sub = f64::NEG_INFINITY;
         for m in 2..=max_m {
             let center = ((d as f64) / (m as f64)).round() as usize;
-            if center < MIN_PITCH {
+            if center < min_pitch {
                 continue;
             }
-            let lo_s = MIN_PITCH.max(center.saturating_sub(1));
+            let lo_s = min_pitch.max(center.saturating_sub(1));
             let hi_s = hi.min(center + 1);
             for &val in &r_comb[lo_s..=hi_s] {
                 if val > strongest_sub {
@@ -407,5 +512,40 @@ mod tests {
         let blank = vec![0.0_f32; 3 * 256 * 256];
         let res_blank = solve_hvj(&blank, 256, 256);
         assert!(!res_blank.is_valid);
+    }
+
+    #[test]
+    fn bundle_config_reads_eval_metrics_and_falls_back_to_defaults() {
+        let dir = std::env::temp_dir().join(format!("mavtt-bundle-config-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let bundle = dir.join("hvj/20261221");
+        fs::create_dir_all(&bundle).unwrap();
+        let model = bundle.join("grid_estimator.int8.onnx");
+        fs::write(&model, b"onnx").unwrap();
+
+        assert_eq!(load_bundle_config(&model), InferenceConfig::default());
+
+        fs::write(
+            bundle.join("eval_metrics.json"),
+            r#"{
+  "model_version": "hvj-20261221",
+  "infer_size": 768,
+  "min_pitch": 12,
+  "max_pitch": 384,
+  "confidence_threshold": 0.35
+}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            load_bundle_config(&model),
+            InferenceConfig {
+                infer_size: 768,
+                min_pitch: 12,
+                max_pitch: 384,
+                confidence_threshold: 0.35,
+            }
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

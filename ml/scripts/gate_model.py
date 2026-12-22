@@ -35,6 +35,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest", type=Path, default=None)
     parser.add_argument("--promote-dir", type=Path, default=None)
     parser.add_argument("--eval-size", type=int, default=512)
+    parser.add_argument("--min-pitch", type=int, default=8)
+    parser.add_argument("--max-pitch", type=int, default=256)
+    parser.add_argument("--confidence-threshold", type=float, default=0.25)
     parser.add_argument("--max-harmonic-rate", type=float, default=0.25)
     parser.add_argument("--max-neg-fp-rate", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=0)
@@ -66,7 +69,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     cand_metrics = evaluate_onnx(
-        args.candidate, val_gridded, val_neg, eval_size=args.eval_size
+        args.candidate,
+        val_gridded,
+        val_neg,
+        eval_size=args.eval_size,
+        min_pitch=args.min_pitch,
+        max_pitch=args.max_pitch,
+        confidence_threshold=args.confidence_threshold,
     )
     print(
         f"candidate: d_err=({cand_metrics.mean_dx_err:.2f}, "
@@ -83,7 +92,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: baseline not found: {args.baseline}", file=sys.stderr)
             return 1
         base_metrics = evaluate_onnx(
-            args.baseline, val_gridded, val_neg, eval_size=args.eval_size
+            args.baseline,
+            val_gridded,
+            val_neg,
+            eval_size=args.eval_size,
+            min_pitch=args.min_pitch,
+            max_pitch=args.max_pitch,
+            confidence_threshold=args.confidence_threshold,
         )
         print(
             f"baseline:  d_err=({base_metrics.mean_dx_err:.2f}, "
@@ -108,7 +123,15 @@ def main(argv: list[str] | None = None) -> int:
 
     print("GATE PASSED")
     if args.promote_dir is not None:
-        dest = promote_local_bundle(args.candidate, cand_metrics, args.promote_dir)
+        dest = promote_local_bundle(
+            args.candidate,
+            cand_metrics,
+            args.promote_dir,
+            infer_size=args.eval_size,
+            min_pitch=args.min_pitch,
+            max_pitch=args.max_pitch,
+            confidence_threshold=args.confidence_threshold,
+        )
         print(f"promoted local bundle to {dest.parent}")
     return 0
 

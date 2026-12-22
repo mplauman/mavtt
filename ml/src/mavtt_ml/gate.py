@@ -69,6 +69,9 @@ def evaluate_onnx(
     negatives: list[NegativeSample] | None = None,
     *,
     eval_size: int = 512,
+    min_pitch: int = 8,
+    max_pitch: int = 256,
+    confidence_threshold: float = 0.25,
 ) -> GateMetrics:
     """Evaluate an ONNX model on held-out gridded and negative maps."""
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
@@ -90,7 +93,12 @@ def evaluate_onnx(
 
         x = (img.transpose(2, 0, 1).astype(np.float32) / 255.0)[None, ...]
         hvj = session.run(["hvj"], {"rgb": x})[0][0]
-        res = solve_hvj(hvj)
+        res = solve_hvj(
+            hvj,
+            min_pitch=min_pitch,
+            max_pitch=max_pitch,
+            confidence_threshold=confidence_threshold,
+        )
 
         dx_err = abs(res.dx - lbl.dx)
         dy_err = abs(res.dy - lbl.dy)
@@ -106,7 +114,12 @@ def evaluate_onnx(
     fps = 0
     for neg in neg_list:
         hvj, _, _ = _infer_center_crop(session, neg.path, eval_size)
-        if solve_hvj(hvj).is_valid:
+        if solve_hvj(
+            hvj,
+            min_pitch=min_pitch,
+            max_pitch=max_pitch,
+            confidence_threshold=confidence_threshold,
+        ).is_valid:
             fps += 1
 
     return GateMetrics(
@@ -181,7 +194,14 @@ def _read_onnx_version(onnx_path: Path) -> tuple[str, str]:
 
 
 def promote_local_bundle(
-    candidate_onnx: Path, metrics: GateMetrics, promote_dir: Path
+    candidate_onnx: Path,
+    metrics: GateMetrics,
+    promote_dir: Path,
+    *,
+    infer_size: int = 512,
+    min_pitch: int = 8,
+    max_pitch: int = 256,
+    confidence_threshold: float = 0.25,
 ) -> Path:
     """Copy winning ONNX artifact into ``<promote_dir>/<contract>/<YYYYMMDD>/``."""
     contract, version = _read_onnx_version(candidate_onnx)
@@ -191,7 +211,14 @@ def promote_local_bundle(
     dest_onnx = bundle_dir / candidate_onnx.name
     shutil.copy2(candidate_onnx, dest_onnx)
 
-    payload = {"model_version": version, **asdict(metrics)}
+    payload = {
+        "model_version": version,
+        "infer_size": infer_size,
+        "min_pitch": min_pitch,
+        "max_pitch": max_pitch,
+        "confidence_threshold": confidence_threshold,
+        **asdict(metrics),
+    }
     (bundle_dir / "eval_metrics.json").write_text(
         json.dumps(payload, indent=2) + "\n",
         encoding="utf-8",
