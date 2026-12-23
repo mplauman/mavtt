@@ -20,7 +20,7 @@ export type RoomStatus = "connecting" | "connected" | "reconnecting";
 
 export type Player = { id: string; name: string };
 
-export type SceneSummary = { id: string; name: string; mapId: string };
+export type SceneSummary = { id: string; name: string; mapId: string; gridOverride?: boolean };
 
 export type MapSummary = { id: string; name: string; grid: Grid };
 
@@ -74,7 +74,7 @@ export type Room = {
   join(name: string): void;
   ripple(point: Point): void;
   pull(target: Camera, targetPlayerId?: string): void;
-  setGrid(grid: Grid, sceneId?: string): void;
+  setGrid(grid: Grid | null, sceneId?: string): void;
   sceneGrid(sceneId: string): Grid | null;
   createScene(mapId: Uint8Array, grid: Grid | null, current: boolean, name: string): void;
   sceneFromMap(mapId: string): void;
@@ -152,6 +152,7 @@ const toSummary = (scene: Scene): SceneSummary => ({
   id: String(scene.id),
   name: scene.name,
   mapId: scene.map ? toHex(scene.map.id) : "",
+  gridOverride: scene.gridOverride,
 });
 
 const toMapSummary = (map: MapAsset): MapSummary => ({ id: toHex(map.id), name: map.name, grid: toGrid(map.grid) });
@@ -416,12 +417,23 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
           showCurrent();
           break;
         case "gridChanged": {
-          const { mapId, grid } = message.body.value;
-          scenes = scenes.map((s) => (s.map && sameBytes(s.map.id, mapId) ? { ...s, grid } : s));
-          maps = maps.map((m) => (sameBytes(m.id, mapId) ? { ...m, grid } : m));
-          reportMaps();
-          if (currentMap && sameBytes(mapId, currentMap)) {
-            events.onGrid(toGrid(grid));
+          const { mapId, grid, sceneId, gridOverride } = message.body.value;
+          if (sceneId !== undefined) {
+            scenes = scenes.map((s) => (s.id === sceneId ? { ...s, grid, gridOverride } : s));
+            reportScenes();
+            if (sceneId === currentScene) {
+              events.onGrid(toGrid(grid));
+            }
+          } else {
+            scenes = scenes.map((s) =>
+              s.map && sameBytes(s.map.id, mapId) && !s.gridOverride ? { ...s, grid } : s,
+            );
+            maps = maps.map((m) => (sameBytes(m.id, mapId) ? { ...m, grid } : m));
+            reportMaps();
+            const active = current();
+            if (active?.map && sameBytes(active.map.id, mapId) && !active.gridOverride) {
+              events.onGrid(toGrid(grid));
+            }
           }
           break;
         }
@@ -513,12 +525,26 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
         },
       }),
     setGrid: (grid, sceneId) => {
-      const mapId = sceneId === undefined ? currentMap : scenes.find((s) => String(s.id) === sceneId)?.map?.id;
-      if (!mapId) return;
+      if (sceneId !== undefined) {
+        const scene = scenes.find((s) => String(s.id) === sceneId);
+        if (!scene?.map?.id) return;
+        send({
+          body: {
+            case: "setGrid",
+            value: {
+              mapId: scene.map.id,
+              sceneId: scene.id,
+              grid: grid ? fromGrid(grid) : undefined,
+            },
+          },
+        });
+        return;
+      }
+      if (!currentMap || !grid) return;
       send({
         body: {
           case: "setGrid",
-          value: { mapId, grid: fromGrid(grid) },
+          value: { mapId: currentMap, grid: fromGrid(grid) },
         },
       });
     },

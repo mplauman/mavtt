@@ -7,6 +7,8 @@ import {
   cameraFor,
   isDone,
   isLast,
+  isValidDistance,
+  isValidUnit,
   kept,
   scaleOf,
   setCurrent,
@@ -114,4 +116,25 @@ test("transforms no camera could give have no camera", () => {
 test("editing starts from the map's grid, without making it current", () => {
   const grid = { transform: [2, 0, 0, 0, 2, 0, 0, 0, 1] as const, show: true, distance: 10, unit: "ft" };
   expect(startEdit("map", grid)).toEqual({ items: [{ image: "map", grid, current: false, skipped: false }], index: 0 });
+});
+
+test("custom distance and unit validation matches backend rules", () => {
+  expect(isValidDistance(1)).toBe(true);
+  expect(isValidDistance(2.5)).toBe(true);
+  expect(isValidDistance(0)).toBe(false);
+  expect(isValidDistance(-5)).toBe(false);
+  expect(isValidDistance(Number.NaN)).toBe(false);
+  expect(isValidDistance(Number.POSITIVE_INFINITY)).toBe(false);
+
+  expect(isValidUnit("'")).toBe(true);
+  expect(isValidUnit("m")).toBe(true);
+  expect(isValidUnit("a".repeat(16))).toBe(true);
+  expect(isValidUnit("a".repeat(17))).toBe(false);
+});
+
+test("custom scale updates distance and unit", () => {
+  const drop = setScale(startDrop(["a"]), { distance: 1.5, unit: "m" });
+  expect(drop.items[0].grid.distance).toBe(1.5);
+  expect(drop.items[0].grid.unit).toBe("m");
+  expect(scaleOf(drop.items[0].grid)).toBeUndefined();
 });

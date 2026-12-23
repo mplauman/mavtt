@@ -206,6 +206,30 @@ test("the square size can be picked from a list", async () => {
   ]);
 });
 
+test("custom distance and unit can be entered directly", async () => {
+  fetch.mockResolvedValueOnce(uploaded(1));
+  const onCreateScenes = vi.fn();
+  render(<MapView mapId={null} onCreateScenes={onCreateScenes} />);
+  await act(async () => drop([png("new map")]));
+
+  const distance = screen.getByRole("spinbutton", { name: "Square distance" });
+  const unit = screen.getByRole("textbox", { name: "Square unit" });
+  const importBtn = screen.getByRole("button", { name: "Import" });
+
+  fireEvent.change(distance, { target: { value: "0" } });
+  expect(importBtn).toBeDisabled();
+
+  fireEvent.change(distance, { target: { value: "1.5" } });
+  fireEvent.change(unit, { target: { value: "m" } });
+  expect(importBtn).not.toBeDisabled();
+  expect(screen.getByRole("combobox", { name: "Square size" })).toHaveTextContent("Custom");
+
+  fireEvent.click(importBtn);
+  expect(onCreateScenes).toHaveBeenCalledWith([
+    { mapId: new Uint8Array([1]), grid: { ...ALIGNED, distance: 1.5, unit: "m" }, current: true, name: "map" },
+  ]);
+});
+
 test("confirming makes the scene with the aligned grid", async () => {
   fetch.mockResolvedValueOnce(uploaded(1));
   const onCreateScenes = vi.fn();

@@ -244,6 +244,7 @@ mod tests {
                 y: 2.0,
                 variant_id: 1,
             }],
+            grid: None,
         }
     }
 

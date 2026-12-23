@@ -132,6 +132,7 @@ struct SceneEntry {
     map_id: [u8; 32],
     name: String,
     placed: Vec<PlacedToken>,
+    grid: Option<Grid>,
 }
 
 struct VariantEntry {
@@ -375,6 +376,7 @@ impl State {
                     map_id: scene.map_id.try_into().ok()?,
                     name: scene.name,
                     placed: scene.placed,
+                    grid: scene.grid.as_ref().and_then(Grid::from_proto),
                 })
             })
             .collect();
@@ -462,6 +464,7 @@ impl State {
                             map_id: s.map_id.to_vec(),
                             name: s.name.clone(),
                             placed: s.placed.clone(),
+                            grid: s.grid.as_ref().map(Grid::to_proto),
                         });
                     (id, scene)
                 })
@@ -501,13 +504,15 @@ impl State {
 
 impl State {
     fn scene(&self, entry: &SceneEntry) -> Option<Scene> {
-        let grid = &self.maps.get(&entry.map_id)?.grid;
+        let map_grid = &self.maps.get(&entry.map_id)?.grid;
+        let grid = entry.grid.as_ref().unwrap_or(map_grid);
         Some(Scene {
             id: entry.id,
             map: Some(MapRef {
                 id: entry.map_id.to_vec(),
             }),
             grid: Some(grid.to_proto()),
+            grid_override: entry.grid.is_some(),
             name: entry.name.clone(),
             placed: entry.placed.clone(),
         })
@@ -523,6 +528,7 @@ impl State {
             map_id: id,
             name,
             placed: Vec::new(),
+            grid: None,
         });
         scene
     }
@@ -613,6 +619,8 @@ impl State {
             events.push(Event::to_all(Body::GridChanged(GridChanged {
                 map_id: id.to_vec(),
                 grid: Some(grid.to_proto()),
+                scene_id: None,
+                grid_override: false,
             })));
         }
         let scene_id = self.new_scene(id, name);
@@ -1051,7 +1059,56 @@ impl State {
         vec![Event::to_all(Body::GridChanged(GridChanged {
             map_id: map_id.to_vec(),
             grid: Some(grid.to_proto()),
+            scene_id: None,
+            grid_override: false,
         }))]
+    }
+
+    fn set_scene_grid(&mut self, scene_id: u64, grid: Option<&proto::Grid>) -> Vec<Event> {
+        match grid {
+            Some(grid) => {
+                let Some(grid) = Grid::from_proto(grid) else {
+                    return Vec::new();
+                };
+                let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
+                    return Vec::new();
+                };
+                if scene.grid.as_ref() == Some(&grid) {
+                    return Vec::new();
+                }
+                let map_id = scene.map_id;
+                scene.grid = Some(grid.clone());
+                self.dirty.scenes.insert(scene_id);
+                vec![Event::to_all(Body::GridChanged(GridChanged {
+                    map_id: map_id.to_vec(),
+                    grid: Some(grid.to_proto()),
+                    scene_id: Some(scene_id),
+                    grid_override: true,
+                }))]
+            }
+            None => {
+                let Some(scene) = self.scenes.iter().find(|s| s.id == scene_id) else {
+                    return Vec::new();
+                };
+                if scene.grid.is_none() {
+                    return Vec::new();
+                }
+                let map_id = scene.map_id;
+                let Some(map_grid) = self.maps.get(&map_id).map(|m| m.grid.to_proto()) else {
+                    return Vec::new();
+                };
+                if let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) {
+                    scene.grid = None;
+                }
+                self.dirty.scenes.insert(scene_id);
+                vec![Event::to_all(Body::GridChanged(GridChanged {
+                    map_id: map_id.to_vec(),
+                    grid: Some(map_grid),
+                    scene_id: Some(scene_id),
+                    grid_override: false,
+                }))]
+            }
+        }
     }
 
     fn disconnect(&mut self, id: u64) -> bool {
@@ -1404,6 +1461,10 @@ impl Room {
 
     pub fn set_grid(&self, map_id: &[u8], grid: &proto::Grid) {
         self.apply(|state| state.set_grid(map_id, grid));
+    }
+
+    pub fn set_scene_grid(&self, scene_id: u64, grid: Option<&proto::Grid>) {
+        self.apply(|state| state.set_scene_grid(scene_id, grid));
     }
 
     pub fn ripple(&self, id: u64, x: f64, y: f64) {
@@ -2280,5 +2341,106 @@ mod tests {
         assert_eq!(restored.name, "Hobgoblin Captain");
         assert_eq!(restored.estimated_name.as_deref(), Some("Goblin Archer"));
         assert!(restored.name_edited);
+    }
+
+    #[test]
+    fn scene_grid_override_is_stored_resolved_and_cleared() {
+        let mut state = State::default();
+        state.add_map(MAP, "Town");
+        state.create_scene(&MAP, None, true, "Day");
+        state.create_scene(&MAP, None, false, "Night");
+        state.take_batch();
+
+        let override_grid = proto::Grid {
+            transform: [2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0].to_vec(),
+            show: true,
+            distance: 10.0,
+            unit: "'".to_owned(),
+        };
+
+        // Setting an override on scene 2 only affects scene 2.
+        let events = bodies(state.set_scene_grid(2, Some(&override_grid)));
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0].1,
+            Body::GridChanged(GridChanged {
+                map_id: MAP.to_vec(),
+                grid: Some(override_grid.clone()),
+                scene_id: Some(2),
+                grid_override: true,
+            })
+        );
+        // Setting the same override again is a no-op.
+        assert!(state.set_scene_grid(2, Some(&override_grid)).is_empty());
+
+        let snap = snapshot(&state);
+        let Body::Snapshot(snap) = snap.body.unwrap() else {
+            panic!("expected snapshot");
+        };
+        assert!(!snap.scenes[0].grid_override);
+        assert_eq!(snap.scenes[0].grid, Some(Grid::default().to_proto()));
+        assert!(snap.scenes[1].grid_override);
+        assert_eq!(snap.scenes[1].grid, Some(override_grid.clone()));
+
+        // Persistence round-trip preserves the scene override.
+        let batch = state.take_batch().unwrap();
+        assert_eq!(batch.scenes.len(), 1);
+        assert_eq!(batch.scenes[0].0, 2);
+        let stored_scene = batch.scenes[0].1.clone().unwrap();
+        assert_eq!(stored_scene.grid, Some(override_grid));
+
+        let (reloaded, _) = State::restore(
+            store::Saved {
+                maps: vec![(MAP, StoredMap::default())],
+                scenes: vec![
+                    (
+                        1,
+                        StoredScene {
+                            map_id: MAP.to_vec(),
+                            name: "Day".to_owned(),
+                            placed: Vec::new(),
+                            grid: None,
+                        },
+                    ),
+                    (2, stored_scene),
+                ],
+                ..Default::default()
+            },
+            vec![MAP],
+            vec![],
+        );
+        assert_eq!(
+            reloaded.scenes[1].grid.as_ref().map(Grid::to_proto),
+            Some(proto::Grid {
+                transform: [2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0].to_vec(),
+                show: true,
+                distance: 10.0,
+                unit: "'".to_owned(),
+            })
+        );
+
+        // Clearing the override reverts to the map's current grid.
+        let map_grid = proto::Grid {
+            transform: [3.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0, 1.0].to_vec(),
+            show: false,
+            distance: 1.0,
+            unit: "m".to_owned(),
+        };
+        state.set_grid(&MAP, &map_grid);
+        let cleared = bodies(state.set_scene_grid(2, None));
+        assert_eq!(cleared.len(), 1);
+        assert_eq!(
+            cleared[0].1,
+            Body::GridChanged(GridChanged {
+                map_id: MAP.to_vec(),
+                grid: Some(map_grid.clone()),
+                scene_id: Some(2),
+                grid_override: false,
+            })
+        );
+        // Clearing again is a no-op.
+        assert!(state.set_scene_grid(2, None).is_empty());
+        assert_eq!(state.scene(&state.scenes[1]).unwrap().grid, Some(map_grid));
+        assert!(!state.scene(&state.scenes[1]).unwrap().grid_override);
     }
 }

@@ -110,9 +110,15 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                             None
                         }
                         Some(client_message::Body::SetGrid(set)) => {
-                            connection
-                                .room
-                                .set_grid(&set.map_id, &set.grid.unwrap_or_default());
+                            if let Some(scene_id) = set.scene_id {
+                                connection
+                                    .room
+                                    .set_scene_grid(scene_id, set.grid.as_ref());
+                            } else {
+                                connection
+                                    .room
+                                    .set_grid(&set.map_id, &set.grid.unwrap_or_default());
+                            }
                             None
                         }
                         Some(client_message::Body::CreateScene(create)) => {

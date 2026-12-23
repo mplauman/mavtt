@@ -1,7 +1,7 @@
 # Maps as assets
 
 Date: 2026-12-18
-Status: Accepted
+Status: Accepted (Refined)
 
 ## Context
 
@@ -30,8 +30,10 @@ dragging tokens.
   makes that scene current again" in
   [many scenes (revised)](2026-12-17-many-scenes-revised.md). A dropped map
   that already has a scene skips the alignment dialog, as before.
-- **The grid stays with the map**, shared by every scene on it. A scene could
-  later get its own grid to override the map's.
+- **The grid lives on the map as a default, and scenes can override it.**
+  Editing a map updates the shared map grid for scenes without an override,
+  while editing a scene sets or clears only that scene's grid override
+  (`StoredScene.grid`).
 - **Maps have a name**, from the uploaded file's name, sent as
   `PUT /api/map?name=…` and trimmed to at most 64 characters, or empty. The
   first upload names the map; later uploads of the same image keep that name.

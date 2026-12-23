@@ -192,6 +192,20 @@ impl Client {
             body: Some(client_message::Body::SetGrid(SetGrid {
                 map_id: map_id(map),
                 grid: Some(grid),
+                scene_id: None,
+            })),
+        };
+        self.0
+            .send(Message::Binary(set.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    fn set_scene_grid(&mut self, scene_id: u64, grid: Option<Grid>) {
+        let set = ClientMessage {
+            body: Some(client_message::Body::SetGrid(SetGrid {
+                map_id: Vec::new(),
+                grid,
+                scene_id: Some(scene_id),
             })),
         };
         self.0
@@ -413,6 +427,7 @@ fn scene_with(id: u64, map: &[u8], grid: Grid) -> Scene {
         grid: Some(grid),
         name: String::new(),
         placed: Vec::new(),
+        grid_override: false,
     }
 }
 
@@ -420,6 +435,8 @@ fn grid_changed(map: &[u8], grid: Grid) -> ServerMessage {
     body(Body::GridChanged(GridChanged {
         map_id: map_id(map),
         grid: Some(grid),
+        scene_id: None,
+        grid_override: false,
     }))
 }
 
@@ -2139,4 +2156,70 @@ fn setting_token_collections_normalizes_and_broadcasts_changed_tokens() {
         panic!("expected a snapshot");
     };
     assert_eq!(snapshot.tokens, [expected_1, expected_2]);
+}
+
+#[test]
+fn scene_grid_overrides_are_scoped_and_resettable() {
+    let server = Server::start();
+    server.upload(PNG);
+    let mut editor = server.connect();
+    let mut observer = server.connect();
+    let _ = editor.next();
+    let _ = observer.next();
+
+    editor.create_scene(PNG, None, true, "Day");
+    let _ = editor.next();
+    let _ = editor.next();
+    let _ = observer.next();
+    let _ = observer.next();
+
+    editor.create_scene(PNG, None, false, "Night");
+    let _ = editor.next();
+    let _ = observer.next();
+
+    let override_grid = Grid {
+        transform: SQUARES.to_vec(),
+        show: true,
+        distance: 10.0,
+        unit: "'".to_owned(),
+    };
+    editor.set_scene_grid(2, Some(override_grid.clone()));
+    let expected_override = body(Body::GridChanged(GridChanged {
+        map_id: map_id(PNG),
+        grid: Some(override_grid.clone()),
+        scene_id: Some(2),
+        grid_override: true,
+    }));
+    assert_eq!(editor.next(), expected_override);
+    assert_eq!(observer.next(), expected_override);
+
+    // Updating the map grid broadcasts scene_id = None; scene 2 keeps its override on reconnect.
+    let map_grid = Grid {
+        transform: IDENTITY.to_vec(),
+        show: false,
+        distance: 1.0,
+        unit: "m".to_owned(),
+    };
+    editor.set_whole_grid(PNG, map_grid.clone());
+    assert_eq!(editor.next(), grid_changed(PNG, map_grid.clone()));
+    assert_eq!(observer.next(), grid_changed(PNG, map_grid.clone()));
+
+    let Some(Body::Snapshot(snap)) = server.connect().next().body else {
+        panic!("expected snapshot");
+    };
+    assert_eq!(snap.scenes[0].grid, Some(map_grid.clone()));
+    assert!(!snap.scenes[0].grid_override);
+    assert_eq!(snap.scenes[1].grid, Some(override_grid));
+    assert!(snap.scenes[1].grid_override);
+
+    // Resetting scene 2's override restores the map's grid.
+    editor.set_scene_grid(2, None);
+    let expected_reset = body(Body::GridChanged(GridChanged {
+        map_id: map_id(PNG),
+        grid: Some(map_grid),
+        scene_id: Some(2),
+        grid_override: false,
+    }));
+    assert_eq!(editor.next(), expected_reset);
+    assert_eq!(observer.next(), expected_reset);
 }

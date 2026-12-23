@@ -9,20 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Backend OpenTelemetry metrics (`/metrics`)**
-  - Outcome: the backend records OpenTelemetry metrics for HTTP requests,
-    WebSocket connections and messages, room state and persistence, and image /
-    grid-estimation work, exposed as Prometheus text format at `GET /metrics`
-    on port `8080` for on-demand scraping in `make dev` and Kubernetes
-  - Work: add `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-prometheus`,
-    and `prometheus` to `backend/Cargo.toml`; add `backend/src/metrics.rs`
-    building an isolated `SdkMeterProvider` + `prometheus::Registry` per app
-    instance; expose `GET /metrics`; instrument Axum HTTP requests,
-    `ws.rs`, `room.rs` (`save` and room gauges), `images.rs`, and
-    `grid_estimator.rs`; add tests in `backend/tests/app/http.rs` and update
-    `docs/decisions/` and `docs/deployment.md`
-  - Decisions: OpenTelemetry SDK with Prometheus pull exporter on port `8080`
-    (no external collector required; easy to add OTLP push later)
 - [x] **Asset search flyout (`/`) from Command Stack**
   - Outcome: pressing `/` (when not typing) or clicking a Search button in
     `ToolDock` opens a non-modal floating `Popover` flyout beside the toolbar
@@ -68,7 +54,7 @@ decisions it needs before the work starts.
     map spot while `PartyPill` per-player pull immediately targets the sender's
     current viewport center; camera animation cancels if the recipient pans or
     zooms manually
-- [ ] **Scene-specific grids and custom scale units**
+- [x] **Scene-specific grids and custom scale units**
   - Outcome: each scene can override its map's grid (alignment, visibility,
     distance, and custom units like `10 '` or `1 m`) without affecting other
     scenes on the same map, and `AlignDialog` lets you enter any distance and

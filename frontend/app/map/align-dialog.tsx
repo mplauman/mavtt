@@ -12,17 +12,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import {
   type Alignment,
+  MAX_UNIT_CHARS,
   SCALES,
   advance,
   alignedTransform,
   cameraFor,
   isDone,
   isLast,
+  isValidDistance,
+  isValidUnit,
   kept,
   scaleOf,
   setCurrent,
@@ -41,17 +45,22 @@ type Props = {
   grid?: Grid;
   onConfirm: (aligned: Alignment<Blob>[]) => void;
   onCancel: () => void;
+  onReset?: () => void;
 };
 
-export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
+export function AlignDialog({ images, grid, onConfirm, onCancel, onReset }: Props) {
   const [drop, setDrop] = useState(() => (grid && images[0] ? startEdit(images[0], grid) : startDrop(images)));
   const [startCamera] = useState(() => (grid ? cameraFor(grid.transform) : null));
   const camera = useRef<Camera | null>(null);
   const [loaded, setLoaded] = useState(false);
+  const [distanceText, setDistanceText] = useState(() => String(drop.items[0]?.grid.distance ?? SCALES[0].distance));
   const showId = useId();
   const currentId = useId();
   const item = drop.items[drop.index];
   const several = drop.items.length > 1;
+  const parsedDistance = Number(distanceText);
+  const distanceValid = distanceText.trim() !== "" && isValidDistance(parsedDistance);
+  const unitValid = item ? isValidUnit(item.grid.unit) : true;
 
   const onCamera = useCallback((next: Camera) => {
     camera.current = next;
@@ -59,7 +68,7 @@ export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
   }, []);
 
   const step = (skip: boolean) => {
-    if (!skip && !camera.current) return;
+    if (!skip && (!camera.current || !distanceValid || !unitValid)) return;
     const transform = camera.current ? alignedTransform(camera.current) : IDENTITY;
     camera.current = null;
     setLoaded(false);
@@ -68,6 +77,7 @@ export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
       onConfirm(kept(next));
     } else {
       setDrop(next);
+      setDistanceText(String(next.items[next.index]?.grid.distance ?? SCALES[0].distance));
     }
   };
 
@@ -85,7 +95,7 @@ export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
               Pan and zoom until the map&apos;s grid lines up with the squares.
             </DialogDescription>
           </DialogHeader>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
               <Checkbox
                 id={showId}
@@ -94,24 +104,63 @@ export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
               />
               <Label htmlFor={showId}>Show grid in play</Label>
             </div>
-            <Select
-              value={scaleOf(item.grid)?.label}
-              onValueChange={(label) => {
-                const scale = SCALES.find((s) => s.label === label);
-                if (scale) setDrop((d) => setScale(d, scale));
-              }}
-            >
-              <SelectTrigger size="sm" aria-label="Square size">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SCALES.map((scale) => (
-                  <SelectItem key={scale.label} value={scale.label}>
-                    {scale.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-1.5">
+              <Select
+                value={scaleOf(item.grid)?.label ?? "custom"}
+                onValueChange={(label) => {
+                  const scale = SCALES.find((s) => s.label === label);
+                  if (!scale) return;
+                  setDrop((d) => setScale(d, scale));
+                  setDistanceText(String(scale.distance));
+                }}
+              >
+                <SelectTrigger size="sm" aria-label="Square size">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SCALES.map((scale) => (
+                    <SelectItem key={scale.label} value={scale.label}>
+                      {scale.label}
+                    </SelectItem>
+                  ))}
+                  {!scaleOf(item.grid) && (
+                    <SelectItem value="custom" disabled>
+                      Custom
+                    </SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+              <Input
+                type="number"
+                aria-label="Square distance"
+                min="0"
+                step="any"
+                className="h-8 w-20"
+                value={distanceText}
+                aria-invalid={!distanceValid || undefined}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDistanceText(value);
+                  const numeric = Number(value);
+                  if (value.trim() !== "" && isValidDistance(numeric)) {
+                    setDrop((d) => setScale(d, { distance: numeric, unit: item.grid.unit }));
+                  }
+                }}
+              />
+              <Input
+                type="text"
+                aria-label="Square unit"
+                maxLength={MAX_UNIT_CHARS}
+                className="h-8 w-20"
+                placeholder="ft"
+                value={item.grid.unit}
+                aria-invalid={!unitValid || undefined}
+                onChange={(event) => {
+                  const unit = event.target.value;
+                  setDrop((d) => setScale(d, { distance: item.grid.distance, unit }));
+                }}
+              />
+            </div>
           </div>
         </div>
         <div className="relative h-[min(70vh,40rem)] overflow-hidden rounded-md">
@@ -120,7 +169,13 @@ export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
         </div>
         <DialogFooter className="sm:justify-between">
           {grid ? (
-            <div />
+            onReset ? (
+              <Button variant="outline" onClick={onReset}>
+                Reset to map grid
+              </Button>
+            ) : (
+              <div />
+            )
           ) : (
             <div className="flex items-center gap-2">
               <Checkbox
@@ -140,7 +195,7 @@ export function AlignDialog({ images, grid, onConfirm, onCancel }: Props) {
                 Skip
               </Button>
             )}
-            <Button disabled={!loaded} onClick={() => step(false)}>
+            <Button disabled={!loaded || !distanceValid || !unitValid} onClick={() => step(false)}>
               {isLast(drop) ? (grid ? "Save" : "Import") : "Next"}
             </Button>
           </div>

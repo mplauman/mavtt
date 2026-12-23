@@ -47,6 +47,8 @@ export type Drop<T> = {
   index: number;
 };
 
+export const MAX_UNIT_CHARS = 16;
+
 export type Scale = { label: string; distance: number; unit: string };
 
 export const SCALES: readonly Scale[] = [
@@ -58,6 +60,14 @@ const START_GRID: Grid = { ...DEFAULT_GRID, show: false, distance: SCALES[0].dis
 
 export function scaleOf(grid: Grid): Scale | undefined {
   return SCALES.find((s) => s.distance === grid.distance && s.unit === grid.unit);
+}
+
+export function isValidDistance(distance: number): boolean {
+  return Number.isFinite(distance) && distance > 0;
+}
+
+export function isValidUnit(unit: string): boolean {
+  return [...unit].length <= MAX_UNIT_CHARS;
 }
 
 export function startDrop<T>(images: T[]): Drop<T> {
@@ -80,7 +90,7 @@ export function setShow<T>(drop: Drop<T>, show: boolean): Drop<T> {
   return update(drop, (item, i) => (i === drop.index ? { ...item, grid: { ...item.grid, show } } : item));
 }
 
-export function setScale<T>(drop: Drop<T>, scale: Scale): Drop<T> {
+export function setScale<T>(drop: Drop<T>, scale: Pick<Scale, "distance" | "unit">): Drop<T> {
   return update(drop, (item, i) =>
     i === drop.index ? { ...item, grid: { ...item.grid, distance: scale.distance, unit: scale.unit } } : item,
   );

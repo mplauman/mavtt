@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 15;
+  PROTOCOL_VERSION_CURRENT = 16;
 }
 
 message ServerMessage {
@@ -73,6 +73,7 @@ message Scene {
   Grid grid = 2;
   string name = 4;
   repeated PlacedToken placed = 5;
+  bool grid_override = 6;
 }
 
 message PlacedToken {
@@ -115,6 +116,8 @@ message Grid {
 message GridChanged {
   bytes map_id = 1;
   Grid grid = 2;
+  optional uint64 scene_id = 3;
+  bool grid_override = 4;
 }
 
 message Token {
@@ -295,6 +298,7 @@ message SetCurrentScene {
 message SetGrid {
   bytes map_id = 1;
   Grid grid = 2;
+  optional uint64 scene_id = 3;
 }
 
 message Ripple {

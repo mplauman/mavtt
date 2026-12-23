@@ -298,6 +298,32 @@ test("editing a scene realigns its map from where its grid was", async () => {
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSetGrid).toHaveBeenCalledWith("1", { ...grid, transform: alignedTransform(PREVIEW_CAMERA) });
+  expect(within(dialog).queryByRole("button", { name: "Reset to map grid" })).not.toBeInTheDocument();
+  vi.unstubAllGlobals();
+});
+
+test("editing a scene with a grid override lets you reset it to the map grid", async () => {
+  const fetch = vi.fn().mockResolvedValue(image());
+  vi.stubGlobal("fetch", fetch);
+  const grid = { ...DEFAULT_GRID, transform: alignedTransform({ x: 10, y: 20, scale: 2 }), show: true };
+  const onResetGrid = vi.fn();
+  render(
+    <AssetRail
+      scenes={[{ id: "1", name: "Town", mapId: "aa", gridOverride: true }, SCENES[1]]}
+      current={null}
+      sceneGrid={() => grid}
+      onSetGrid={vi.fn()}
+      onResetGrid={onResetGrid}
+    />,
+  );
+  openSection("Scenes");
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Town" })));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Reset to map grid" }));
+
+  expect(onResetGrid).toHaveBeenCalledWith("1");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   vi.unstubAllGlobals();
 });
 

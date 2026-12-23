@@ -70,6 +70,7 @@ type Props = {
   onCreateToken?: (token: NewToken) => void;
   sceneGrid?: (sceneId: string) => Grid | null;
   onSetGrid?: (sceneId: string, grid: Grid) => void;
+  onResetGrid?: (sceneId: string) => void;
   onSizeToken?: (tokenId: string, fit: TokenFit) => void;
   onRenameToken?: (tokenId: string, name: string) => void;
   onSetTokenCollections?: (tokenIds: string[], collections: string[]) => void;
@@ -84,7 +85,8 @@ type Props = {
 };
 
 type Editing =
-  | { kind: "scene" | "map"; id: string; image: Blob; grid: Grid }
+  | { kind: "scene"; id: string; image: Blob; grid: Grid; gridOverride: boolean }
+  | { kind: "map"; id: string; image: Blob; grid: Grid }
   | {
       kind: "token";
       id: string;
@@ -434,6 +436,7 @@ export function AssetRail({
   onCreateToken,
   sceneGrid,
   onSetGrid,
+  onResetGrid,
   onSizeToken,
   onRenameToken,
   onSetTokenCollections,
@@ -494,7 +497,13 @@ export function AssetRail({
     if (!grid) return;
     setLoadError(false);
     try {
-      setEditing({ kind: "scene", id: scene.id, image: await fetchMap(scene.mapId), grid });
+      setEditing({
+        kind: "scene",
+        id: scene.id,
+        image: await fetchMap(scene.mapId),
+        grid,
+        gridOverride: Boolean(scene.gridOverride),
+      });
     } catch {
       setLoadError(true);
     }
@@ -809,6 +818,14 @@ export function AssetRail({
         <AlignDialog
           images={[editing.image]}
           grid={editing.grid}
+          onReset={
+            editing.kind === "scene" && editing.gridOverride && onResetGrid
+              ? () => {
+                  setEditing(null);
+                  onResetGrid(editing.id);
+                }
+              : undefined
+          }
           onConfirm={(aligned) => {
             setEditing(null);
             const grid = aligned[0]?.grid;

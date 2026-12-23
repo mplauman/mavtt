@@ -11,10 +11,11 @@ every other path.
 
 The [room](../backend/src/room.rs) holds maps and scenes
 ([decision](decisions/2026-12-17-many-scenes-revised.md)), kept on disk as
-described under [storage](#storage). Each map
-keeps a name and its grid, shared by every scene on it
-([decision](decisions/2026-12-18-maps-as-assets.md)); each scene has a server-assigned id and a name, and refers to
-a map. One scene is current. Token images are kept apart from maps; each token
+described under [storage](#storage). Each map keeps a name and its default grid, shared by scenes on it that do not
+override it
+([decision](decisions/2026-12-18-maps-as-assets.md)); each scene has a
+server-assigned id, a name, a map reference, and an optional scene-specific
+grid override. One scene is current. Token images are kept apart from maps; each token
 has a server-assigned id, a name, a footprint in squares, and one or more
 variants, each with a server-assigned id, its image and how that image fits
 the footprint ([upload](decisions/2026-12-17-token-upload.md),
@@ -103,7 +104,8 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 1. `Hello` with the protocol version
 2. `Snapshot` of the room: every scene, the current scene's id (0 if none),
    every map, every token, and the players. Scenes carry their id, name, map,
-   map's grid ([decision](decisions/2026-12-16-grid-transform.md)) and placed
+   effective grid ([decision](decisions/2026-12-16-grid-transform.md)), whether
+   that grid overrides the map's (`grid_override`), and placed
    tokens; maps their id, name and grid
 3. `SceneAdded` whenever someone makes a new scene, with `CreateScene`
 4. `SceneChanged` with the scene's id whenever another scene becomes current,
@@ -123,8 +125,9 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
    connection)
 10. `PlayerLeft` when a disconnected player's 1-second grace period expires
 11. `Ripple` whenever another player double-clicks the map or empty void
-12. `GridChanged` whenever someone sets a map's grid, with `SetGrid` or
-    `CreateScene`, to every connection including theirs
+12. `GridChanged` whenever someone sets a map's grid or sets/clears a scene's
+    grid override, with `SetGrid` or `CreateScene`, to every connection
+    including theirs
 13. `TokenChanged` with the whole token whenever someone resizes it, changes
     its variants, or updates its collections, with `SizeToken`, `AddVariants`,
     `RemoveVariant` or `SetTokenCollections`, to every connection including
@@ -160,12 +163,15 @@ connection. On receipt, `MapCanvas` smoothly flies the camera (zoom out, pan,
 zoom in) to center on the target and cancels the flight if the user pans or
 zooms manually.
 
-The client sends `SetGrid` with a map id and the whole grid: transform, show
-flag (the map's default) and scale (distance per square and unit), from
-editing any scene or map. The server ignores it unless it holds the map, the
-transform is 9 finite numbers with a non-zero
-determinant (empty means identity), the distance is a finite number above 0
-and the unit is at most 16 characters.
+The client sends `SetGrid` with a map id, an optional `scene_id`, and the
+whole grid (transform, show flag, distance per square, and unit)—or omits
+`grid` with `scene_id` set to clear a scene's override and revert to its map's
+grid. Editing a map updates the shared map default for scenes without an
+override; editing a scene sets or updates only that scene's override. The
+server ignores it unless it holds the map or scene, and—when a grid is
+provided—the transform is 9 finite numbers with a non-zero determinant (empty
+means identity), the distance is a finite number above 0 and the unit is at
+most 16 characters.
 
 The client sends `CreateScene` with an uploaded map's id, its grid (unset
 keeps the map's own), whether to make it current, and a name for a new scene:
@@ -364,10 +370,13 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn
   since tokens are sized by it; Next and Confirm wait for the preview to
-  load. Top right, the map's grid settings: show grid in play, the map's
-  default for everyone (unticked by default), and a list sets what a square measures (5ft by default). Bottom
+  load. Top right, the grid settings: show grid in play (default for everyone,
+  unticked by default), preset square sizes (`5ft`, `10ft`), and custom
+  numeric `distance` and `unit` inputs (up to 16 characters). Bottom
   left, make current is ticked on the first map (hidden when editing a
-  scene or map, which starts from the map's grid), and on at most one
+  scene or map, which starts from the scene's or map's current grid; when
+  editing a scene that has an override, shows a `Reset to map grid` button),
+  and on at most one
 - [`align.ts`](../frontend/app/map/align.ts) turns the preview's camera into a
   grid transform and back, and holds the dialog's steps, independent of React;
   [`grid-overlay.ts`](../frontend/app/map/grid-overlay.ts) draws the dialogs'
