@@ -50,6 +50,7 @@ import {
   type CollectionCount,
   type RailFocus,
   availableCollections,
+  filterByCollection,
   filterTokens,
   focusLabel,
   loadFocus,
@@ -74,6 +75,8 @@ type Props = {
   onSizeToken?: (tokenId: string, fit: TokenFit) => void;
   onRenameToken?: (tokenId: string, name: string) => void;
   onSetTokenCollections?: (tokenIds: string[], collections: string[]) => void;
+  onSetSceneCollections?: (sceneId: string, collections: string[]) => void;
+  onSetMapCollections?: (mapId: string, collections: string[]) => void;
   onAddVariants?: (tokenId: string, variants: NewVariant[]) => void;
   onRemoveVariant?: (tokenId: string, variantId: string) => void;
   tokenUsage?: (tokenId: string, variantId?: string) => TokenUsage;
@@ -205,16 +208,17 @@ function Variants({
   );
 }
 
-function TokenCollections({
-  token,
+function AssetCollections({
+  name,
+  collections,
   suggestions,
   onChange,
 }: {
-  token: TokenSummary;
+  name: string;
+  collections: string[];
   suggestions: string[];
   onChange: (collections: string[]) => void;
 }) {
-  const name = token.name || "Untitled token";
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -229,7 +233,7 @@ function TokenCollections({
         </Button>
       </PopoverTrigger>
       <PopoverContent side="left" align="start" className="w-60 p-2">
-        <CollectionPicker value={token.collections} suggestions={suggestions} onChange={onChange} />
+        <CollectionPicker value={collections} suggestions={suggestions} onChange={onChange} />
       </PopoverContent>
     </Popover>
   );
@@ -440,6 +444,8 @@ export function AssetRail({
   onSizeToken,
   onRenameToken,
   onSetTokenCollections,
+  onSetSceneCollections,
+  onSetMapCollections,
   onAddVariants,
   onRemoveVariant,
   tokenUsage,
@@ -465,10 +471,12 @@ export function AssetRail({
   const [deleting, setDeleting] = useState<Deleting | null>(null);
   const open = expanded || importing;
   const listClass = open ? "grid grid-cols-4 gap-2" : "flex flex-col items-end gap-2";
-  const effectiveFocus = resolveFocus(focus, tokens);
-  const collections = availableCollections(tokens);
+  const effectiveFocus = resolveFocus(focus, tokens, scenes, maps);
+  const collections = availableCollections(tokens, scenes, maps);
   const inSceneCount = tokens.filter((t) => inSceneTokenIds.has(t.id)).length;
-  const visibleTokens = filterTokens(tokens, effectiveFocus, inSceneTokenIds);
+  const visibleScenes = filterByCollection(scenes, effectiveFocus);
+  const visibleMaps = filterByCollection(maps, effectiveFocus);
+  const visibleTokens = filterTokens(tokens, effectiveFocus, inSceneTokenIds, scenes, maps);
 
   const chooseFocus = (next: RailFocus) => {
     setFocus(next);
@@ -623,7 +631,7 @@ export function AssetRail({
             }}
             query={focusQuery}
             onQueryChange={setFocusQuery}
-            totalCount={tokens.length}
+            totalCount={tokens.length + scenes.length + maps.length}
             inSceneCount={inSceneCount}
             collections={collections}
             onSelect={chooseFocus}
@@ -652,80 +660,126 @@ export function AssetRail({
         <div className="flex min-h-0 w-full flex-col gap-2 overflow-y-auto">
           {scenes.length > 0 && (
             <RailSection name="Scenes" open={sections.scenes} onToggle={() => toggle("scenes")}>
-              <ul aria-label="Scenes" className={listClass}>
-                {scenes.map((scene) => (
-                  <Asset
-                    key={scene.id}
-                    name={scene.name || "Untitled scene"}
-                    onEdit={onSetGrid && (() => editScene(scene))}
-                    onDelete={
-                      onDeleteScene &&
-                      (() => setDeleting({ kind: "scene", id: scene.id, name: scene.name || "Untitled scene", usage: null }))
-                    }
-                    draggable
-                    aria-current={scene.id === current ? "true" : undefined}
-                    className="cursor-grab active:cursor-grabbing"
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData(SCENE_DRAG_TYPE, scene.id);
-                      event.dataTransfer.effectAllowed = "move";
-                    }}
-                    onDragEnd={() => setExpanded(false)}
-                  >
-                    <Image
-                      src={mapThumbUrl(scene.mapId)}
-                      alt=""
-                      width={40}
-                      height={40}
-                      unoptimized
-                      draggable={false}
-                      className={cn(
-                        "size-10 shrink-0 rounded object-cover ring-1 ring-foreground/10",
-                        scene.id === current && "ring-2 ring-primary",
-                      )}
-                    />
-                  </Asset>
-                ))}
-              </ul>
+              {visibleScenes.length > 0 ? (
+                <ul aria-label="Scenes" className={listClass}>
+                  {visibleScenes.map((scene) => {
+                    const sceneName = scene.name || "Untitled scene";
+                    return (
+                      <Asset
+                        key={scene.id}
+                        name={sceneName}
+                        onEdit={onSetGrid && (() => editScene(scene))}
+                        onDelete={
+                          onDeleteScene &&
+                          (() => setDeleting({ kind: "scene", id: scene.id, name: sceneName, usage: null }))
+                        }
+                        extra={
+                          open &&
+                          onSetSceneCollections && (
+                            <AssetCollections
+                              name={sceneName}
+                              collections={scene.collections}
+                              suggestions={collections.map((c) => c.name)}
+                              onChange={(next) => onSetSceneCollections(scene.id, next)}
+                            />
+                          )
+                        }
+                        draggable
+                        aria-current={scene.id === current ? "true" : undefined}
+                        className="cursor-grab active:cursor-grabbing"
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData(SCENE_DRAG_TYPE, scene.id);
+                          event.dataTransfer.effectAllowed = "move";
+                        }}
+                        onDragEnd={() => setExpanded(false)}
+                      >
+                        <Image
+                          src={mapThumbUrl(scene.mapId)}
+                          alt=""
+                          width={40}
+                          height={40}
+                          unoptimized
+                          draggable={false}
+                          className={cn(
+                            "size-10 shrink-0 rounded object-cover ring-1 ring-foreground/10",
+                            scene.id === current && "ring-2 ring-primary",
+                          )}
+                        />
+                      </Asset>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="flex flex-col items-center gap-2 py-2 text-center">
+                  <p className="text-xs text-muted-foreground">No matching scenes</p>
+                  <Button variant="outline" size="xs" onClick={() => chooseFocus({ kind: "all" })}>
+                    Show all
+                  </Button>
+                </div>
+              )}
             </RailSection>
           )}
           {maps.length > 0 && (
             <RailSection name="Maps" open={sections.maps} onToggle={() => toggle("maps")}>
-              <ul aria-label="Maps" className={listClass}>
-                {maps.map((map) => (
-                  <Asset
-                    key={map.id}
-                    name={map.name || "Untitled map"}
-                    onEdit={onSetMapGrid && (() => editMap(map))}
-                    onDelete={
-                      onDeleteMap &&
-                      (() =>
-                        setDeleting({
-                          kind: "map",
-                          id: map.id,
-                          name: map.name || "Untitled map",
-                          scenes: scenes.filter((scene) => scene.mapId === map.id).length,
-                        }))
-                    }
-                    draggable
-                    className="cursor-grab active:cursor-grabbing"
-                    onDragStart={(event) => {
-                      event.dataTransfer.setData(MAP_DRAG_TYPE, map.id);
-                      event.dataTransfer.effectAllowed = "copy";
-                    }}
-                    onDragEnd={() => setExpanded(false)}
-                  >
-                    <Image
-                      src={mapThumbUrl(map.id)}
-                      alt=""
-                      width={40}
-                      height={40}
-                      unoptimized
-                      draggable={false}
-                      className="size-10 shrink-0 rounded object-cover ring-1 ring-foreground/10"
-                    />
-                  </Asset>
-                ))}
-              </ul>
+              {visibleMaps.length > 0 ? (
+                <ul aria-label="Maps" className={listClass}>
+                  {visibleMaps.map((map) => {
+                    const mapName = map.name || "Untitled map";
+                    return (
+                      <Asset
+                        key={map.id}
+                        name={mapName}
+                        onEdit={onSetMapGrid && (() => editMap(map))}
+                        onDelete={
+                          onDeleteMap &&
+                          (() =>
+                            setDeleting({
+                              kind: "map",
+                              id: map.id,
+                              name: mapName,
+                              scenes: scenes.filter((scene) => scene.mapId === map.id).length,
+                            }))
+                        }
+                        extra={
+                          open &&
+                          onSetMapCollections && (
+                            <AssetCollections
+                              name={mapName}
+                              collections={map.collections}
+                              suggestions={collections.map((c) => c.name)}
+                              onChange={(next) => onSetMapCollections(map.id, next)}
+                            />
+                          )
+                        }
+                        draggable
+                        className="cursor-grab active:cursor-grabbing"
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData(MAP_DRAG_TYPE, map.id);
+                          event.dataTransfer.effectAllowed = "copy";
+                        }}
+                        onDragEnd={() => setExpanded(false)}
+                      >
+                        <Image
+                          src={mapThumbUrl(map.id)}
+                          alt=""
+                          width={40}
+                          height={40}
+                          unoptimized
+                          draggable={false}
+                          className="size-10 shrink-0 rounded object-cover ring-1 ring-foreground/10"
+                        />
+                      </Asset>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <div className="flex flex-col items-center gap-2 py-2 text-center">
+                  <p className="text-xs text-muted-foreground">No matching maps</p>
+                  <Button variant="outline" size="xs" onClick={() => chooseFocus({ kind: "all" })}>
+                    Show all
+                  </Button>
+                </div>
+              )}
             </RailSection>
           )}
           {tokens.length > 0 && (
@@ -754,8 +808,9 @@ export function AssetRail({
                       extra={
                         <>
                           {open && onSetTokenCollections && (
-                            <TokenCollections
-                              token={token}
+                            <AssetCollections
+                              name={token.name || "Untitled token"}
+                              collections={token.collections}
                               suggestions={collections.map((c) => c.name)}
                               onChange={(next) => onSetTokenCollections([token.id], next)}
                             />

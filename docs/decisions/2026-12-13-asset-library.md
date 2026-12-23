@@ -58,8 +58,8 @@ right edge. Scenes need a home too.
 - Switching scenes by accident affects everyone. Dragging the previous scene
   back from the Asset Rail puts it right, so scene switches aren't
   [undoable](2026-12-17-undo.md).
-- Tokens persist their collection tags as normalized strings (trimmed,
-  non-empty, up to 64 characters, case-insensitively deduplicated and sorted);
-  scenes and maps can reuse the same field later.
+- Tokens, scenes, and maps persist their collection tags as normalized strings
+  (trimmed, non-empty, up to 64 characters, case-insensitively deduplicated and
+  sorted).
 - How tags are added and removed, and whether an image dropped into an open
   collection gets its tag, are left until the library is built.

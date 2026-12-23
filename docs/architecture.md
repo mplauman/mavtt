@@ -142,6 +142,12 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
     `DeleteMap`, after a `SceneDeleted` for each of its scenes
 18. `Pull` with map coordinates and scale whenever another player pulls
     everyone (`Pull here`) or pulls that player directly from `PartyPill`
+19. `SceneCollectionsChanged` with the scene's id and normalized collection tags
+    whenever someone updates a scene's collections with `SetSceneCollections`,
+    to every connection including theirs
+20. `MapCollectionsChanged` with the map's id and normalized collection tags
+    whenever someone updates a map's collections with `SetMapCollections`, to
+    every connection including theirs
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -212,6 +218,12 @@ replace those tokens' collections. The server normalizes the tags like
 `CreateToken` and emits `TokenChanged` for each existing token whose
 normalized collections changed.
 
+The client sends `SetSceneCollections` with a scene's id and collection tags, or
+`SetMapCollections` with a map's id and collection tags, to replace that
+asset's collections. The server normalizes the tags like `CreateToken` and
+emits `SceneCollectionsChanged` or `MapCollectionsChanged` when the normalized
+collections changed.
+
 The client sends `RenameToken` with a token's id and new name when a token is
 renamed in the Asset Rail. The server cleans the name like `CreateToken`,
 ignores unknown or unchanged names, marks `name_edited` in `StoredToken` while
@@ -267,7 +279,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes (from a map by its name, too), scene
-  switches, new tokens, token collection updates,
+  switches, new tokens, token, scene and map collection updates,
   placements of random variants and moves, removes tokens, resizes and
   deletes tokens, scenes and maps, adds and removes variants, undoes and redoes this
   page's own token placements, moves and deletes (forgetting all of that
@@ -293,9 +305,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   right over the map, lists the room's scenes by their map thumbnails, the current
   one outlined, then its maps, then its tokens by their first variant's thumbnail, with
   names in a tooltip. A Focus popover at the top lets each browser locally
-  filter Tokens to All, In Scene, or any collection without changing Scenes or
-  Maps, remembered in `localStorage` (`mavtt:rail-focus`) and falling back to
-  All if a saved collection disappears ([`focus.ts`](../frontend/app/rail/focus.ts)).
+  filter Tokens to All or In Scene, or filter Tokens, Scenes and Maps together by
+  any collection, remembered in `localStorage` (`mavtt:rail-focus`) and falling
+  back to All if a saved collection disappears ([`focus.ts`](../frontend/app/rail/focus.ts)).
   Each group sits under a heading that opens and closes
   it; Scenes and Maps start closed and Tokens open, each browser remembers
   them ([`sections.ts`](../frontend/app/rail/sections.ts)), Tokens opens in
@@ -309,9 +321,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   token has edit and delete buttons: edit reopens the alignment or sizing
   dialog where it was left, for every variant of a token, and delete asks to
   confirm, saying how many placements a token has on how many scenes, or how
-  many scenes go with a map. Expanded tokens also have a Collections button that
-  opens a `CollectionPicker` popover to add or remove collections immediately
-  without fetching full-resolution images. A token with
+  many scenes go with a map. Expanded scenes, maps and tokens also have a
+  Collections button that opens a `CollectionPicker` popover to add or remove
+  collections immediately without fetching full-resolution images. A token with
   several variants also shows their count, which opens a flyout listing them;
   removing one asks to confirm the same way.
   [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene, map and
@@ -345,7 +357,7 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   (`/` everywhere when not typing) opens
   [`AssetSearch`](../frontend/app/rail/asset-search.tsx) as a non-modal
   flyout beside the dock: it fuzzy-searches all tokens, scenes and maps by
-  name, type and token collections via
+  name, type and collections via
   [`search.ts`](../frontend/app/rail/search.ts) regardless of the Asset Rail's
   Focus, and lets you drag results directly onto the map while staying open
   across drops until `Esc` or clicking outside.

@@ -21,9 +21,9 @@ const TOKENS: TokenSummary[] = [
   },
 ];
 
-const SCENES: SceneSummary[] = [{ id: "10", name: "Tavern", mapId: "b".repeat(64) }];
+const SCENES: SceneSummary[] = [{ id: "10", name: "Tavern", mapId: "b".repeat(64), collections: [] }];
 
-const MAPS: MapSummary[] = [{ id: "b".repeat(64), name: "Cave", grid: GRID }];
+const MAPS: MapSummary[] = [{ id: "b".repeat(64), name: "Cave", grid: GRID, collections: [] }];
 
 function Harness({
   initialOpen = true,
@@ -66,6 +66,23 @@ test("renders searchable tokens, scenes, and maps with names and metadata", () =
 
   fireEvent.change(input, { target: { value: "zzzz" } });
   expect(screen.getByText("No matching assets.")).toBeInTheDocument();
+});
+
+test("displays and matches scene and map collections", () => {
+  render(
+    <Harness
+      tokens={[]}
+      scenes={[{ id: "10", name: "Tavern", mapId: "b".repeat(64), collections: ["Towns"] }]}
+      maps={[{ id: "b".repeat(64), name: "Cave", grid: GRID, collections: ["Dungeons"] }]}
+    />,
+  );
+
+  expect(screen.getByText("Scene · Towns")).toBeInTheDocument();
+  expect(screen.getByText("Map · Dungeons")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Search assets" }), { target: { value: "dungeons" } });
+  expect(screen.getByText("Cave")).toBeInTheDocument();
+  expect(screen.queryByText("Tavern")).toBeNull();
 });
 
 test("sets drag payload for tokens, scenes, and maps and stays open across drops", () => {

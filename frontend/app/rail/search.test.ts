@@ -16,16 +16,18 @@ const token = (id: string, name: string, collections: string[] = []): TokenSumma
   collections,
 });
 
-const scene = (id: string, name: string, mapId = "map-1"): SceneSummary => ({
+const scene = (id: string, name: string, mapId = "map-1", collections: string[] = []): SceneSummary => ({
   id,
   name,
   mapId,
+  collections,
 });
 
-const map = (id: string, name: string): MapSummary => ({
+const map = (id: string, name: string, collections: string[] = []): MapSummary => ({
   id,
   name,
   grid: GRID,
+  collections,
 });
 
 test("collectSearchItems normalizes tokens, scenes, and maps with untitled fallbacks", () => {
@@ -52,6 +54,17 @@ test("empty query returns all assets in order", () => {
     maps: [map("m1", "Cave")],
   });
   expect(searchAssets(items, "   ").map((i) => i.id)).toEqual(["1", "10", "m1"]);
+});
+
+test("matches scene and map collections", () => {
+  const items = collectSearchItems({
+    tokens: [token("1", "Goblin", ["Monsters"])],
+    scenes: [scene("10", "Tavern", "m1", ["Towns"])],
+    maps: [map("m1", "Cave", ["Dungeons"]), map("m2", "Forest Road")],
+  });
+
+  expect(searchAssets(items, "Towns").map((i) => i.id)).toEqual(["10"]);
+  expect(searchAssets(items, "Dungeons").map((i) => i.id)).toEqual(["m1"]);
 });
 
 test("matches by name, fuzzy subsequence, asset type, and token collections", () => {

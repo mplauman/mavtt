@@ -81,6 +81,8 @@ class FakeSocket {
       message.body.case === "sizeToken" ||
       message.body.case === "renameToken" ||
       message.body.case === "setTokenCollections" ||
+      message.body.case === "setSceneCollections" ||
+      message.body.case === "setMapCollections" ||
       message.body.case === "addVariants" ||
       message.body.case === "removeVariant" ||
       message.body.case === "deleteToken" ||
@@ -131,6 +133,7 @@ const scene = (
   name = "",
   placed: PlacedToken[] = [],
   gridOverride = false,
+  collections: string[] = [],
 ): Scene => ({
   $typeName: "mavtt.v1.Scene",
   id,
@@ -139,6 +142,7 @@ const scene = (
   name,
   placed,
   gridOverride,
+  collections,
 });
 const placedToken = (id: bigint, tokenId: bigint, x: number, y: number, variantId = tokenId): PlacedToken => ({
   $typeName: "mavtt.v1.PlacedToken",
@@ -174,11 +178,12 @@ const snapshotOf = (
   case: "snapshot",
   value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players, tokens, maps },
 });
-const mapAsset = (id: Uint8Array, name: string, grid?: ProtoGrid): MapAsset => ({
+const mapAsset = (id: Uint8Array, name: string, grid?: ProtoGrid, collections: string[] = []): MapAsset => ({
   $typeName: "mavtt.v1.MapAsset",
   id,
   name,
   grid,
+  collections,
 });
 const variant = (id: bigint, imageId: Uint8Array): Variant => ({
   $typeName: "mavtt.v1.Variant",
@@ -606,8 +611,8 @@ test("reports the snapshot's scenes and which is current", () => {
 
   expect(events.onScenes).toHaveBeenLastCalledWith(
     [
-      { id: "1", name: "Town", mapId: HEX, gridOverride: false },
-      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false },
+      { id: "1", name: "Town", mapId: HEX, gridOverride: false, collections: [] },
+      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false, collections: [] },
     ],
     "2",
   );
@@ -626,8 +631,8 @@ test("adds new scenes without changing the map", () => {
   expect(events.onScenes).toHaveBeenCalledTimes(2);
   expect(events.onScenes).toHaveBeenLastCalledWith(
     [
-      { id: "1", name: "", mapId: HEX, gridOverride: false },
-      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false },
+      { id: "1", name: "", mapId: HEX, gridOverride: false, collections: [] },
+      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false, collections: [] },
     ],
     "1",
   );
@@ -1253,7 +1258,7 @@ test("deletes scenes, leaving no scene when the current one goes", () => {
   expect(latest().library).toEqual([{ case: "deleteScene", sceneId: BigInt(2) }]);
 
   latest().receive(sceneDeleted(BigInt(2)));
-  expect(events.onScenes).toHaveBeenLastCalledWith([{ id: "1", name: "", mapId: toHex(ID), gridOverride: false }], "1");
+  expect(events.onScenes).toHaveBeenLastCalledWith([{ id: "1", name: "", mapId: toHex(ID), gridOverride: false, collections: [] }], "1");
 
   events.onMap.mockClear();
   latest().receive(sceneDeleted(BigInt(1)));
@@ -1269,8 +1274,8 @@ test("reports the room's maps sorted by name, and keeps them up to date", () => 
   latest().receive(hello());
   latest().receive(snapshotOf([], BigInt(0), [], [], [mapAsset(ID, "town"), mapAsset(OTHER_ID, "Caves", protoGrid(SQUARES, true))]));
   expect(events.onMaps).toHaveBeenLastCalledWith([
-    { id: "cd".repeat(32), name: "Caves", grid: { transform: SQUARES, show: true, distance: 5, unit: "ft" } },
-    { id: HEX, name: "town", grid: DEFAULT_GRID },
+    { id: "cd".repeat(32), name: "Caves", grid: { transform: SQUARES, show: true, distance: 5, unit: "ft" }, collections: [] },
+    { id: HEX, name: "town", grid: DEFAULT_GRID, collections: [] },
   ]);
 
   latest().receive({ case: "mapAdded", value: { $typeName: "mavtt.v1.MapAdded", map: mapAsset(THIRD_ID, "Dungeon") } });
@@ -1297,4 +1302,40 @@ test("a map makes a new current scene named after it, and can be realigned or de
 
   room.deleteMap(HEX);
   expect(latest().library).toEqual([{ case: "deleteMap", mapId: ID }]);
+});
+
+test("updates scene and map collections on the wire and in snapshots", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(
+    snapshotOf(
+      [scene(ID, undefined, BigInt(1), "Town", [], false, ["Act 1"])],
+      BigInt(1),
+      [],
+      [],
+      [mapAsset(ID, "Town map", undefined, ["Towns"])],
+    ),
+  );
+
+  expect(events.onScenes.mock.lastCall?.[0][0].collections).toEqual(["Act 1"]);
+  expect(events.onMaps.mock.lastCall?.[0][0].collections).toEqual(["Towns"]);
+
+  room.setSceneCollections("1", ["Act 1", "Boss"]);
+  room.setMapCollections(HEX, ["Towns", "Outdoors"]);
+  expect(latest().library).toEqual([
+    { case: "setSceneCollections", sceneId: BigInt(1), collections: ["Act 1", "Boss"] },
+    { case: "setMapCollections", mapId: ID, collections: ["Towns", "Outdoors"] },
+  ]);
+
+  latest().receive({
+    case: "sceneCollectionsChanged",
+    value: { $typeName: "mavtt.v1.SceneCollectionsChanged", sceneId: BigInt(1), collections: ["Act 1", "Boss"] },
+  });
+  expect(events.onScenes.mock.lastCall?.[0][0].collections).toEqual(["Act 1", "Boss"]);
+
+  latest().receive({
+    case: "mapCollectionsChanged",
+    value: { $typeName: "mavtt.v1.MapCollectionsChanged", mapId: ID, collections: ["Outdoors", "Towns"] },
+  });
+  expect(events.onMaps.mock.lastCall?.[0][0].collections).toEqual(["Outdoors", "Towns"]);
 });

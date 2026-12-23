@@ -3,10 +3,11 @@ use std::{net::TcpStream, time::Duration};
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
     AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene, DeleteToken,
-    Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapDeleted, MapRef, MapUploaded, Move,
-    MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
-    ProtocolVersion, Pull, RemoveToken, RemoveVariant, RenameToken, Ripple, Scene, SceneAdded,
-    SceneChanged, SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SetTokenCollections,
+    Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapCollectionsChanged, MapDeleted, MapRef,
+    MapUploaded, Move, MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined,
+    PlayerLeft, ProtocolVersion, Pull, RemoveToken, RemoveVariant, RenameToken, Ripple, Scene,
+    SceneAdded, SceneChanged, SceneCollectionsChanged, SceneDeleted, ServerMessage,
+    SetCurrentScene, SetGrid, SetMapCollections, SetSceneCollections, SetTokenCollections,
     SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
     TokenUploaded, TokensMoved, Variant, VariantFit, client_message, server_message::Body,
 };
@@ -428,6 +429,7 @@ fn scene_with(id: u64, map: &[u8], grid: Grid) -> Scene {
         name: String::new(),
         placed: Vec::new(),
         grid_override: false,
+        collections: Vec::new(),
     }
 }
 
@@ -449,6 +451,7 @@ fn snapshot(scenes: Vec<Scene>, current: u64) -> ServerMessage {
                 id,
                 name: String::new(),
                 grid: scene.grid.clone(),
+                collections: Vec::new(),
             });
         }
     }
@@ -471,6 +474,7 @@ fn map_asset(map: &[u8], name: &str, grid: Grid) -> MapAsset {
         id: map_id(map),
         name: name.to_owned(),
         grid: Some(grid),
+        collections: Vec::new(),
     }
 }
 
@@ -2222,4 +2226,48 @@ fn scene_grid_overrides_are_scoped_and_resettable() {
     }));
     assert_eq!(editor.next(), expected_reset);
     assert_eq!(observer.next(), expected_reset);
+}
+
+#[test]
+fn setting_scene_and_map_collections_normalizes_and_broadcasts() {
+    let server = Server::start();
+    server.show(PNG);
+    let mut editor = server.connect();
+    let mut observer = server.connect();
+    editor.next();
+    observer.next();
+
+    editor.ask(client_message::Body::SetSceneCollections(
+        SetSceneCollections {
+            scene_id: 1,
+            collections: vec![
+                "  Towns ".to_owned(),
+                "towns".to_owned(),
+                "Act 1".to_owned(),
+            ],
+        },
+    ));
+    let expected_scene = body(Body::SceneCollectionsChanged(SceneCollectionsChanged {
+        scene_id: 1,
+        collections: vec!["Act 1".to_owned(), "Towns".to_owned()],
+    }));
+    assert_eq!(editor.next(), expected_scene);
+    assert_eq!(observer.next(), expected_scene);
+
+    editor.ask(client_message::Body::SetMapCollections(SetMapCollections {
+        map_id: map_id(PNG),
+        collections: vec!["  Battlemaps ".to_owned(), "Forest".to_owned()],
+    }));
+    let expected_map = body(Body::MapCollectionsChanged(MapCollectionsChanged {
+        map_id: map_id(PNG),
+        collections: vec!["Battlemaps".to_owned(), "Forest".to_owned()],
+    }));
+    assert_eq!(editor.next(), expected_map);
+    assert_eq!(observer.next(), expected_map);
+
+    let Some(Body::Snapshot(snap)) = server.connect().next().body else {
+        panic!("expected snapshot");
+    };
+    assert_eq!(snap.scenes[0].collections, vec!["Act 1", "Towns"]);
+    assert_eq!(snap.maps[0].collections, vec!["Battlemaps", "Forest"]);
 }

@@ -18,11 +18,11 @@ use crate::{
     images::{Images, Kind, ThumbRead},
     metrics::Metrics,
     proto::{
-        self, GridChanged, MapAdded, MapAsset, MapDeleted, MapRef, Move, NewVariant, PlaceToken,
-        PlacedToken, Player, PlayerJoined, PlayerLeft, Pull, Ripple, Scene, SceneAdded,
-        SceneChanged, SceneDeleted, ServerMessage, SizeToken, Snapshot, StoredMap, StoredRoom,
-        StoredScene, StoredToken, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced,
-        TokenRemoved, TokensMoved, Variant, server_message::Body,
+        self, GridChanged, MapAdded, MapAsset, MapCollectionsChanged, MapDeleted, MapRef, Move,
+        NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, Pull, Ripple, Scene,
+        SceneAdded, SceneChanged, SceneCollectionsChanged, SceneDeleted, ServerMessage, SizeToken,
+        Snapshot, StoredMap, StoredRoom, StoredScene, StoredToken, Token, TokenAdded, TokenChanged,
+        TokenDeleted, TokenPlaced, TokenRemoved, TokensMoved, Variant, server_message::Body,
     },
     store::{self, Batch, Saved, Store},
 };
@@ -104,6 +104,7 @@ struct MapEntry {
     estimated_transform: Option<[f64; 9]>,
     estimated_confidence: Option<f64>,
     grid_edited: bool,
+    collections: Vec<String>,
 }
 
 impl MapEntry {
@@ -123,6 +124,7 @@ impl MapEntry {
             id: id.to_vec(),
             name: self.name.clone(),
             grid: Some(self.grid.to_proto()),
+            collections: self.collections.clone(),
         }
     }
 }
@@ -133,6 +135,7 @@ struct SceneEntry {
     name: String,
     placed: Vec<PlacedToken>,
     grid: Option<Grid>,
+    collections: Vec<String>,
 }
 
 struct VariantEntry {
@@ -349,6 +352,7 @@ impl State {
                     estimated_transform,
                     estimated_confidence,
                     grid_edited: map.grid_edited,
+                    collections: normalize_collections(&map.collections),
                 };
                 (id, entry)
             })
@@ -362,6 +366,7 @@ impl State {
                     estimated_transform: None,
                     estimated_confidence: None,
                     grid_edited: false,
+                    collections: Vec::new(),
                 }
             });
             state.maps.insert(id, map);
@@ -377,6 +382,7 @@ impl State {
                     name: scene.name,
                     placed: scene.placed,
                     grid: scene.grid.as_ref().and_then(Grid::from_proto),
+                    collections: normalize_collections(&scene.collections),
                 })
             })
             .collect();
@@ -448,6 +454,7 @@ impl State {
                             .unwrap_or_default(),
                         estimated_confidence: map.estimated_confidence,
                         grid_edited: map.grid_edited,
+                        collections: map.collections.clone(),
                     });
                     (id, map)
                 })
@@ -465,6 +472,7 @@ impl State {
                             name: s.name.clone(),
                             placed: s.placed.clone(),
                             grid: s.grid.as_ref().map(Grid::to_proto),
+                            collections: s.collections.clone(),
                         });
                     (id, scene)
                 })
@@ -515,6 +523,7 @@ impl State {
             grid_override: entry.grid.is_some(),
             name: entry.name.clone(),
             placed: entry.placed.clone(),
+            collections: entry.collections.clone(),
         })
     }
 
@@ -529,6 +538,7 @@ impl State {
             name,
             placed: Vec::new(),
             grid: None,
+            collections: Vec::new(),
         });
         scene
     }
@@ -724,6 +734,45 @@ impl State {
         events
     }
 
+    fn set_scene_collections(&mut self, scene_id: u64, collections: &[String]) -> Vec<Event> {
+        let normalized = normalize_collections(collections);
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return Vec::new();
+        };
+        if scene.collections == normalized {
+            return Vec::new();
+        }
+        scene.collections = normalized.clone();
+        self.dirty.scenes.insert(scene_id);
+        vec![Event::to_all(Body::SceneCollectionsChanged(
+            SceneCollectionsChanged {
+                scene_id,
+                collections: normalized,
+            },
+        ))]
+    }
+
+    fn set_map_collections(&mut self, map_id: &[u8], collections: &[String]) -> Vec<Event> {
+        let Ok(id) = <[u8; 32]>::try_from(map_id) else {
+            return Vec::new();
+        };
+        let normalized = normalize_collections(collections);
+        let Some(map) = self.maps.get_mut(&id) else {
+            return Vec::new();
+        };
+        if map.collections == normalized {
+            return Vec::new();
+        }
+        map.collections = normalized.clone();
+        self.dirty.maps.insert(id);
+        vec![Event::to_all(Body::MapCollectionsChanged(
+            MapCollectionsChanged {
+                map_id: id.to_vec(),
+                collections: normalized,
+            },
+        ))]
+    }
+
     fn rename_token(&mut self, token_id: u64, raw_name: &str) -> Vec<Event> {
         let Some(name) = clean_asset_name(raw_name) else {
             return Vec::new();
@@ -854,6 +903,7 @@ impl State {
             estimated_transform,
             estimated_confidence,
             grid_edited: false,
+            collections: Vec::new(),
         });
         let added = map.to_proto(&id);
         self.dirty.maps.insert(id);
@@ -1405,6 +1455,14 @@ impl Room {
 
     pub fn set_token_collections(&self, token_ids: &[u64], collections: &[String]) {
         self.apply(|state| state.set_token_collections(token_ids, collections));
+    }
+
+    pub fn set_scene_collections(&self, scene_id: u64, collections: &[String]) {
+        self.apply(|state| state.set_scene_collections(scene_id, collections));
+    }
+
+    pub fn set_map_collections(&self, map_id: &[u8], collections: &[String]) {
+        self.apply(|state| state.set_map_collections(map_id, collections));
     }
 
     pub fn rename_token(&self, token_id: u64, name: &str) {
@@ -2400,6 +2458,7 @@ mod tests {
                             name: "Day".to_owned(),
                             placed: Vec::new(),
                             grid: None,
+                            collections: Vec::new(),
                         },
                     ),
                     (2, stored_scene),
@@ -2442,5 +2501,105 @@ mod tests {
         assert!(state.set_scene_grid(2, None).is_empty());
         assert_eq!(state.scene(&state.scenes[1]).unwrap().grid, Some(map_grid));
         assert!(!state.scene(&state.scenes[1]).unwrap().grid_override);
+    }
+
+    #[test]
+    fn scene_and_map_collections_normalize_broadcast_and_persist() {
+        const MAP: [u8; 32] = [8; 32];
+        let (mut state, _) = State::restore(
+            store::Saved {
+                maps: vec![(MAP, StoredMap::default())],
+                ..Default::default()
+            },
+            vec![MAP],
+            vec![],
+        );
+        let scene_id = state.new_scene(MAP, "Town".to_owned());
+        state.take_batch();
+
+        let scene_events = bodies(state.set_scene_collections(
+            scene_id,
+            &[
+                "  Towns ".to_owned(),
+                "towns".to_owned(),
+                "".to_owned(),
+                "x".repeat(65),
+                "Session 1".to_owned(),
+            ],
+        ));
+        assert_eq!(
+            scene_events,
+            vec![(
+                None,
+                Body::SceneCollectionsChanged(SceneCollectionsChanged {
+                    scene_id,
+                    collections: vec!["Session 1".to_owned(), "Towns".to_owned()],
+                })
+            )]
+        );
+        // No-op when normalized tags are unchanged, or when scene is missing.
+        assert!(
+            state
+                .set_scene_collections(scene_id, &["Session 1".to_owned(), "Towns".to_owned()])
+                .is_empty()
+        );
+        assert!(
+            state
+                .set_scene_collections(999, &["Other".to_owned()])
+                .is_empty()
+        );
+
+        let map_events = bodies(state.set_map_collections(
+            &MAP,
+            &[
+                "  Dungeons ".to_owned(),
+                "dungeons".to_owned(),
+                "Act 1".to_owned(),
+            ],
+        ));
+        assert_eq!(
+            map_events,
+            vec![(
+                None,
+                Body::MapCollectionsChanged(MapCollectionsChanged {
+                    map_id: MAP.to_vec(),
+                    collections: vec!["Act 1".to_owned(), "Dungeons".to_owned()],
+                })
+            )]
+        );
+        assert!(
+            state
+                .set_map_collections(&MAP, &["Act 1".to_owned(), "Dungeons".to_owned()])
+                .is_empty()
+        );
+        assert!(
+            state
+                .set_map_collections(&[0; 3], &["Other".to_owned()])
+                .is_empty()
+        );
+
+        let batch = state.take_batch().unwrap();
+        let stored_map = batch.maps[0].1.clone().unwrap();
+        let stored_scene = batch.scenes[0].1.clone().unwrap();
+        assert_eq!(stored_map.collections, vec!["Act 1", "Dungeons"]);
+        assert_eq!(stored_scene.collections, vec!["Session 1", "Towns"]);
+
+        let (reloaded, _) = State::restore(
+            store::Saved {
+                maps: vec![(MAP, stored_map)],
+                scenes: vec![(scene_id, stored_scene)],
+                ..Default::default()
+            },
+            vec![MAP],
+            vec![],
+        );
+        assert_eq!(
+            reloaded.scene(&reloaded.scenes[0]).unwrap().collections,
+            vec!["Session 1", "Towns"]
+        );
+        assert_eq!(
+            reloaded.maps[&MAP].to_proto(&MAP).collections,
+            vec!["Act 1", "Dungeons"]
+        );
     }
 }

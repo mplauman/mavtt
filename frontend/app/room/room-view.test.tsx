@@ -413,8 +413,8 @@ test("the Asset Rail lists the room's scenes", () => {
   roomSays((r) =>
     r.onScenes(
       [
-        { id: "1", name: "Town", mapId: "aa" },
-        { id: "2", name: "Caves", mapId: "bb" },
+        { id: "1", name: "Town", mapId: "aa", collections: [] },
+        { id: "2", name: "Caves", mapId: "bb", collections: [] },
       ],
       "2",
     ),
@@ -563,7 +563,7 @@ test("deleting a scene from the Asset Rail deletes it for everyone once confirme
   render(<RoomView />);
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
   fireEvent.submit(screen.getByLabelText("Name"));
-  roomSays((r) => r.onScenes([{ id: "1", name: "Town", mapId: "aa" }], "1"));
+  roomSays((r) => r.onScenes([{ id: "1", name: "Town", mapId: "aa", collections: [] }], "1"));
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
   fireEvent.click(screen.getByRole("button", { name: "Scenes" }));
 
@@ -587,7 +587,7 @@ test("the Asset Rail lists the room's maps, and deleting one reaches the room", 
   render(<RoomView />);
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
   fireEvent.submit(screen.getByLabelText("Name"));
-  roomSays((r) => r.onMaps([{ id: "aa", name: "Town map", grid: { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" } }]));
+  roomSays((r) => r.onMaps([{ id: "aa", name: "Town map", grid: { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" }, collections: [] }]));
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
   fireEvent.click(screen.getByRole("button", { name: "Maps" }));
 
@@ -607,8 +607,8 @@ test("pressing / opens asset search across all tokens, scenes, and maps when joi
   fireEvent.submit(screen.getByLabelText("Name"));
 
   roomSays((r) => {
-    r.onMaps([{ id: "aa", name: "Town map", grid: { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" } }]);
-    r.onScenes([{ id: "1", name: "Town", mapId: "aa" }], "1");
+    r.onMaps([{ id: "aa", name: "Town map", grid: { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" }, collections: [] }]);
+    r.onScenes([{ id: "1", name: "Town", mapId: "aa", collections: [] }], "1");
     r.onTokens([
       {
         id: "2",

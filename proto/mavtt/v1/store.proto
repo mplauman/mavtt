@@ -19,6 +19,7 @@ message StoredMap {
   repeated double estimated_transform = 3;
   bool grid_edited = 4;
   optional double estimated_confidence = 5;
+  repeated string collections = 6;
 }
 
 message StoredScene {
@@ -26,6 +27,7 @@ message StoredScene {
   string name = 2;
   repeated PlacedToken placed = 3;
   optional Grid grid = 4;
+  repeated string collections = 5;
 }
 
 message StoredToken {

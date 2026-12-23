@@ -9,30 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Asset search flyout (`/`) from Command Stack**
-  - Outcome: pressing `/` (when not typing) or clicking a Search button in
-    `ToolDock` opens a non-modal floating `Popover` flyout beside the toolbar
-    that fuzzy-searches all tokens, scenes, and maps (by name, asset type, and
-    token collections) regardless of the rail's active `Focus`, letting you
-    drag results directly onto the map while keeping the flyout open for
-    multiple drops until `Esc` or clicking outside
-  - Work: add pure search/matching helper in `frontend/app/rail/search.ts`
-    (fuzzy/keyword matching across `name`, asset type, and token `collections`
-    without adding dependencies); build `AssetSearch` flyout component using
-    existing shadcn `Popover` (`side="right"`, `align="start"`, no modal
-    overlay) and `Input` with draggable asset rows (`TOKEN_DRAG_TYPE`,
-    `SCENE_DRAG_TYPE`, `MAP_DRAG_TYPE`, thumbnails, visible names, and type/tag
-    metadata) that stay open across drops and dismiss on `Esc` or outside
-    click; add a Search trigger button (`/` tooltip) to `ToolDock` in
-    `frontend/app/tools/tool-dock.tsx` and wire the global `/` hotkey (guarded
-    by `typing()` and `joined`) plus `scenes`/`maps`/`tokens` props in
-    `frontend/app/room/room-view.tsx`; add tests for `search.ts`,
-    `AssetSearch`, `ToolDock`, and `RoomView`, and update
-    `docs/architecture.md` and `docs/design-language.md`
-  - Decisions: anchored beside `ToolDock` via `Popover` rather than `AssetRail`
-    or a modal `Dialog` (so the rail stays uncluttered and dragging onto
-    `MapView` isn't blocked by an overlay); searches all assets ignoring rail
-    `Focus`; stays open across drops until `Esc` or click-outside
 - [x] **Ping mode and Pull view (`Pull here` + per-player pull)**
   - Outcome: a `Ping` mode in `ToolDock` makes double-click pings discoverable
     with brief instructions and click-to-ping, plus a `Pull here` flyout that
@@ -73,7 +49,7 @@ decisions it needs before the work starts.
     override while editing a `Map` updates the shared map default for scenes
     without an override; reuse `Grid.distance` / `Grid.unit` already validated
     in `room.rs` and rendered by `ruler.ts`
-- [ ] **Collections on scenes and maps**
+- [x] **Collections on scenes and maps**
   - Outcome: scenes and maps support the same multi-tag `collections` as
     tokens, letting you tag them in `AssetRail` and filter/search across all
     assets in `FocusMenu` and `AssetSearch`

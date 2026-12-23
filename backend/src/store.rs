@@ -245,6 +245,7 @@ mod tests {
                 variant_id: 1,
             }],
             grid: None,
+            collections: Vec::new(),
         }
     }
 

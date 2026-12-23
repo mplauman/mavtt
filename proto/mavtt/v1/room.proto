@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 16;
+  PROTOCOL_VERSION_CURRENT = 17;
 }
 
 message ServerMessage {
@@ -29,6 +29,8 @@ message ServerMessage {
     MapAdded map_added = 18;
     MapDeleted map_deleted = 19;
     Pull pull = 20;
+    SceneCollectionsChanged scene_collections_changed = 21;
+    MapCollectionsChanged map_collections_changed = 22;
   }
 }
 
@@ -74,6 +76,7 @@ message Scene {
   string name = 4;
   repeated PlacedToken placed = 5;
   bool grid_override = 6;
+  repeated string collections = 7;
 }
 
 message PlacedToken {
@@ -160,6 +163,7 @@ message MapAsset {
   bytes id = 1;
   string name = 2;
   Grid grid = 3;
+  repeated string collections = 4;
 }
 
 message MapAdded {
@@ -191,6 +195,8 @@ message ClientMessage {
     SetTokenCollections set_token_collections = 17;
     RenameToken rename_token = 18;
     Pull pull = 19;
+    SetSceneCollections set_scene_collections = 20;
+    SetMapCollections set_map_collections = 21;
   }
 }
 
@@ -256,6 +262,26 @@ message RemoveVariant {
 
 message SetTokenCollections {
   repeated uint64 token_ids = 1;
+  repeated string collections = 2;
+}
+
+message SetSceneCollections {
+  uint64 scene_id = 1;
+  repeated string collections = 2;
+}
+
+message SetMapCollections {
+  bytes map_id = 1;
+  repeated string collections = 2;
+}
+
+message SceneCollectionsChanged {
+  uint64 scene_id = 1;
+  repeated string collections = 2;
+}
+
+message MapCollectionsChanged {
+  bytes map_id = 1;
   repeated string collections = 2;
 }
 

@@ -164,6 +164,18 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                                 .set_token_collections(&set.token_ids, &set.collections);
                             None
                         }
+                        Some(client_message::Body::SetSceneCollections(set)) => {
+                            connection
+                                .room
+                                .set_scene_collections(set.scene_id, &set.collections);
+                            None
+                        }
+                        Some(client_message::Body::SetMapCollections(set)) => {
+                            connection
+                                .room
+                                .set_map_collections(&set.map_id, &set.collections);
+                            None
+                        }
                         Some(client_message::Body::RenameToken(rename)) => {
                             connection.room.rename_token(rename.token_id, &rename.name);
                             None
@@ -236,6 +248,8 @@ fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
         Some(client_message::Body::MoveTokens(_)) => "move_tokens",
         Some(client_message::Body::SizeToken(_)) => "size_token",
         Some(client_message::Body::SetTokenCollections(_)) => "set_token_collections",
+        Some(client_message::Body::SetSceneCollections(_)) => "set_scene_collections",
+        Some(client_message::Body::SetMapCollections(_)) => "set_map_collections",
         Some(client_message::Body::RenameToken(_)) => "rename_token",
         Some(client_message::Body::AddVariants(_)) => "add_variants",
         Some(client_message::Body::RemoveVariant(_)) => "remove_variant",
@@ -267,6 +281,8 @@ fn server_message_type(body: Option<&Body>) -> &'static str {
         Some(Body::SceneDeleted(_)) => "scene_deleted",
         Some(Body::MapDeleted(_)) => "map_deleted",
         Some(Body::TokenChanged(_)) => "token_changed",
+        Some(Body::SceneCollectionsChanged(_)) => "scene_collections_changed",
+        Some(Body::MapCollectionsChanged(_)) => "map_collections_changed",
         None => "unknown",
     }
 }

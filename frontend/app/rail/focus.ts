@@ -1,4 +1,4 @@
-import type { TokenSummary } from "../room/room";
+import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
 
 export const FOCUS_KEY = "mavtt:rail-focus";
 
@@ -39,11 +39,15 @@ export function saveFocus(focus: RailFocus, storage: Storage = localStorage): vo
   }
 }
 
-export function availableCollections(tokens: readonly TokenSummary[]): CollectionCount[] {
+export function availableCollections(
+  tokens: readonly TokenSummary[],
+  scenes: readonly SceneSummary[] = [],
+  maps: readonly MapSummary[] = [],
+): CollectionCount[] {
   const counts = new Map<string, CollectionCount>();
-  for (const token of tokens) {
+  for (const asset of [...tokens, ...scenes, ...maps]) {
     const seen = new Set<string>();
-    for (const raw of token.collections) {
+    for (const raw of asset.collections) {
       const name = raw.trim();
       if (!name) continue;
       const key = name.toLowerCase();
@@ -59,10 +63,15 @@ export function availableCollections(tokens: readonly TokenSummary[]): Collectio
   );
 }
 
-export function resolveFocus(focus: RailFocus, tokens: readonly TokenSummary[]): RailFocus {
+export function resolveFocus(
+  focus: RailFocus,
+  tokens: readonly TokenSummary[],
+  scenes: readonly SceneSummary[] = [],
+  maps: readonly MapSummary[] = [],
+): RailFocus {
   if (focus.kind !== "collection") return focus;
   const target = focus.name.toLowerCase();
-  const match = availableCollections(tokens).find((c) => c.name.toLowerCase() === target);
+  const match = availableCollections(tokens, scenes, maps).find((c) => c.name.toLowerCase() === target);
   return match ? { kind: "collection", name: match.name } : DEFAULT_FOCUS;
 }
 
@@ -70,12 +79,23 @@ export function filterTokens(
   tokens: readonly TokenSummary[],
   focus: RailFocus,
   inSceneTokenIds: ReadonlySet<string>,
+  scenes: readonly SceneSummary[] = [],
+  maps: readonly MapSummary[] = [],
 ): TokenSummary[] {
-  const effective = resolveFocus(focus, tokens);
+  const effective = resolveFocus(focus, tokens, scenes, maps);
   if (effective.kind === "all") return [...tokens];
   if (effective.kind === "in-scene") return tokens.filter((t) => inSceneTokenIds.has(t.id));
   const target = effective.name.toLowerCase();
   return tokens.filter((t) => t.collections.some((c) => c.trim().toLowerCase() === target));
+}
+
+export function filterByCollection<T extends { collections: readonly string[] }>(
+  items: readonly T[],
+  focus: RailFocus,
+): T[] {
+  if (focus.kind !== "collection") return [...items];
+  const target = focus.name.toLowerCase();
+  return items.filter((item) => item.collections.some((c) => c.trim().toLowerCase() === target));
 }
 
 export function focusLabel(focus: RailFocus): string {

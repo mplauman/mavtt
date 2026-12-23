@@ -46,14 +46,14 @@ export function collectSearchItems({
       id: scene.id,
       name: scene.name || "Untitled scene",
       thumbId: scene.mapId,
-      collections: [],
+      collections: scene.collections,
     })),
     ...maps.map((map) => ({
       kind: "map" as const,
       id: map.id,
       name: map.name || "Untitled map",
       thumbId: map.id,
-      collections: [],
+      collections: map.collections,
     })),
   ];
 }

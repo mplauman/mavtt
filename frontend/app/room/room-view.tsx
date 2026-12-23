@@ -221,6 +221,14 @@ export function RoomView({ reload = reloadPage }: Props) {
     (tokenIds: string[], collections: string[]) => room.current?.setTokenCollections(tokenIds, collections),
     [],
   );
+  const setSceneCollections = useCallback(
+    (sceneId: string, collections: string[]) => room.current?.setSceneCollections(sceneId, collections),
+    [],
+  );
+  const setMapCollections = useCallback(
+    (mapId: string, collections: string[]) => room.current?.setMapCollections(mapId, collections),
+    [],
+  );
   const addVariants = useCallback(
     (tokenId: string, variants: NewVariant[]) => room.current?.addVariants(tokenId, variants),
     [],
@@ -314,6 +322,8 @@ export function RoomView({ reload = reloadPage }: Props) {
             onSizeToken={sizeToken}
             onRenameToken={renameToken}
             onSetTokenCollections={setTokenCollections}
+            onSetSceneCollections={setSceneCollections}
+            onSetMapCollections={setMapCollections}
             onAddVariants={addVariants}
             onRemoveVariant={removeVariant}
             tokenUsage={tokenUsage}

@@ -44,8 +44,8 @@ beforeEach(() => {
 const openSection = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 const SCENES = [
-  { id: "1", name: "Town", mapId: "aa" },
-  { id: "2", name: "", mapId: "bb" },
+  { id: "1", name: "Town", mapId: "aa", collections: ["Towns"] },
+  { id: "2", name: "", mapId: "bb", collections: [] },
 ];
 
 test("lists the scenes with their maps, marking the current one", () => {
@@ -309,7 +309,7 @@ test("editing a scene with a grid override lets you reset it to the map grid", a
   const onResetGrid = vi.fn();
   render(
     <AssetRail
-      scenes={[{ id: "1", name: "Town", mapId: "aa", gridOverride: true }, SCENES[1]]}
+      scenes={[{ id: "1", name: "Town", mapId: "aa", gridOverride: true, collections: [] }, SCENES[1]]}
       current={null}
       sceneGrid={() => grid}
       onSetGrid={vi.fn()}
@@ -487,8 +487,8 @@ test("editing a token steps through every variant at one size", async () => {
 });
 
 const MAPS = [
-  { id: "aa", name: "Town map", grid: DEFAULT_GRID },
-  { id: "ee", name: "", grid: DEFAULT_GRID },
+  { id: "aa", name: "Town map", grid: DEFAULT_GRID, collections: ["Towns"] },
+  { id: "ee", name: "", grid: DEFAULT_GRID, collections: [] },
 ];
 
 const GOBLIN = { id: "4", name: "Goblin", width: 1, height: 1, variants: [{ id: "4", imageId: "cc", transform: SQUARES }], collections: [] };
@@ -568,7 +568,7 @@ test("editing a map realigns it from its grid", async () => {
   vi.stubGlobal("fetch", fetch);
   const grid = { ...DEFAULT_GRID, transform: alignedTransform({ x: 10, y: 20, scale: 2 }) };
   const onSetMapGrid = vi.fn();
-  render(<AssetRail scenes={[]} current={null} maps={[{ id: "aa", name: "Town map", grid }]} onSetMapGrid={onSetMapGrid} />);
+  render(<AssetRail scenes={[]} current={null} maps={[{ id: "aa", name: "Town map", grid, collections: [] }]} onSetMapGrid={onSetMapGrid} />);
   openSection("Maps");
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
 
@@ -584,7 +584,7 @@ test("editing a map realigns it from its grid", async () => {
 
 test("deleting a map says how many scenes go with it", () => {
   const onDeleteMap = vi.fn();
-  const scenes = [...SCENES, { id: "3", name: "Town again", mapId: "aa" }];
+  const scenes = [...SCENES, { id: "3", name: "Town again", mapId: "aa", collections: [] }];
   render(<AssetRail scenes={scenes} current={null} maps={MAPS} onDeleteMap={onDeleteMap} />);
   openSection("Maps");
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
@@ -606,7 +606,7 @@ const COLLECTION_TOKENS = [
   { id: "t3", name: "Dragon", width: 2, height: 2, variants: [{ id: "v3", imageId: "i3", transform: SQUARES }], collections: ["Monsters", "Boss"] },
 ];
 
-test("focus popover filters tokens by collection and in-scene while keeping scenes and maps visible", () => {
+test("focus popover filters tokens, scenes, and maps by collection while keeping scenes and maps visible for in-scene", () => {
   render(
     <AssetRail
       scenes={SCENES}
@@ -621,9 +621,10 @@ test("focus popover filters tokens by collection and in-scene while keeping scen
 
   // Works in collapsed state
   fireEvent.click(screen.getByRole("button", { name: /Focus tokens/i }));
-  expect(screen.getByRole("button", { name: /All\s*3/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /All\s*7/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /In Scene\s*1/i })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Monsters\s*2/i })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Towns\s*2/i })).toBeInTheDocument();
 
   // Filter input narrows options
   fireEvent.change(screen.getByLabelText("Filter focus"), { target: { value: "mon" } });
@@ -632,16 +633,25 @@ test("focus popover filters tokens by collection and in-scene while keeping scen
 
   const tokenList = screen.getByRole("list", { name: "Tokens" });
   expect(within(tokenList).getAllByRole("listitem").map((el) => el.getAttribute("aria-label"))).toEqual(["Goblin", "Dragon"]);
-  expect(within(screen.getByRole("list", { name: "Scenes" })).getAllByRole("listitem")).toHaveLength(2);
-  expect(within(screen.getByRole("list", { name: "Maps" })).getAllByRole("listitem")).toHaveLength(2);
+  expect(screen.queryByRole("list", { name: "Scenes" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("list", { name: "Maps" })).not.toBeInTheDocument();
+
+  // Collection shared by scene and map filters both alongside tokens
+  fireEvent.click(screen.getByRole("button", { name: /Focus tokens/i }));
+  fireEvent.click(screen.getByRole("button", { name: /Towns\s*2/i }));
+  expect(within(screen.getByRole("list", { name: "Scenes" })).getAllByRole("listitem").map((el) => el.getAttribute("aria-label"))).toEqual(["Town"]);
+  expect(within(screen.getByRole("list", { name: "Maps" })).getAllByRole("listitem").map((el) => el.getAttribute("aria-label"))).toEqual(["Town map"]);
+  expect(screen.queryByRole("list", { name: "Tokens" })).not.toBeInTheDocument();
 
   // Works in expanded state and switches to In Scene
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
-  const trigger = screen.getByRole("button", { name: "Focus tokens: Monsters" });
-  expect(trigger).toHaveTextContent("Monsters");
+  const trigger = screen.getByRole("button", { name: "Focus tokens: Towns" });
+  expect(trigger).toHaveTextContent("Towns");
   fireEvent.click(trigger);
   fireEvent.click(screen.getByRole("button", { name: /In Scene\s*1/i }));
   expect(within(screen.getByRole("list", { name: "Tokens" })).getAllByRole("listitem").map((el) => el.getAttribute("aria-label"))).toEqual(["Guard"]);
+  expect(within(screen.getByRole("list", { name: "Scenes" })).getAllByRole("listitem")).toHaveLength(2);
+  expect(within(screen.getByRole("list", { name: "Maps" })).getAllByRole("listitem")).toHaveLength(2);
 });
 
 test("empty focused tokens offers Show all reset", () => {
@@ -745,6 +755,35 @@ test("expanded token tile collections popover updates collections without fetchi
   expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["Monsters", "NPCs"]);
   expect(fetch).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+});
+
+test("expanded scene and map tiles expose collections popovers", () => {
+  stubResizeObserver();
+  const onSetSceneCollections = vi.fn();
+  const onSetMapCollections = vi.fn();
+  render(
+    <AssetRail
+      scenes={SCENES}
+      current={null}
+      maps={MAPS}
+      tokens={COLLECTION_TOKENS}
+      onSetSceneCollections={onSetSceneCollections}
+      onSetMapCollections={onSetMapCollections}
+    />,
+  );
+  openSection("Scenes");
+  openSection("Maps");
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Collections for Town" }));
+  fireEvent.focus(screen.getByRole("textbox", { name: "Collections" }));
+  fireEvent.click(screen.getByRole("button", { name: "Monsters" }));
+  expect(onSetSceneCollections).toHaveBeenCalledWith("1", ["Towns", "Monsters"]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Collections for Town map" }));
+  fireEvent.focus(screen.getByRole("textbox", { name: "Collections" }));
+  fireEvent.click(screen.getByRole("button", { name: "NPCs" }));
+  expect(onSetMapCollections).toHaveBeenCalledWith("aa", ["Towns", "NPCs"]);
 });
 
 test("editing a token sends onRenameToken only when the name changes", async () => {
