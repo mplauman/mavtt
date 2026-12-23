@@ -34,6 +34,8 @@ export const TOGGLE_GRID_KEY = "g";
 
 export const UNDO_KEY = "z";
 
+export const SEARCH_KEY = "/";
+
 function reloadForProtocol(serverVersion: number, reload: () => void): boolean {
   if (sessionStorage.getItem(RELOADED_KEY) === String(serverVersion)) {
     return false;
@@ -65,6 +67,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [outdated, setOutdated] = useState(false);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
+  const [searchOpen, setSearchOpen] = useState(false);
   const [joined, setJoined] = useState(false);
   const tool = useTool(joined);
 
@@ -133,6 +136,18 @@ export function RoomView({ reload = reloadPage }: Props) {
       event.preventDefault();
       if (event.shiftKey) room.current?.redo();
       else room.current?.undo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [joined]);
+
+  useEffect(() => {
+    if (!joined) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== SEARCH_KEY || event.repeat || typing(event)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      setSearchOpen(true);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -238,6 +253,12 @@ export function RoomView({ reload = reloadPage }: Props) {
               canRedo={history.canRedo}
               onUndo={undo}
               onRedo={redo}
+              scenes={scenes.all}
+              maps={maps}
+              tokens={tokens}
+              currentSceneId={scenes.current}
+              searchOpen={searchOpen}
+              onSearchOpenChange={setSearchOpen}
             />
           </div>
           <AssetRail

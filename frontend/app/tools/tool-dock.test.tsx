@@ -30,3 +30,31 @@ test("hovering undo shows redo beside it", async () => {
   fireEvent.click(screen.getByRole("button", { name: /Redo/ }));
   expect(onRedo).toHaveBeenCalledTimes(1);
 });
+
+test("search button opens the asset search flyout", () => {
+  render(
+    <RoomDockHarness />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Search assets" }));
+  expect(screen.getByRole("textbox", { name: "Search assets" })).toBeInTheDocument();
+  expect(screen.getByText("Goblin")).toBeInTheDocument();
+});
+
+function RoomDockHarness() {
+  return (
+    <ToolDock
+      active="move"
+      onChoose={() => {}}
+      tokens={[
+        {
+          id: "1",
+          name: "Goblin",
+          width: 1,
+          height: 1,
+          variants: [{ id: "v1", imageId: "a".repeat(64), transform: [1, 0, 0, 0, 1, 0, 0, 0, 1] }],
+          collections: [],
+        },
+      ]}
+    />
+  );
+}

@@ -545,3 +545,42 @@ test("the Asset Rail lists the room's maps, and deleting one reaches the room", 
   fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(room.deleteMap).toHaveBeenCalledWith("aa");
 });
+
+test("pressing / opens asset search across all tokens, scenes, and maps when joined", () => {
+  render(<RoomView />);
+
+  fireEvent.keyDown(window, { key: "/" });
+  expect(screen.queryByRole("textbox", { name: "Search assets" })).toBeNull();
+
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
+  fireEvent.submit(screen.getByLabelText("Name"));
+
+  roomSays((r) => {
+    r.onMaps([{ id: "aa", name: "Town map", grid: { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" } }]);
+    r.onScenes([{ id: "1", name: "Town", mapId: "aa" }], "1");
+    r.onTokens([
+      {
+        id: "2",
+        name: "Goblin",
+        width: 1,
+        height: 1,
+        variants: [{ id: "v1", imageId: "bb", transform: [...TOKEN_SQUARES] }],
+        collections: ["Monsters"],
+      },
+    ]);
+  });
+
+  fireEvent.keyDown(window, { key: "/" });
+  const input = screen.getByRole("textbox", { name: "Search assets" });
+  expect(input).toBeInTheDocument();
+  expect(screen.getByText("Goblin")).toBeInTheDocument();
+  expect(screen.getByText("Town")).toBeInTheDocument();
+  expect(screen.getByText("Town map")).toBeInTheDocument();
+
+  fireEvent.change(input, { target: { value: "monsters" } });
+  expect(screen.getByText("Goblin")).toBeInTheDocument();
+  expect(screen.queryByText("Town")).toBeNull();
+
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(screen.queryByRole("textbox", { name: "Search assets" })).toBeNull();
+});

@@ -9,21 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Collection picker in `TokenDialog`**
-  - Outcome: dropping new token images opens `TokenDialog` with a multi-tag
-    collection picker pre-filled from the rail's active collection focus, and
-    editing a token lets you update its collections alongside size and fit
-  - Work: build `frontend/app/rail/collection-picker.tsx` from existing
-    shadcn `Input`, `Button`, and `Popover` (removable chips, case-insensitive
-    suggestions, create new tag `<= 64` chars on `Enter` or click); integrate
-    into `frontend/app/rail/token-dialog.tsx` (`collections` shared across a
-    dropped batch, no "confirm all remaining" shortcut); wire `AssetRail` and
-    `RoomView` so new tokens send `collections` in `createToken` (pre-filled
-    when rail focus is a collection) and token `Edit` sends `onSizeToken` and
-    `onSetTokenCollections` when changed; add tests for `CollectionPicker`,
-    `TokenDialog`, and `AssetRail`, and update `docs/architecture.md`
-  - Decisions: one shared collection selection per dropped batch; reuse
-    existing UI primitives without adding dependencies
 - [x] **Quick per-token collections popover in Asset Rail**
   - Outcome: expanding the Asset Rail lets you add or remove collections on an
     existing token directly from a lightweight popover on its tile without
@@ -50,7 +35,7 @@ decisions it needs before the work starts.
     `docs/decisions/` and `docs/deployment.md`
   - Decisions: OpenTelemetry SDK with Prometheus pull exporter on port `8080`
     (no external collector required; easy to add OTLP push later)
-- [ ] **Asset search flyout (`/`) from Command Stack**
+- [x] **Asset search flyout (`/`) from Command Stack**
   - Outcome: pressing `/` (when not typing) or clicking a Search button in
     `ToolDock` opens a non-modal floating `Popover` flyout beside the toolbar
     that fuzzy-searches all tokens, scenes, and maps (by name, asset type, and

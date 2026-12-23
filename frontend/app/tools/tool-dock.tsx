@@ -1,12 +1,15 @@
 "use client";
 
-import { HandIcon, Redo2Icon, RulerIcon, Undo2Icon } from "lucide-react";
+import { HandIcon, Redo2Icon, RulerIcon, SearchIcon, Undo2Icon } from "lucide-react";
+import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
+import { AssetSearch } from "../rail/asset-search";
+import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
 import { type Tool } from "./tools";
 
 const TOOLS: { tool: Tool; name: string; hotkey: string; Icon: typeof HandIcon }[] = [
@@ -26,9 +29,31 @@ type Props = {
   canRedo?: boolean;
   onUndo?: () => void;
   onRedo?: () => void;
+  scenes?: readonly SceneSummary[];
+  maps?: readonly MapSummary[];
+  tokens?: readonly TokenSummary[];
+  currentSceneId?: string | null;
+  searchOpen?: boolean;
+  onSearchOpenChange?: (open: boolean) => void;
 };
 
-export function ToolDock({ active, onChoose, canUndo = false, canRedo = false, onUndo, onRedo }: Props) {
+export function ToolDock({
+  active,
+  onChoose,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
+  scenes = [],
+  maps = [],
+  tokens = [],
+  currentSceneId = null,
+  searchOpen,
+  onSearchOpenChange,
+}: Props) {
+  const [localSearchOpen, setLocalSearchOpen] = useState(false);
+  const isSearchOpen = searchOpen ?? localSearchOpen;
+  const setSearchOpen = onSearchOpenChange ?? setLocalSearchOpen;
   const keys = undoKeys();
   return (
     <TooltipProvider>
@@ -77,6 +102,20 @@ export function ToolDock({ active, onChoose, canUndo = false, canRedo = false, o
             </Button>
           </HoverCardContent>
         </HoverCard>
+        <div role="separator" className="mx-1 h-px bg-foreground/10" />
+        <AssetSearch
+          open={isSearchOpen}
+          onOpenChange={setSearchOpen}
+          scenes={scenes}
+          maps={maps}
+          tokens={tokens}
+          currentSceneId={currentSceneId}
+          tooltip="Search · /"
+        >
+          <Button variant={isSearchOpen ? "default" : "ghost"} size="icon" aria-label="Search assets">
+            <SearchIcon />
+          </Button>
+        </AssetSearch>
       </div>
     </TooltipProvider>
   );

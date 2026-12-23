@@ -324,7 +324,14 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
 - [`ToolDock`](../frontend/app/tools/tool-dock.tsx), below the Party Pill,
   picks what dragging the map does: Move (the default, also `Esc`) or Ruler.
   Below the tools, undo, dimmed when there's nothing to undo; hovering it
-  peeks a redo flyout. Both name their shortcuts.
+  peeks a redo flyout. Both name their shortcuts. Below undo, a Search button
+  (`/` everywhere when not typing) opens
+  [`AssetSearch`](../frontend/app/rail/asset-search.tsx) as a non-modal
+  flyout beside the dock: it fuzzy-searches all tokens, scenes and maps by
+  name, type and token collections via
+  [`search.ts`](../frontend/app/rail/search.ts) regardless of the Asset Rail's
+  Focus, and lets you drag results directly onto the map while staying open
+  across drops until `Esc` or clicking outside.
   [`tools.ts`](../frontend/app/tools/tools.ts) holds the chosen tool, and
   switches to the ruler while `R` is held
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id

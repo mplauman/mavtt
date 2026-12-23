@@ -27,7 +27,9 @@ follows from that.
   like a system tray icon. Opens a flyout listing them
   ([decision](decisions/2026-12-13-party-pill.md)).
 - **Tool Dock**: a vertical column of tools, one active at a time, with undo
-  below them; redo peeks out beside undo on hover. Can collapse
+  below them (redo peeks out beside undo on hover) and a Search trigger (`/`),
+  which opens a non-modal flyout beside the dock to search all assets and drag
+  them onto the canvas without closing on drop. Can collapse
   into the Party Pill for people who use hotkeys; it then still shows when a
   tool other than the default is active.
 - **Asset Rail**: the [asset library](decisions/2026-12-13-asset-library.md)
