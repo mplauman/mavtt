@@ -137,6 +137,8 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
     map the room didn't hold
 17. `MapDeleted` with the map's id whenever someone deletes it, with
     `DeleteMap`, after a `SceneDeleted` for each of its scenes
+18. `Pull` with map coordinates and scale whenever another player pulls
+    everyone (`Pull here`) or pulls that player directly from `PartyPill`
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -145,9 +147,18 @@ same `session_id` within 1 second, the server drops the player and broadcasts
 `PlayerLeft`.
 
 The client also sends `Ripple` with map (or centered void) coordinates when the
-user double-clicks ([decision](decisions/2026-12-18-look-here-ripple-revised.md)). The
+user double-clicks or clicks with the `Ping` tool ([decision](decisions/2026-12-18-look-here-ripple-revised.md)). The
 server ignores non-finite coordinates and broadcasts the `Ripple` to every other
 connection without storing it.
+
+The client sends `Pull` with map coordinates, a positive finite `scale`, and an
+optional `target_player_id` when using `Pull here` in the `Ping` flyout or
+pulling a player from `PartyPill`. The server ignores invalid numbers and
+transiently routes `Pull` either to every other connection (when
+`target_player_id` is unset) or only to the named connected player's
+connection. On receipt, `MapCanvas` smoothly flies the camera (zoom out, pan,
+zoom in) to center on the target and cancels the flight if the user pans or
+zooms manually.
 
 The client sends `SetGrid` with a map id and the whole grid: transform, show
 flag (the map's default) and scale (distance per square and unit), from

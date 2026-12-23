@@ -63,3 +63,45 @@ export function pinch(camera: Camera, from: [Point, Point], to: [Point, Point]):
 
 const midpoint = ([a, b]: [Point, Point]): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 const distance = ([a, b]: [Point, Point]) => Math.hypot(a.x - b.x, a.y - b.y);
+
+export const FLIGHT_DURATION_MS = 700;
+
+export function cameraCenter(camera: Camera, view: Size): Camera {
+  const center = screenToMap(camera, { x: view.width / 2, y: view.height / 2 });
+  return { x: center.x, y: center.y, scale: camera.scale };
+}
+
+export function centerOn(target: Camera, view: Size): Camera {
+  const scale = clampScale(target.scale);
+  return {
+    x: view.width / 2 - target.x * scale,
+    y: view.height / 2 - target.y * scale,
+    scale,
+  };
+}
+
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+export function flyCamera(from: Camera, target: Camera, view: Size, progress: number): Camera {
+  const t = Math.min(1, Math.max(0, progress));
+  if (t <= 0) return from;
+  if (t >= 1 || view.width <= 0 || view.height <= 0) return centerOn(target, view);
+
+  const p0 = screenToMap(from, { x: view.width / 2, y: view.height / 2 });
+  const p1 = { x: target.x, y: target.y };
+  const s0 = clampScale(from.scale);
+  const s1 = clampScale(target.scale);
+
+  const ease = easeInOutCubic(t);
+  const p = { x: p0.x + (p1.x - p0.x) * ease, y: p0.y + (p1.y - p0.y) * ease };
+
+  const u0 = Math.log(s0);
+  const u1 = Math.log(s1);
+  const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+  const minSide = Math.min(view.width, view.height);
+  const overviewScale = dist > 0 ? clampScale(minSide / (dist * 1.25)) : Math.min(s0, s1);
+  const dip = Math.max(0, Math.min(u0, u1) - Math.log(overviewScale));
+  const scale = clampScale(Math.exp(u0 + (u1 - u0) * ease - dip * Math.sin(Math.PI * t)));
+
+  return centerOn({ x: p.x, y: p.y, scale }, view);
+}

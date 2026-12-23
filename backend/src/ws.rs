@@ -76,7 +76,7 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
         tokio::select! {
             change = changes.recv() => {
                 let message = match change {
-                    Ok(change) if change.except == Some(connection.id) => continue,
+                    Ok(change) if !change.target.includes(connection.id) => continue,
                     Ok(change) => change.message,
                     Err(RecvError::Lagged(_)) => {
                         connection.metrics.record_ws_lagged();
@@ -103,6 +103,10 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                         }
                         Some(client_message::Body::Ripple(ripple)) => {
                             connection.room.ripple(connection.id, ripple.x, ripple.y);
+                            None
+                        }
+                        Some(client_message::Body::Pull(pull)) => {
+                            connection.room.pull(connection.id, &pull);
                             None
                         }
                         Some(client_message::Body::SetGrid(set)) => {
@@ -217,6 +221,7 @@ fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
     match body {
         Some(client_message::Body::Join(_)) => "join",
         Some(client_message::Body::Ripple(_)) => "ripple",
+        Some(client_message::Body::Pull(_)) => "pull",
         Some(client_message::Body::SetGrid(_)) => "set_grid",
         Some(client_message::Body::CreateScene(_)) => "create_scene",
         Some(client_message::Body::CreateToken(_)) => "create_token",
@@ -243,6 +248,7 @@ fn server_message_type(body: Option<&Body>) -> &'static str {
         Some(Body::PlayerJoined(_)) => "player_joined",
         Some(Body::PlayerLeft(_)) => "player_left",
         Some(Body::Ripple(_)) => "ripple",
+        Some(Body::Pull(_)) => "pull",
         Some(Body::MapAdded(_)) => "map_added",
         Some(Body::GridChanged(_)) => "grid_changed",
         Some(Body::SceneAdded(_)) => "scene_added",

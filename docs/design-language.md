@@ -24,14 +24,17 @@ follows from that.
 - **Command Stack**: a small HUD in the top-left corner, sized to its content.
   Holds the Party Pill above the Tool Dock.
 - **Party Pill**: a single element summarising who's here (for now, how many),
-  like a system tray icon. Opens a flyout listing them
+  like a system tray icon. Opens a flyout listing them with a per-player pull
+  button to fly that player to your current view
   ([decision](decisions/2026-12-13-party-pill.md)).
-- **Tool Dock**: a vertical column of tools, one active at a time, with undo
-  below them (redo peeks out beside undo on hover) and a Search trigger (`/`),
-  which opens a non-modal flyout beside the dock to search all assets and drag
-  them onto the canvas without closing on drop. Can collapse
-  into the Party Pill for people who use hotkeys; it then still shows when a
-  tool other than the default is active.
+- **Tool Dock**: a vertical column of tools (`Move`, `Ruler`, `Ping`), one
+  active at a time, with undo below them (redo peeks out beside undo on hover)
+  and a Search trigger (`/`), which opens a non-modal flyout beside the dock to
+  search all assets and drag them onto the canvas without closing on drop.
+  Selecting `Ping` (`P`) enables click-to-ping and opens a flyout with brief
+  instructions and a `Pull here` action to fly everyone to a clicked spot. Can
+  collapse into the Party Pill for people who use hotkeys; it then still shows
+  when a tool other than the default is active.
 - **Asset Rail**: the [asset library](decisions/2026-12-13-asset-library.md)
   of scenes, maps and tokens, full height along the right edge, over the map.
   Rests as a slim strip of thumbnails ready to drag, and expands to browse,

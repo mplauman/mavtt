@@ -12,7 +12,7 @@ import {
   ServerMessageSchema,
   type Token,
 } from "../../gen/mavtt/v1/room_pb";
-import type { Point } from "../map/camera";
+import type { Camera, Point } from "../map/camera";
 import { DEFAULT_GRID, type Grid, type Matrix, toMatrix } from "../map/grid";
 import { type Change, EMPTY, type History, type Outcome, type Spot, record, redo, undo } from "./undo";
 
@@ -65,6 +65,7 @@ export type RoomEvents = {
   onPlayers(players: Player[]): void;
   onHistory(canUndo: boolean, canRedo: boolean): void;
   onRipple(point: Point): void;
+  onPull(target: Camera): void;
   onStatus(status: RoomStatus): void;
   onIncompatible(serverVersion: number): void;
 };
@@ -72,6 +73,7 @@ export type RoomEvents = {
 export type Room = {
   join(name: string): void;
   ripple(point: Point): void;
+  pull(target: Camera, targetPlayerId?: string): void;
   setGrid(grid: Grid, sceneId?: string): void;
   sceneGrid(sceneId: string): Grid | null;
   createScene(mapId: Uint8Array, grid: Grid | null, current: boolean, name: string): void;
@@ -441,6 +443,13 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
         case "ripple":
           events.onRipple({ x: message.body.value.x, y: message.body.value.y });
           break;
+        case "pull":
+          events.onPull({
+            x: message.body.value.x,
+            y: message.body.value.y,
+            scale: message.body.value.scale,
+          });
+          break;
       }
     };
     socket.onclose = () => {
@@ -491,6 +500,18 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
       sendJoin();
     },
     ripple: (point) => send({ body: { case: "ripple", value: point } }),
+    pull: (target, targetPlayerId) =>
+      send({
+        body: {
+          case: "pull",
+          value: {
+            x: target.x,
+            y: target.y,
+            scale: target.scale,
+            ...(targetPlayerId !== undefined ? { targetPlayerId: BigInt(targetPlayerId) } : {}),
+          },
+        },
+      }),
     setGrid: (grid, sceneId) => {
       const mapId = sceneId === undefined ? currentMap : scenes.find((s) => String(s.id) === sceneId)?.map?.id;
       if (!mapId) return;

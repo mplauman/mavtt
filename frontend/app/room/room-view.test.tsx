@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { Point } from "../map/camera";
+import type { Camera, Point } from "../map/camera";
 import type { Grid } from "../map/grid";
 import type { NewScene } from "../map/map-view";
 import type { Ripple } from "../map/ripple";
@@ -13,6 +13,10 @@ const TOKEN_SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
 const map = vi.hoisted(() => ({
   onRipple: null as ((point: Point) => void) | null,
   ripples: [] as Ripple[],
+  pull: null as (Camera & { id: number }) | null,
+  pullHere: false,
+  onPullHere: null as ((at: Point, scale: number) => void) | null,
+  onViewChange: null as ((view: Camera) => void) | null,
   grid: null as Grid | null,
   onShowScene: null as ((id: string) => void) | null,
   onSceneFromMap: null as ((mapId: string) => void) | null,
@@ -30,6 +34,10 @@ vi.mock("../map/map-view", () => ({
     grid = null,
     ripples = [],
     onRipple,
+    pull = null,
+    pullHere = false,
+    onPullHere,
+    onViewChange,
     onShowScene,
     onSceneFromMap,
     onCreateScenes,
@@ -44,6 +52,10 @@ vi.mock("../map/map-view", () => ({
     grid?: Grid | null;
     ripples?: Ripple[];
     onRipple?: (point: Point) => void;
+    pull?: (Camera & { id: number }) | null;
+    pullHere?: boolean;
+    onPullHere?: (at: Point, scale: number) => void;
+    onViewChange?: (view: Camera) => void;
     onShowScene?: (id: string) => void;
     onSceneFromMap?: (mapId: string) => void;
     onCreateScenes?: (scenes: NewScene[]) => void;
@@ -59,6 +71,10 @@ vi.mock("../map/map-view", () => ({
     map.grid = grid;
     map.ripples = ripples;
     map.onRipple = onRipple ?? null;
+    map.pull = pull;
+    map.pullHere = pullHere;
+    map.onPullHere = onPullHere ?? null;
+    map.onViewChange = onViewChange ?? null;
     map.onShowScene = onShowScene ?? null;
     map.onSceneFromMap = onSceneFromMap ?? null;
     map.onCreateScenes = onCreateScenes ?? null;
@@ -76,6 +92,7 @@ const room = vi.hoisted(() => ({
   events: null as RoomEvents | null,
   join: (() => {}) as (name: string) => void,
   ripple: (() => {}) as (point: Point) => void,
+  pull: (() => {}) as (target: Camera, targetPlayerId?: string) => void,
   setGrid: (() => {}) as (grid: Grid) => void,
   createScene: (() => {}) as (mapId: Uint8Array, grid: Grid | null, current: boolean, name: string) => void,
   showScene: (() => {}) as (id: string) => void,
@@ -98,6 +115,7 @@ vi.mock("./room", async (importOriginal) => ({
     room.events = events;
     room.join = vi.fn();
     room.ripple = vi.fn();
+    room.pull = vi.fn();
     room.setGrid = vi.fn();
     room.createScene = vi.fn();
     room.showScene = vi.fn();
@@ -116,6 +134,7 @@ vi.mock("./room", async (importOriginal) => ({
     return {
       join: room.join,
       ripple: room.ripple,
+      pull: room.pull,
       setGrid: room.setGrid,
       createScene: room.createScene,
       showScene: room.showScene,
@@ -229,6 +248,38 @@ test("shows remote ripples, sends local ripples, and clears them on map change",
 
   roomSays((r) => r.onMap("ab12"));
   expect(screen.getByTestId("map")).toHaveAttribute("data-ripples", "0");
+});
+
+test("forwards remote pulls and sends Pull here and per-player pulls", () => {
+  render(<RoomView />);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Alice" } });
+  fireEvent.submit(screen.getByRole("textbox").closest("form")!);
+
+  roomSays((r) => {
+    r.onMap("ab12");
+    r.onPlayers([
+      { id: "1", name: "Alice" },
+      { id: "2", name: "Bob" },
+    ]);
+  });
+
+  // Remote pull is forwarded to MapView.
+  roomSays((r) => r.onPull({ x: 100, y: 200, scale: 1.5 }));
+  expect(map.pull).toMatchObject({ x: 100, y: 200, scale: 1.5 });
+
+  // Pull here via Ping tool flyout.
+  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pull here" }));
+  expect(map.pullHere).toBe(true);
+  act(() => map.onPullHere?.({ x: 300, y: -50 }, 2));
+  expect(room.pull).toHaveBeenCalledWith({ x: 300, y: -50, scale: 2 });
+  expect(map.pullHere).toBe(false);
+
+  // Per-player pull via PartyPill uses current viewport center.
+  act(() => map.onViewChange?.({ x: 40, y: 50, scale: 0.75 }));
+  fireEvent.click(screen.getByRole("button", { name: /party/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Pull Bob" }));
+  expect(room.pull).toHaveBeenCalledWith({ x: 40, y: 50, scale: 0.75 }, "2");
 });
 
 const SQUARES: Grid = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: false, distance: 5, unit: "ft" };

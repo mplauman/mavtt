@@ -28,6 +28,7 @@ message ServerMessage {
     SceneDeleted scene_deleted = 16;
     MapAdded map_added = 18;
     MapDeleted map_deleted = 19;
+    Pull pull = 20;
   }
 }
 
@@ -186,6 +187,7 @@ message ClientMessage {
     DeleteMap delete_map = 16;
     SetTokenCollections set_token_collections = 17;
     RenameToken rename_token = 18;
+    Pull pull = 19;
   }
 }
 
@@ -298,6 +300,13 @@ message SetGrid {
 message Ripple {
   double x = 1;
   double y = 2;
+}
+
+message Pull {
+  double x = 1;
+  double y = 2;
+  double scale = 3;
+  optional uint64 target_player_id = 4;
 }
 
 message Join {

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { PartyPill } from "./party-pill";
 
@@ -55,4 +55,20 @@ test("lists names alphabetically, ignoring case", () => {
 
   const items = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
   expect(items.map((item) => item.textContent)).toEqual(["allura", "Grog", "Pike", "vex"]);
+});
+
+test("per-player pull button calls onPullPlayer with the player id", () => {
+  const onPullPlayer = vi.fn();
+  render(
+    <PartyPill
+      players={[
+        { id: "1", name: "Vex" },
+        { id: "2", name: "Grog" },
+      ]}
+      onPullPlayer={onPullPlayer}
+    />,
+  );
+  fireEvent.click(pill());
+  fireEvent.click(screen.getByRole("button", { name: "Pull Grog" }));
+  expect(onPullPlayer).toHaveBeenCalledWith("2");
 });

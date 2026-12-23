@@ -27,6 +27,7 @@ class FakeSocket {
   joins: string[] = [];
   sessions: Uint8Array[] = [];
   ripples: { x: number; y: number }[] = [];
+  pulls: { x: number; y: number; scale: number; targetPlayerId?: bigint }[] = [];
   grids: { mapId: Uint8Array; grid?: ProtoGrid }[] = [];
   scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean; name: string }[] = [];
   shown: bigint[] = [];
@@ -53,6 +54,9 @@ class FakeSocket {
       this.sessions.push(message.body.value.sessionId);
     } else if (message.body.case === "ripple") {
       this.ripples.push({ x: message.body.value.x, y: message.body.value.y });
+    } else if (message.body.case === "pull") {
+      const { x, y, scale, targetPlayerId } = message.body.value;
+      this.pulls.push({ x, y, scale, ...(targetPlayerId !== undefined ? { targetPlayerId } : {}) });
     } else if (message.body.case === "setGrid") {
       const { mapId, grid } = message.body.value;
       this.grids.push({ mapId, grid });
@@ -224,6 +228,10 @@ const rippleMsg = (x: number, y: number): ServerMessage["body"] => ({
   case: "ripple",
   value: { $typeName: "mavtt.v1.Ripple", x, y },
 });
+const pullMsg = (x: number, y: number, scale: number): ServerMessage["body"] => ({
+  case: "pull",
+  value: { $typeName: "mavtt.v1.Pull", x, y, scale },
+});
 
 let events: { [K in keyof RoomEvents]: Mock<RoomEvents[K]> };
 
@@ -241,6 +249,7 @@ beforeEach(() => {
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onHistory: vi.fn<RoomEvents["onHistory"]>(),
     onRipple: vi.fn<RoomEvents["onRipple"]>(),
+    onPull: vi.fn<RoomEvents["onPull"]>(),
     onStatus: vi.fn<RoomEvents["onStatus"]>(),
     onIncompatible: vi.fn<RoomEvents["onIncompatible"]>(),
   };
@@ -386,6 +395,23 @@ test("sends and receives ripples once greeted", () => {
 
   latest().receive(rippleMsg(55, 66));
   expect(events.onRipple).toHaveBeenCalledWith({ x: 55, y: 66 });
+});
+
+test("sends and receives pulls once greeted", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  room.pull({ x: 1, y: 2, scale: 1 });
+  expect(latest().pulls).toEqual([]);
+
+  latest().receive(hello());
+  room.pull({ x: 12.5, y: -34, scale: 2 });
+  room.pull({ x: 50, y: 60, scale: 1.5 }, "7");
+  expect(latest().pulls).toEqual([
+    { x: 12.5, y: -34, scale: 2 },
+    { x: 50, y: 60, scale: 1.5, targetPlayerId: BigInt(7) },
+  ]);
+
+  latest().receive(pullMsg(55, 66, 0.75));
+  expect(events.onPull).toHaveBeenCalledWith({ x: 55, y: 66, scale: 0.75 });
 });
 
 test("joins once named", () => {

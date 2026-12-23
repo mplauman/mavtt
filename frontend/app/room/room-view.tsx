@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { roomUrl } from "../api";
-import { type Point } from "../map/camera";
+import { type Camera, type Point } from "../map/camera";
 import { type Grid } from "../map/grid";
 import { MapView, type NewScene } from "../map/map-view";
 import { Notice } from "../map/notice";
@@ -55,6 +55,8 @@ export function RoomView({ reload = reloadPage }: Props) {
   const room = useRef<Room | null>(null);
   const currentMap = useRef<string | null | undefined>(undefined);
   const nextRipple = useRef(1);
+  const nextPull = useRef(1);
+  const currentView = useRef<Camera>({ x: 0, y: 0, scale: 1 });
   const [mapId, setMapId] = useState<string | null>();
   const [grid, setGrid] = useState<Grid | null>(null);
   const [ownGrid, setOwnGrid] = useState<{ base: boolean; show: boolean } | null>(null);
@@ -64,6 +66,8 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
+  const [pull, setPull] = useState<(Camera & { id: number }) | null>(null);
+  const [pullHere, setPullHere] = useState(false);
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [outdated, setOutdated] = useState(false);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -87,6 +91,8 @@ export function RoomView({ reload = reloadPage }: Props) {
           setMapId(id);
           setOwnGrid(null);
           setRipples([]);
+          setPull(null);
+          setPullHere(false);
         }
       },
       onGrid: setGrid,
@@ -97,6 +103,7 @@ export function RoomView({ reload = reloadPage }: Props) {
       onPlayers: setPlayers,
       onHistory: (canUndo, canRedo) => setHistory({ canUndo, canRedo }),
       onRipple: addRipple,
+      onPull: (target) => setPull({ id: nextPull.current++, ...target }),
       onStatus: setStatus,
       onIncompatible: (serverVersion) => {
         if (!reloadForProtocol(serverVersion, reload)) {
@@ -172,6 +179,27 @@ export function RoomView({ reload = reloadPage }: Props) {
     [mapId, addRipple],
   );
 
+  const sendPullHere = useCallback(
+    (at: Point, scale: number) => {
+      setPullHere(false);
+      if (mapId === undefined) return;
+      room.current?.pull({ x: at.x, y: at.y, scale });
+    },
+    [mapId],
+  );
+
+  const pullPlayer = useCallback(
+    (playerId: string) => {
+      if (mapId === undefined) return;
+      room.current?.pull(currentView.current, playerId);
+    },
+    [mapId],
+  );
+
+  const onViewChange = useCallback((view: Camera) => {
+    currentView.current = view;
+  }, []);
+
   const createScenes = useCallback((scenes: NewScene[]) => {
     for (const { mapId: id, grid: sceneGrid, current, name } of scenes) {
       room.current?.createScene(id, sceneGrid, current, name);
@@ -223,6 +251,8 @@ export function RoomView({ reload = reloadPage }: Props) {
     });
   }, []);
 
+  const isPullHere = pullHere && tool.active === "ping";
+
   return (
     <>
       <div inert={!joined}>
@@ -232,6 +262,10 @@ export function RoomView({ reload = reloadPage }: Props) {
           ripples={ripples}
           onRipple={sendRipple}
           onExpireRipples={pruneRipples}
+          pull={pull}
+          pullHere={isPullHere}
+          onPullHere={sendPullHere}
+          onViewChange={onViewChange}
           onCreateScenes={createScenes}
           onShowScene={showScene}
           onSceneFromMap={sceneFromMap}
@@ -245,7 +279,7 @@ export function RoomView({ reload = reloadPage }: Props) {
         />
         <div className="pointer-events-none fixed inset-0">
           <div className="pointer-events-auto absolute top-3 left-3 flex flex-col items-start gap-2">
-            <PartyPill players={players} />
+            <PartyPill players={players} onPullPlayer={pullPlayer} />
             <ToolDock
               active={tool.active}
               onChoose={tool.choose}
@@ -259,6 +293,11 @@ export function RoomView({ reload = reloadPage }: Props) {
               currentSceneId={scenes.current}
               searchOpen={searchOpen}
               onSearchOpenChange={setSearchOpen}
+              pullHere={isPullHere}
+              onPullHere={() => {
+                tool.choose("ping");
+                setPullHere(true);
+              }}
             />
           </div>
           <AssetRail

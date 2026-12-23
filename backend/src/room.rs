@@ -19,10 +19,10 @@ use crate::{
     metrics::Metrics,
     proto::{
         self, GridChanged, MapAdded, MapAsset, MapDeleted, MapRef, Move, NewVariant, PlaceToken,
-        PlacedToken, Player, PlayerJoined, PlayerLeft, Ripple, Scene, SceneAdded, SceneChanged,
-        SceneDeleted, ServerMessage, SizeToken, Snapshot, StoredMap, StoredRoom, StoredScene,
-        StoredToken, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
-        TokensMoved, Variant, server_message::Body,
+        PlacedToken, Player, PlayerJoined, PlayerLeft, Pull, Ripple, Scene, SceneAdded,
+        SceneChanged, SceneDeleted, ServerMessage, SizeToken, Snapshot, StoredMap, StoredRoom,
+        StoredScene, StoredToken, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced,
+        TokenRemoved, TokensMoved, Variant, server_message::Body,
     },
     store::{self, Batch, Saved, Store},
 };
@@ -261,9 +261,26 @@ struct State {
     dirty: Dirty,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    All,
+    Except(u64),
+    Only(u64),
+}
+
+impl Target {
+    pub fn includes(self, connection_id: u64) -> bool {
+        match self {
+            Self::All => true,
+            Self::Except(id) => connection_id != id,
+            Self::Only(id) => connection_id == id,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Change {
-    pub except: Option<u64>,
+    pub target: Target,
     pub message: ServerMessage,
 }
 
@@ -535,7 +552,7 @@ impl State {
 }
 
 struct Event {
-    except: Option<u64>,
+    target: Target,
     body: Body,
     lasting: bool,
 }
@@ -543,7 +560,7 @@ struct Event {
 impl Event {
     fn to_all(body: Body) -> Self {
         Self {
-            except: None,
+            target: Target::All,
             body,
             lasting: true,
         }
@@ -551,15 +568,15 @@ impl Event {
 
     fn to_others(id: u64, body: Body) -> Self {
         Self {
-            except: Some(id),
+            target: Target::Except(id),
             body,
             lasting: true,
         }
     }
 
-    fn fleeting(id: u64, body: Body) -> Self {
+    fn fleeting(target: Target, body: Body) -> Self {
         Self {
-            except: Some(id),
+            target,
             body,
             lasting: false,
         }
@@ -1058,13 +1075,50 @@ impl State {
             id: removed.player.id,
         }))]
     }
+    fn pull(&self, id: u64, pull: &Pull) -> Vec<Event> {
+        if !pull.x.is_finite()
+            || !pull.y.is_finite()
+            || !pull.scale.is_finite()
+            || pull.scale <= 0.0
+        {
+            return Vec::new();
+        }
+        let target = match pull.target_player_id {
+            None => Target::Except(id),
+            Some(player_id) => {
+                let Some(player) = self
+                    .players
+                    .iter()
+                    .find(|p| p.player.id == player_id && !p.disconnected)
+                else {
+                    return Vec::new();
+                };
+                if player.connection_id == id {
+                    return Vec::new();
+                }
+                Target::Only(player.connection_id)
+            }
+        };
+        vec![Event::fleeting(
+            target,
+            Body::Pull(Pull {
+                x: pull.x,
+                y: pull.y,
+                scale: pull.scale,
+                target_player_id: None,
+            }),
+        )]
+    }
 }
 
 fn ripple(id: u64, x: f64, y: f64) -> Vec<Event> {
     if !x.is_finite() || !y.is_finite() {
         return Vec::new();
     }
-    vec![Event::fleeting(id, Body::Ripple(Ripple { x, y }))]
+    vec![Event::fleeting(
+        Target::Except(id),
+        Body::Ripple(Ripple { x, y }),
+    )]
 }
 
 #[derive(Debug)]
@@ -1200,7 +1254,7 @@ impl Room {
                 0
             };
             let _ = self.changes.send(Change {
-                except: event.except,
+                target: event.target,
                 message: ServerMessage {
                     seq,
                     body: Some(event.body),
@@ -1356,6 +1410,10 @@ impl Room {
         self.apply(|_| ripple(id, x, y));
     }
 
+    pub fn pull(&self, id: u64, pull: &Pull) {
+        self.apply(|state| state.pull(id, pull));
+    }
+
     pub fn disconnect(&self, id: u64) -> bool {
         self.write().disconnect(id)
     }
@@ -1467,7 +1525,21 @@ mod tests {
     }
 
     fn bodies(events: Vec<Event>) -> Vec<(Option<u64>, Body)> {
-        events.into_iter().map(|e| (e.except, e.body)).collect()
+        events
+            .into_iter()
+            .map(|e| {
+                let except = match e.target {
+                    Target::All => None,
+                    Target::Except(id) => Some(id),
+                    Target::Only(_) => None,
+                };
+                (except, e.body)
+            })
+            .collect()
+    }
+
+    fn targets(events: Vec<Event>) -> Vec<(Target, Body)> {
+        events.into_iter().map(|e| (e.target, e.body)).collect()
     }
 
     #[test]
@@ -1974,6 +2046,111 @@ mod tests {
             [(Some(3), Body::Ripple(_))]
         ));
         assert!(ripple(3, f64::INFINITY, 2.0).is_empty());
+    }
+
+    #[test]
+    fn pulls_route_to_others_or_a_specific_player_and_validate_numbers() {
+        let mut state = State::default();
+        state.join(10, "Alice", &[1; 16]);
+        state.join(20, "Bob", &[2; 16]);
+        let alice_id = state.players[0].player.id;
+        let bob_id = state.players[1].player.id;
+
+        assert!(matches!(
+            &targets(state.pull(
+                10,
+                &Pull {
+                    x: 100.0,
+                    y: -50.0,
+                    scale: 1.5,
+                    target_player_id: None,
+                },
+            ))[..],
+            [(Target::Except(10), Body::Pull(Pull { x, y, scale, target_player_id: None }))]
+                if *x == 100.0 && *y == -50.0 && *scale == 1.5
+        ));
+
+        assert!(matches!(
+            &targets(state.pull(
+                10,
+                &Pull {
+                    x: 10.0,
+                    y: 20.0,
+                    scale: 2.0,
+                    target_player_id: Some(bob_id),
+                },
+            ))[..],
+            [(Target::Only(20), Body::Pull(Pull { x, y, scale, target_player_id: None }))]
+                if *x == 10.0 && *y == 20.0 && *scale == 2.0
+        ));
+
+        // Self-pull, unknown player, disconnected player, and invalid numbers are ignored.
+        assert!(
+            state
+                .pull(
+                    10,
+                    &Pull {
+                        x: 0.0,
+                        y: 0.0,
+                        scale: 1.0,
+                        target_player_id: Some(alice_id),
+                    },
+                )
+                .is_empty()
+        );
+        assert!(
+            state
+                .pull(
+                    10,
+                    &Pull {
+                        x: 0.0,
+                        y: 0.0,
+                        scale: 1.0,
+                        target_player_id: Some(999),
+                    },
+                )
+                .is_empty()
+        );
+        state.disconnect(20);
+        assert!(
+            state
+                .pull(
+                    10,
+                    &Pull {
+                        x: 0.0,
+                        y: 0.0,
+                        scale: 1.0,
+                        target_player_id: Some(bob_id),
+                    },
+                )
+                .is_empty()
+        );
+        assert!(
+            state
+                .pull(
+                    10,
+                    &Pull {
+                        x: f64::NAN,
+                        y: 0.0,
+                        scale: 1.0,
+                        target_player_id: None,
+                    },
+                )
+                .is_empty()
+        );
+        assert!(
+            state
+                .pull(
+                    10,
+                    &Pull {
+                        x: 0.0,
+                        y: 0.0,
+                        scale: 0.0,
+                        target_player_id: None,
+                    },
+                )
+                .is_empty()
+        );
     }
 
     #[test]

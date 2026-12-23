@@ -9,18 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Quick per-token collections popover in Asset Rail**
-  - Outcome: expanding the Asset Rail lets you add or remove collections on an
-    existing token directly from a lightweight popover on its tile without
-    fetching full-resolution images or reopening `TokenDialog`
-  - Work: add a `Collections` trigger button on expanded token tiles in
-    `frontend/app/rail/asset-rail.tsx` opening a `Popover` (`side="left"`)
-    with `CollectionPicker` wired directly to `onSetTokenCollections([token.id],
-    next)` without calling `fetchToken`; ensure tooltips, dragging, and
-    `Variants` popover don't conflict; add `asset-rail.test.tsx` coverage
-    verifying no image fetch occurs and update `docs/architecture.md`
-  - Decisions: immediate updates via `setTokenCollections` per change,
-    deferring bulk multi-select editing to the future pop-out asset manager
 - [x] **Backend OpenTelemetry metrics (`/metrics`)**
   - Outcome: the backend records OpenTelemetry metrics for HTTP requests,
     WebSocket connections and messages, room state and persistence, and image /
@@ -59,7 +47,7 @@ decisions it needs before the work starts.
     or a modal `Dialog` (so the rail stays uncluttered and dragging onto
     `MapView` isn't blocked by an overlay); searches all assets ignoring rail
     `Focus`; stays open across drops until `Esc` or click-outside
-- [ ] **Ping mode and Pull view (`Pull here` + per-player pull)**
+- [x] **Ping mode and Pull view (`Pull here` + per-player pull)**
   - Outcome: a `Ping` mode in `ToolDock` makes double-click pings discoverable
     with brief instructions and click-to-ping, plus a `Pull here` flyout that
     smoothly flies everyone's camera (zoom out, pan, zoom in) to a spot on the

@@ -1,10 +1,11 @@
 "use client";
 
-import { HandIcon, Redo2Icon, RulerIcon, SearchIcon, Undo2Icon } from "lucide-react";
+import { HandIcon, LocateFixedIcon, RadioIcon, Redo2Icon, RulerIcon, SearchIcon, Undo2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -15,6 +16,7 @@ import { type Tool } from "./tools";
 const TOOLS: { tool: Tool; name: string; hotkey: string; Icon: typeof HandIcon }[] = [
   { tool: "move", name: "Move", hotkey: "Esc", Icon: HandIcon },
   { tool: "ruler", name: "Ruler", hotkey: "Hold R", Icon: RulerIcon },
+  { tool: "ping", name: "Ping", hotkey: "P", Icon: RadioIcon },
 ];
 
 const undoKeys = () =>
@@ -35,6 +37,8 @@ type Props = {
   currentSceneId?: string | null;
   searchOpen?: boolean;
   onSearchOpenChange?: (open: boolean) => void;
+  pullHere?: boolean;
+  onPullHere?: () => void;
 };
 
 export function ToolDock({
@@ -50,10 +54,18 @@ export function ToolDock({
   currentSceneId = null,
   searchOpen,
   onSearchOpenChange,
+  pullHere = false,
+  onPullHere,
 }: Props) {
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
   const isSearchOpen = searchOpen ?? localSearchOpen;
   const setSearchOpen = onSearchOpenChange ?? setLocalSearchOpen;
+  const [pingOpen, setPingOpen] = useState(false);
+  const [prevActive, setPrevActive] = useState(active);
+  if (prevActive !== active) {
+    setPrevActive(active);
+    setPingOpen(active === "ping");
+  }
   const keys = undoKeys();
   return (
     <TooltipProvider>
@@ -66,18 +78,60 @@ export function ToolDock({
           value={active}
           onValueChange={(value) => value && onChoose(value as Tool)}
         >
-          {TOOLS.map(({ tool, name, hotkey, Icon }) => (
-            <Tooltip key={tool}>
+          {TOOLS.map(({ tool, name, hotkey, Icon }) => {
+            const trigger = (
               <TooltipTrigger asChild>
-                <ToggleGroupItem value={tool} aria-label={name}>
+                <ToggleGroupItem
+                  value={tool}
+                  aria-label={name}
+                  onClick={() => {
+                    if (tool === "ping" && active === "ping") setPingOpen((open) => !open);
+                  }}
+                >
                   <Icon />
                 </ToggleGroupItem>
               </TooltipTrigger>
-              <TooltipContent side="right">
-                {name} · {hotkey}
-              </TooltipContent>
-            </Tooltip>
-          ))}
+            );
+            if (tool !== "ping") {
+              return (
+                <Tooltip key={tool}>
+                  {trigger}
+                  <TooltipContent side="right">
+                    {name} · {hotkey}
+                  </TooltipContent>
+                </Tooltip>
+              );
+            }
+            return (
+              <Popover key={tool} open={pingOpen} onOpenChange={setPingOpen}>
+                <Tooltip>
+                  <PopoverAnchor asChild>{trigger}</PopoverAnchor>
+                  <TooltipContent side="right">
+                    {name} · {hotkey}
+                  </TooltipContent>
+                </Tooltip>
+                <PopoverContent side="right" align="start" className="w-56 p-3">
+                  <div className="grid gap-2">
+                    <p className="text-xs text-muted-foreground">
+                      Click to ping, or double-click anytime.
+                    </p>
+                    <Button
+                      variant={pullHere ? "default" : "secondary"}
+                      size="sm"
+                      className="justify-start"
+                      onClick={() => {
+                        setPingOpen(false);
+                        onPullHere?.();
+                      }}
+                    >
+                      <LocateFixedIcon />
+                      Pull here
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            );
+          })}
         </ToggleGroup>
         <div role="separator" className="mx-1 h-px bg-foreground/10" />
         <HoverCard openDelay={150} closeDelay={200}>

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 
-export type Tool = "move" | "ruler";
+export type Tool = "move" | "ruler" | "ping";
 
 export const DEFAULT_TOOL: Tool = "move";
 
 export const RULER_KEY = "r";
+
+export const PING_KEY = "p";
 
 export const DEFAULT_TOOL_KEY = "Escape";
 
@@ -23,6 +25,7 @@ export function useTool(enabled: boolean = true): { chosen: Tool; active: Tool; 
     const onKeyDown = (event: KeyboardEvent) => {
       if (typing(event) || modified(event)) return;
       if (event.key.toLowerCase() === RULER_KEY) setHeld(true);
+      else if (event.key.toLowerCase() === PING_KEY && !event.repeat) choose("ping");
       else if (event.key === DEFAULT_TOOL_KEY) choose(DEFAULT_TOOL);
     };
     const onKeyUp = (event: KeyboardEvent) => {

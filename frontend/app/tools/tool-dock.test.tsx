@@ -40,6 +40,21 @@ test("search button opens the asset search flyout", () => {
   expect(screen.getByText("Goblin")).toBeInTheDocument();
 });
 
+test("ping tool opens flyout with instructions and Pull here button", () => {
+  const onChoose = vi.fn();
+  const onPullHere = vi.fn();
+  const { rerender } = render(<ToolDock active="move" onChoose={onChoose} onPullHere={onPullHere} />);
+
+  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
+  expect(onChoose).toHaveBeenCalledWith("ping");
+
+  rerender(<ToolDock active="ping" onChoose={onChoose} onPullHere={onPullHere} />);
+  expect(screen.getByText(/Click to ping, or double-click anytime/i)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Pull here" }));
+  expect(onPullHere).toHaveBeenCalledTimes(1);
+});
+
 function RoomDockHarness() {
   return (
     <ToolDock

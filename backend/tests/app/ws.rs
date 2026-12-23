@@ -5,7 +5,7 @@ use mavtt::proto::{
     AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene, DeleteToken,
     Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapDeleted, MapRef, MapUploaded, Move,
     MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
-    ProtocolVersion, RemoveToken, RemoveVariant, RenameToken, Ripple, Scene, SceneAdded,
+    ProtocolVersion, Pull, RemoveToken, RemoveVariant, RenameToken, Ripple, Scene, SceneAdded,
     SceneChanged, SceneDeleted, ServerMessage, SetCurrentScene, SetGrid, SetTokenCollections,
     SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
     TokenUploaded, TokensMoved, Variant, VariantFit, client_message, server_message::Body,
@@ -166,6 +166,20 @@ impl Client {
         };
         self.0
             .send(Message::Binary(ripple.encode_to_vec().into()))
+            .unwrap();
+    }
+
+    fn pull(&mut self, x: f64, y: f64, scale: f64, target_player_id: Option<u64>) {
+        let pull = ClientMessage {
+            body: Some(client_message::Body::Pull(Pull {
+                x,
+                y,
+                scale,
+                target_player_id,
+            })),
+        };
+        self.0
+            .send(Message::Binary(pull.encode_to_vec().into()))
             .unwrap();
     }
 
@@ -769,6 +783,58 @@ fn non_finite_ripples_are_ignored() {
         observer.next(),
         body(Body::Ripple(Ripple { x: 10.0, y: 20.0 }))
     );
+}
+
+#[test]
+fn pull_broadcasts_to_others_and_targets_single_player() {
+    let server = Server::start();
+    let mut sender = server.connect();
+    sender.next();
+    sender.join("Alice");
+    let _ = sender.next(); // Alice snapshot
+
+    let mut bob = server.connect();
+    bob.next();
+    bob.join("Bob");
+    let _ = bob.next(); // Bob snapshot
+    let Some(Body::PlayerJoined(bob_joined)) = sender.next().body else {
+        panic!("expected PlayerJoined for Bob");
+    };
+    let bob_id = bob_joined.player.unwrap().id;
+
+    let mut carol = server.connect();
+    carol.next();
+    carol.join("Carol");
+    let _ = carol.next(); // Carol snapshot
+    let _ = sender.next(); // Carol joined
+    let _ = bob.next(); // Carol joined
+
+    // All-player pull goes to Bob and Carol, not Alice.
+    sender.pull(100.0, 200.0, 1.5, None);
+    let expected_all = body(Body::Pull(Pull {
+        x: 100.0,
+        y: 200.0,
+        scale: 1.5,
+        target_player_id: None,
+    }));
+    assert_eq!(bob.next(), expected_all);
+    assert_eq!(carol.next(), expected_all);
+
+    // Single-player pull targeting Bob goes only to Bob (not Carol or Alice).
+    sender.pull(50.0, -25.0, 2.0, Some(bob_id));
+    assert_eq!(
+        bob.next(),
+        body(Body::Pull(Pull {
+            x: 50.0,
+            y: -25.0,
+            scale: 2.0,
+            target_player_id: None,
+        }))
+    );
+
+    // Carol did not receive Bob's targeted pull; verify with a subsequent ripple.
+    sender.ripple(1.0, 2.0);
+    assert_eq!(carol.next(), body(Body::Ripple(Ripple { x: 1.0, y: 2.0 })));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 "use client";
 
-import { UsersIcon } from "lucide-react";
+import { LocateFixedIcon, UsersIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -9,11 +9,12 @@ import type { Player } from "../room/room";
 
 type Props = {
   players: Player[];
+  onPullPlayer?: (playerId: string) => void;
 };
 
 const byName = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
 
-export function PartyPill({ players }: Props) {
+export function PartyPill({ players, onPullPlayer }: Props) {
   const sorted = players.toSorted((a, b) => byName.compare(a.name, b.name));
   return (
     <Popover>
@@ -33,8 +34,19 @@ export function PartyPill({ players }: Props) {
         ) : (
           <ul aria-label="Players" className="grid gap-1">
             {sorted.map((player) => (
-              <li key={player.id} className="truncate">
-                {player.name}
+              <li key={player.id} className="flex items-center justify-between gap-2">
+                <span className="truncate">{player.name}</span>
+                {onPullPlayer && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={`Pull ${player.name}`}
+                    title="Pull to my view"
+                    onClick={() => onPullPlayer(player.id)}
+                  >
+                    <LocateFixedIcon />
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

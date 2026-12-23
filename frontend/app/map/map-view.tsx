@@ -8,7 +8,7 @@ import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, 
 import type { Placed, TokenMove, TokenSummary } from "../room/room";
 import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
-import { type Camera, type Point, screenToMap } from "./camera";
+import { type Camera, type Point, type Size, cameraCenter, screenToMap } from "./camera";
 import { type Grid } from "./grid";
 import { type DrawnToken, type Keys, MapCanvas } from "./map-canvas";
 import { type TokenShape, footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
@@ -38,6 +38,10 @@ type Props = {
   ripples?: Ripple[];
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
+  pull?: (Camera & { id: number }) | null;
+  pullHere?: boolean;
+  onPullHere?: (at: Point, scale: number) => void;
+  onViewChange?: (view: Camera) => void;
   onCreateScenes?: (scenes: NewScene[]) => void;
   onShowScene?: (id: string) => void;
   onSceneFromMap?: (mapId: string) => void;
@@ -56,6 +60,10 @@ export function MapView({
   ripples,
   onRipple,
   onExpireRipples,
+  pull = null,
+  pullHere = false,
+  onPullHere,
+  onViewChange,
   onCreateScenes,
   onShowScene,
   onSceneFromMap,
@@ -76,9 +84,26 @@ export function MapView({
   const busy = useRef(false);
   const createScenes = useRef(onCreateScenes);
   const camera = useRef<Camera | null>(null);
-  const onCamera = useCallback((next: Camera) => {
-    camera.current = next;
-  }, []);
+  const viewSize = useRef<Size>({ width: 0, height: 0 });
+  const reportView = useCallback(() => {
+    if (camera.current && viewSize.current.width > 0 && viewSize.current.height > 0) {
+      onViewChange?.(cameraCenter(camera.current, viewSize.current));
+    }
+  }, [onViewChange]);
+  const onCamera = useCallback(
+    (next: Camera) => {
+      camera.current = next;
+      reportView();
+    },
+    [reportView],
+  );
+  const onViewSize = useCallback(
+    (size: Size) => {
+      viewSize.current = size;
+      reportView();
+    },
+    [reportView],
+  );
   const shown = !!mapId && image?.id === mapId;
 
   const held = useRef<{
@@ -120,6 +145,7 @@ export function MapView({
 
   const grab = (at: Point, keys: Keys) => {
     if (!shown || !grid) return false;
+    if (tool === "ping" || pullHere) return false;
     if (tool === "ruler") {
       setRuler({ from: at, to: at });
       return true;
@@ -188,7 +214,15 @@ export function MapView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [locked, selected, onRemoveTokens]);
 
-  const tap = (_at: Point, keys: Keys) => {
+  const tap = (at: Point, keys: Keys) => {
+    if (pullHere) {
+      onPullHere?.(at, camera.current?.scale ?? 1);
+      return;
+    }
+    if (tool === "ping") {
+      onRipple?.(at);
+      return;
+    }
     if (!keys.shift) select([]);
   };
 
@@ -356,12 +390,14 @@ export function MapView({
           onRipple={onRipple}
           onExpireRipples={onExpireRipples}
           onCameraChange={onCamera}
+          onViewSizeChange={onViewSize}
+          pull={pull}
           onGrab={grab}
           onGrabMove={drag}
           onGrabEnd={release}
           onTap={tap}
           ruler={measured}
-          crosshair={tool === "ruler"}
+          crosshair={tool === "ruler" || tool === "ping" || pullHere}
           outlines={outlines}
           marquee={marquee}
           locked={locked}

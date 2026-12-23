@@ -5,8 +5,11 @@ import {
   MAX_SCALE,
   MIN_SCALE,
   type Point,
+  cameraCenter,
+  centerOn,
   centerVoid,
   fit,
+  flyCamera,
   mapToScreen,
   pan,
   pinch,
@@ -102,4 +105,26 @@ test("screenToMap and mapToScreen invert each other", () => {
   const roundTrip = screenToMap(cam, screenPoint);
   expect(roundTrip.x).toBeCloseTo(mapPoint.x);
   expect(roundTrip.y).toBeCloseTo(mapPoint.y);
+});
+
+test("cameraCenter and centerOn convert between camera offset and viewport center", () => {
+  const view = { width: 1000, height: 600 };
+  const cam = centerOn({ x: 200, y: -100, scale: 2 }, view);
+  expect(cam).toEqual({ x: 100, y: 500, scale: 2 });
+  expect(cameraCenter(cam, view)).toEqual({ x: 200, y: -100, scale: 2 });
+});
+
+test("flyCamera starts at from, dips scale mid-flight on long pans, and lands at target", () => {
+  const view = { width: 1000, height: 600 };
+  const from = centerOn({ x: 0, y: 0, scale: 2 }, view);
+  const target = { x: 2000, y: 0, scale: 2 };
+
+  expect(flyCamera(from, target, view, 0)).toEqual(from);
+
+  const mid = flyCamera(from, target, view, 0.5);
+  expect(mid.scale).toBeLessThan(2);
+  expect(cameraCenter(mid, view).x).toBeCloseTo(1000);
+
+  const end = flyCamera(from, target, view, 1);
+  expect(end).toEqual(centerOn(target, view));
 });

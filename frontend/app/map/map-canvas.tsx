@@ -14,10 +14,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type Camera,
+  FLIGHT_DURATION_MS,
   type Point,
   type Size,
   centerVoid,
   fit,
+  flyCamera,
   mapToScreen,
   pan,
   pinch,
@@ -107,6 +109,8 @@ type Props = {
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
   onCameraChange?: (camera: Camera) => void;
+  onViewSizeChange?: (size: Size) => void;
+  pull?: (Camera & { id: number }) | null;
   fitInside?: Point & Size;
   startCamera?: Camera | null;
   tokens?: DrawnToken[];
@@ -128,6 +132,8 @@ export function MapCanvas({
   onRipple,
   onExpireRipples,
   onCameraChange,
+  onViewSizeChange,
+  pull = null,
   fitInside,
   startCamera = null,
   tokens = [],
@@ -157,15 +163,31 @@ export function MapCanvas({
   const current = image && loaded?.image === image ? loaded : null;
   const texture = current?.texture ?? null;
   const bitmap = current?.bitmap ?? null;
-  const activeCamera = texture ? camera : centerVoid(viewSize);
+  const activeCamera = useMemo(
+    () => (texture ? camera : centerVoid(viewSize)),
+    [texture, camera, viewSize],
+  );
+  const cameraRef = useRef(activeCamera);
+  const viewSizeRef = useRef(viewSize);
+  const flightRef = useRef<{ from: Camera; target: Camera; startedAt: number } | null>(null);
+
+  useEffect(() => {
+    cameraRef.current = activeCamera;
+    viewSizeRef.current = viewSize;
+  }, [activeCamera, viewSize]);
 
   useEffect(() => {
     if (texture) onCameraChange?.(camera);
   }, [texture, camera, onCameraChange]);
 
+  useEffect(() => {
+    if (viewSize.width > 0 && viewSize.height > 0) onViewSizeChange?.(viewSize);
+  }, [viewSize, onViewSizeChange]);
+
   const fitArea = useRef(fitInside);
   const start = useRef(startCamera);
   const resetView = useCallback((tex: Texture) => {
+    flightRef.current = null;
     const el = containerRef.current;
     if (!el) return;
     if (start.current) {
@@ -231,11 +253,34 @@ export function MapCanvas({
   );
 
   useEffect(() => {
+    if (!pull || !texture) return;
+    flightRef.current = { from: cameraRef.current, target: pull, startedAt: performance.now() };
+    let frame = 0;
+    const tick = () => {
+      const flight = flightRef.current;
+      if (!flight) return;
+      const t = Math.min(1, (performance.now() - flight.startedAt) / FLIGHT_DURATION_MS);
+      setCamera(flyCamera(flight.from, flight.target, viewSizeRef.current, t));
+      if (t < 1) {
+        frame = requestAnimationFrame(tick);
+      } else {
+        flightRef.current = null;
+      }
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      flightRef.current = null;
+    };
+  }, [pull, texture]);
+
+  useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       if (!texture) return;
+      flightRef.current = null;
       const rect = el.getBoundingClientRect();
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       const deltaY = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
@@ -308,6 +353,7 @@ export function MapCanvas({
 
   const onPointerDown = (event: React.PointerEvent) => {
     if (!texture || grabber.current !== null) return;
+    flightRef.current = null;
     const point = localPoint(event);
     event.currentTarget.setPointerCapture(event.pointerId);
     setGrabbing(true);

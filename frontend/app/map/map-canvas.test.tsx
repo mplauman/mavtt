@@ -355,3 +355,47 @@ test("0 resets the view unless locked or typing in a field", async () => {
   fireEvent.keyDown(window, { key: "0" });
   expect(onCameraChange).toHaveBeenLastCalledWith({ x: 450, y: 250, scale: 1 });
 });
+
+test("pull animates the camera to the target and cancels on user wheel", async () => {
+  vi.useFakeTimers();
+  const onCameraChange = vi.fn();
+  const image = new Blob(["a"]);
+  const { container, rerender } = await act(async () =>
+    render(<MapCanvas image={image} onCameraChange={onCameraChange} />),
+  );
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(600);
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 1000,
+    height: 600,
+    right: 1000,
+    bottom: 600,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+  await act(async () => latest().onInit?.());
+
+  await act(async () =>
+    rerender(<MapCanvas image={image} onCameraChange={onCameraChange} pull={{ id: 1, x: 500, y: 300, scale: 2 }} />),
+  );
+  await act(async () => {
+    vi.advanceTimersByTime(800);
+  });
+  expect(onCameraChange).toHaveBeenLastCalledWith({ x: -500, y: -300, scale: 2 });
+
+  // Starting another pull and scrolling cancels the flight immediately.
+  await act(async () =>
+    rerender(<MapCanvas image={image} onCameraChange={onCameraChange} pull={{ id: 2, x: 0, y: 0, scale: 1 }} />),
+  );
+  fireEvent.wheel(surface, { deltaY: -100, clientX: 500, clientY: 300 });
+  const afterWheel = onCameraChange.mock.calls.at(-1)?.[0];
+  await act(async () => {
+    vi.advanceTimersByTime(800);
+  });
+  expect(onCameraChange.mock.calls.at(-1)?.[0]).toEqual(afterWheel);
+  vi.useRealTimers();
+});
