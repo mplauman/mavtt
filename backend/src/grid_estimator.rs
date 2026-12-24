@@ -5,6 +5,7 @@ use std::{
 };
 
 use image::{GenericImageView, imageops::FilterType};
+use serde_json::Value;
 use tract_onnx::prelude::*;
 
 const CONTRACT_NAME: &str = "hvj";
@@ -12,6 +13,8 @@ const DEFAULT_INFER_SIZE: usize = 512;
 const DEFAULT_MIN_PITCH: usize = 8;
 const DEFAULT_MAX_PITCH: usize = 256;
 const DEFAULT_CONFIDENCE_THRESHOLD: f64 = 0.25;
+const MAX_INFER_SIZE: usize = 4096;
+const MAX_PITCH_LIMIT: usize = 4096;
 
 type RunnableModel = Arc<TypedRunnableModel>;
 
@@ -158,16 +161,22 @@ fn load_bundle_config(model_path: &Path) -> InferenceConfig {
     let Ok(raw) = fs::read_to_string(dir.join("eval_metrics.json")) else {
         return cfg;
     };
-    if let Some(v) = parse_json_usize(&raw, "infer_size").filter(|&v| v >= 32) {
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(&raw) else {
+        return cfg;
+    };
+
+    if let Some(v) = parse_bounded_usize(map.get("infer_size"), 32, MAX_INFER_SIZE) {
         cfg.infer_size = v;
     }
-    if let Some(v) = parse_json_usize(&raw, "min_pitch").filter(|&v| v >= 2) {
+    if let Some(v) = parse_bounded_usize(map.get("min_pitch"), 2, MAX_PITCH_LIMIT) {
         cfg.min_pitch = v;
     }
-    if let Some(v) = parse_json_usize(&raw, "max_pitch").filter(|&v| v > cfg.min_pitch) {
+    if let Some(v) = parse_bounded_usize(map.get("max_pitch"), cfg.min_pitch + 1, MAX_PITCH_LIMIT) {
         cfg.max_pitch = v;
     }
-    if let Some(v) = parse_json_f64(&raw, "confidence_threshold")
+    if let Some(v) = map
+        .get("confidence_threshold")
+        .and_then(Value::as_f64)
         .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
     {
         cfg.confidence_threshold = v;
@@ -175,25 +184,10 @@ fn load_bundle_config(model_path: &Path) -> InferenceConfig {
     cfg
 }
 
-fn parse_json_usize(json: &str, key: &str) -> Option<usize> {
-    let v = parse_json_f64(json, key)?;
-    if v >= 0.0 && v.fract() == 0.0 {
-        Some(v as usize)
-    } else {
-        None
-    }
-}
-
-fn parse_json_f64(json: &str, key: &str) -> Option<f64> {
-    let needle = format!("\"{key}\"");
-    let pos = json.find(&needle)?;
-    let after_key = &json[pos + needle.len()..];
-    let colon = after_key.find(':')?;
-    let rest = after_key[colon + 1..].trim_start();
-    let end = rest
-        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E')))
-        .unwrap_or(rest.len());
-    rest[..end].parse::<f64>().ok()
+fn parse_bounded_usize(value: Option<&Value>, min: usize, max: usize) -> Option<usize> {
+    let raw = value?.as_u64()?;
+    let n = usize::try_from(raw).ok()?;
+    (min..=max).contains(&n).then_some(n)
 }
 
 pub fn find_latest_model(models_dir: &Path) -> Option<PathBuf> {
@@ -551,6 +545,128 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn load_config_from_json(name: &str, json: &str) -> InferenceConfig {
+        let dir = std::env::temp_dir().join(format!("mavtt-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let model = dir.join("grid_estimator.int8.onnx");
+        fs::write(&model, b"onnx").unwrap();
+        fs::write(dir.join("eval_metrics.json"), json).unwrap();
+        let cfg = load_bundle_config(&model);
+        let _ = fs::remove_dir_all(&dir);
+        cfg
+    }
+
+    #[test]
+    fn bundle_config_falls_back_on_malformed_json() {
+        assert_eq!(
+            load_config_from_json("malformed", r#"{"infer_size": 768,"#),
+            InferenceConfig::default()
+        );
+        assert_eq!(
+            load_config_from_json("not-object", r#"[768, 12, 384]"#),
+            InferenceConfig::default()
+        );
+    }
+
+    #[test]
+    fn bundle_config_ignores_nested_keys_and_string_literals() {
+        let cfg = load_config_from_json(
+            "nested-and-strings",
+            r#"{
+  "notes": "\"infer_size\": 999, \"min_pitch\": 99",
+  "nested": {
+    "infer_size": 1024,
+    "min_pitch": 20,
+    "max_pitch": 400,
+    "confidence_threshold": 0.9
+  },
+  "infer_size": 640
+}"#,
+        );
+        assert_eq!(
+            cfg,
+            InferenceConfig {
+                infer_size: 640,
+                ..InferenceConfig::default()
+            }
+        );
+    }
+
+    #[test]
+    fn bundle_config_rejects_invalid_and_out_of_bounds_fields_individually() {
+        let cfg = load_config_from_json(
+            "invalid-fields",
+            r#"{
+  "infer_size": 512.5,
+  "min_pitch": 16,
+  "max_pitch": 16,
+  "confidence_threshold": 1.25
+}"#,
+        );
+        assert_eq!(
+            cfg,
+            InferenceConfig {
+                infer_size: DEFAULT_INFER_SIZE,
+                min_pitch: 16,
+                max_pitch: DEFAULT_MAX_PITCH,
+                confidence_threshold: DEFAULT_CONFIDENCE_THRESHOLD,
+            }
+        );
+
+        let above_upper = load_config_from_json(
+            "above-upper",
+            r#"{
+  "infer_size": 4097,
+  "min_pitch": "10",
+  "max_pitch": 4097,
+  "confidence_threshold": -0.01
+}"#,
+        );
+        assert_eq!(above_upper, InferenceConfig::default());
+    }
+
+    #[test]
+    fn bundle_config_accepts_valid_boundary_values() {
+        let lower = load_config_from_json(
+            "lower-bounds",
+            r#"{
+  "infer_size": 32,
+  "min_pitch": 2,
+  "max_pitch": 3,
+  "confidence_threshold": 0.0
+}"#,
+        );
+        assert_eq!(
+            lower,
+            InferenceConfig {
+                infer_size: 32,
+                min_pitch: 2,
+                max_pitch: 3,
+                confidence_threshold: 0.0,
+            }
+        );
+
+        let upper = load_config_from_json(
+            "upper-bounds",
+            r#"{
+  "infer_size": 4096,
+  "min_pitch": 64,
+  "max_pitch": 4096,
+  "confidence_threshold": 1.0
+}"#,
+        );
+        assert_eq!(
+            upper,
+            InferenceConfig {
+                infer_size: MAX_INFER_SIZE,
+                min_pitch: 64,
+                max_pitch: MAX_PITCH_LIMIT,
+                confidence_threshold: 1.0,
+            }
+        );
     }
 
     #[test]
