@@ -1,0 +1,287 @@
+use std::{collections::HashMap, mem};
+
+use crate::{
+    proto::{StoredMap, StoredRoom, StoredScene},
+    store::{self, Batch, Saved},
+};
+
+use super::{
+    State,
+    maps::{Grid, MapEntry, SceneEntry, normalize_collections, parse_transform},
+    tokens::TokenEntry,
+};
+
+impl State {
+    pub(super) fn restore(
+        saved: Saved,
+        map_files: Vec<[u8; 32]>,
+        token_files: Vec<[u8; 32]>,
+    ) -> (Self, Vec<[u8; 32]>) {
+        let mut state = Self::default();
+        let mut stored: HashMap<[u8; 32], MapEntry> = saved
+            .maps
+            .into_iter()
+            .map(|(id, map)| {
+                let grid = map.grid.as_ref().and_then(Grid::from_proto);
+                let estimated_transform = (!map.estimated_transform.is_empty())
+                    .then(|| parse_transform(&map.estimated_transform))
+                    .flatten();
+                let estimated_confidence = estimated_transform.and(
+                    map.estimated_confidence
+                        .filter(|c| c.is_finite() && (0.0..=1.0).contains(c)),
+                );
+                let entry = MapEntry {
+                    name: map.name,
+                    grid: grid.unwrap_or_default(),
+                    estimated_transform,
+                    estimated_confidence,
+                    grid_edited: map.grid_edited,
+                    collections: normalize_collections(&map.collections),
+                };
+                (id, entry)
+            })
+            .collect();
+        for id in map_files {
+            let map = stored.remove(&id).unwrap_or_else(|| {
+                state.dirty.maps.insert(id);
+                MapEntry {
+                    name: String::new(),
+                    grid: Grid::default(),
+                    estimated_transform: None,
+                    estimated_confidence: None,
+                    grid_edited: false,
+                    collections: Vec::new(),
+                }
+            });
+            state.maps.insert(id, map);
+        }
+        state.dirty.maps.extend(stored.into_keys());
+        state.scenes = saved
+            .scenes
+            .into_iter()
+            .filter_map(|(id, scene)| {
+                Some(SceneEntry {
+                    id,
+                    map_id: scene.map_id.try_into().ok()?,
+                    name: scene.name,
+                    placed: scene.placed,
+                    grid: scene.grid.as_ref().and_then(Grid::from_proto),
+                    collections: normalize_collections(&scene.collections),
+                    fog_filled: scene.fog_filled,
+                    fog_strokes: scene.fog_strokes,
+                })
+            })
+            .collect();
+        state.tokens = saved
+            .tokens
+            .into_iter()
+            .filter_map(|(id, token)| TokenEntry::from_stored(id, token))
+            .collect();
+        let mut unused = Vec::new();
+        for id in token_files {
+            if state.image_has_token(&id) {
+                state.token_images.insert(id);
+            } else {
+                unused.push(id);
+            }
+        }
+        let room = saved.room.unwrap_or_default();
+        let after = |ids: &mut dyn Iterator<Item = u64>| ids.max().map_or(1, |id| id + 1);
+        state.next_scene = room
+            .next_scene
+            .max(after(&mut state.scenes.iter().map(|s| s.id)));
+        state.next_token = room
+            .next_token
+            .max(after(&mut state.tokens.iter().map(|t| t.id)));
+        state.next_variant = room.next_variant.max(after(
+            &mut state
+                .tokens
+                .iter()
+                .flat_map(|t| t.variants.iter().map(|v| v.id)),
+        ));
+        state.next_placed = room.next_placed.max(after(
+            &mut state
+                .scenes
+                .iter()
+                .flat_map(|s| s.placed.iter().map(|p| p.id)),
+        ));
+        state.next_fog_stroke = room.next_fog_stroke.max(after(
+            &mut state
+                .scenes
+                .iter()
+                .flat_map(|s| s.fog_strokes.iter().map(|st| st.id)),
+        ));
+        state.current = Some(room.current_scene).filter(|&id| state.has_scene(id));
+        (state, unused)
+    }
+
+    pub(super) fn take_batch(&mut self) -> Option<Batch> {
+        let dirty = mem::take(&mut self.dirty);
+        if dirty.is_empty() {
+            return None;
+        }
+        Some(Batch {
+            room: StoredRoom {
+                version: store::VERSION,
+                current_scene: self.current.unwrap_or(0),
+                next_scene: self.next_scene,
+                next_token: self.next_token,
+                next_variant: self.next_variant,
+                next_placed: self.next_placed,
+                next_fog_stroke: self.next_fog_stroke,
+            },
+            maps: dirty
+                .maps
+                .into_iter()
+                .map(|id| {
+                    let map = self.maps.get(&id).map(|map| StoredMap {
+                        grid: Some(map.grid.to_proto()),
+                        name: map.name.clone(),
+                        estimated_transform: map
+                            .estimated_transform
+                            .map(|t| t.to_vec())
+                            .unwrap_or_default(),
+                        estimated_confidence: map.estimated_confidence,
+                        grid_edited: map.grid_edited,
+                        collections: map.collections.clone(),
+                    });
+                    (id, map)
+                })
+                .collect(),
+            scenes: dirty
+                .scenes
+                .into_iter()
+                .map(|id| {
+                    let scene = self
+                        .scenes
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| StoredScene {
+                            map_id: s.map_id.to_vec(),
+                            name: s.name.clone(),
+                            placed: s.placed.clone(),
+                            grid: s.grid.as_ref().map(Grid::to_proto),
+                            collections: s.collections.clone(),
+                            fog_filled: s.fog_filled,
+                            fog_strokes: s.fog_strokes.clone(),
+                        });
+                    (id, scene)
+                })
+                .collect(),
+            tokens: dirty
+                .tokens
+                .into_iter()
+                .map(|id| {
+                    let token = self.tokens.iter().find(|t| t.id == id);
+                    (id, token.map(TokenEntry::to_stored))
+                })
+                .collect(),
+        })
+    }
+
+    pub(super) fn mark_unsaved(&mut self, batch: &Batch) {
+        self.dirty.room = true;
+        self.dirty.maps.extend(batch.maps.iter().map(|(id, _)| *id));
+        self.dirty
+            .scenes
+            .extend(batch.scenes.iter().map(|(id, _)| *id));
+        self.dirty
+            .tokens
+            .extend(batch.tokens.iter().map(|(id, _)| *id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::room::test_support::{IMAGE, MAP, OTHER_IMAGE, state_with_a_placed_token};
+
+    #[test]
+    fn a_batch_holds_what_changed_since_the_last_one() {
+        let mut state = state_with_a_placed_token();
+        let first = state.take_batch().unwrap();
+        assert_eq!(first.maps.len(), 1);
+        assert_eq!(first.scenes.len(), 1);
+        assert_eq!(first.tokens.len(), 1);
+        assert_eq!((first.room.current_scene, first.room.next_placed), (1, 2));
+        assert!(state.take_batch().is_none());
+
+        state.delete_token(1);
+        let second = state.take_batch().unwrap();
+        assert_eq!(second.tokens, vec![(1, None)]);
+        let [(1, Some(scene))] = &second.scenes[..] else {
+            panic!("unexpected scenes");
+        };
+        assert!(scene.placed.is_empty());
+    }
+
+    #[test]
+    fn a_failed_batch_is_saved_again() {
+        let mut state = state_with_a_placed_token();
+        let batch = state.take_batch().unwrap();
+        state.mark_unsaved(&batch);
+        let again = state.take_batch().unwrap();
+        assert_eq!(again.scenes.len(), batch.scenes.len());
+        assert_eq!(again.tokens.len(), batch.tokens.len());
+    }
+
+    #[test]
+    fn a_restored_room_carries_on_where_it_was_saved() {
+        let mut saved_state = state_with_a_placed_token();
+        let batch = saved_state.take_batch().unwrap();
+        let saved = Saved {
+            room: Some(batch.room),
+            maps: vec![(
+                MAP,
+                StoredMap {
+                    grid: Some(Grid::default().to_proto()),
+                    name: "Town map".to_owned(),
+                    ..StoredMap::default()
+                },
+            )],
+            scenes: batch
+                .scenes
+                .into_iter()
+                .filter_map(|(id, s)| Some((id, s?)))
+                .collect(),
+            tokens: batch
+                .tokens
+                .into_iter()
+                .filter_map(|(id, t)| Some((id, t?)))
+                .collect(),
+        };
+        let (state, unused) = State::restore(saved, vec![MAP], vec![IMAGE, OTHER_IMAGE]);
+        assert_eq!(unused, vec![OTHER_IMAGE]);
+        assert_eq!(state.current, Some(1));
+        assert_eq!(state.scenes[0].placed, saved_state.scenes[0].placed);
+        assert_eq!(state.tokens[0].to_proto(), saved_state.tokens[0].to_proto());
+        assert!(state.token_images.contains(&IMAGE));
+        assert_eq!(state.maps[&MAP].name, "Town map");
+        assert_eq!(
+            (
+                state.next_scene,
+                state.next_token,
+                state.next_variant,
+                state.next_placed
+            ),
+            (2, 2, 2, 2)
+        );
+        assert!(state.dirty.is_empty());
+    }
+
+    #[test]
+    fn restoring_keeps_maps_on_disk_and_drops_records_of_missing_ones() {
+        let saved = Saved {
+            maps: vec![([9; 32], StoredMap::default())],
+            ..Saved::default()
+        };
+        let (mut state, _) = State::restore(saved, vec![MAP], Vec::new());
+        assert!(state.maps.contains_key(&MAP));
+        assert!(!state.maps.contains_key(&[9; 32]));
+        let mut maps = state.take_batch().unwrap().maps;
+        maps.sort_by_key(|(id, _)| *id);
+        assert_eq!(maps[0].0, MAP);
+        assert!(maps[0].1.is_some());
+        assert_eq!(maps[1], ([9; 32], None));
+    }
+}
