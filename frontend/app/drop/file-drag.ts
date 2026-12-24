@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-export const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
+export const hasFiles = (event: { dataTransfer?: { types: readonly string[] } | null }) =>
+  event.dataTransfer?.types.includes("Files") ?? false;
 
 export function useFileDrag(enabled: boolean = true): boolean {
   const [dragging, setDragging] = useState(false);

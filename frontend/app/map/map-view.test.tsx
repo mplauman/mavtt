@@ -162,6 +162,23 @@ test("reports a map that cannot be loaded", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the map.");
 });
 
+test("clears a map load error after switching away and back when fetching succeeds", async () => {
+  fetch
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(new Response("other"))
+    .mockResolvedValueOnce(new Response("recovered"));
+  const { rerender } = render(<MapView mapId="ab12" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the map.");
+
+  rerender(<MapView mapId="cd34" />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  rerender(<MapView mapId="ab12" />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "9"));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
 test("uploads a drop and opens the alignment dialog without sharing a scene", async () => {
   fetch.mockResolvedValueOnce(uploaded(1));
   const onCreateScenes = vi.fn();

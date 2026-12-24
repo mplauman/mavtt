@@ -30,7 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { mapThumbUrl, tokenImageUrl, tokenThumbUrl } from "../api";
-import { useFileDrag } from "../drop/file-drag";
+import { hasFiles, useFileDrag } from "../drop/file-drag";
 import { AlignDialog } from "../map/align-dialog";
 import type { Grid, Matrix } from "../map/grid";
 import { Notice } from "../map/notice";
@@ -152,8 +152,6 @@ const uploadMessages: Record<UploadError, string> = {
   unsupported: "Only PNG, JPEG and WebP images can be used as tokens.",
   error: "Could not upload the token.",
 };
-
-const dragsFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
 function Variants({
   token,
@@ -544,7 +542,7 @@ export function AssetRail({
   };
 
   const onDragOver = (event: DragEvent) => {
-    if (locked || !dragsFiles(event)) return;
+    if (locked || !hasFiles(event)) return;
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
     setOver(true);
@@ -559,7 +557,7 @@ export function AssetRail({
   };
 
   const onDrop = async (event: DragEvent) => {
-    if (locked || !dragsFiles(event)) return;
+    if (locked || !hasFiles(event)) return;
     event.preventDefault();
     setOver(false);
     setOverToken(null);

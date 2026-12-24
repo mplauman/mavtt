@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 
-import { useFileDrag } from "./file-drag";
+import { hasFiles, useFileDrag } from "./file-drag";
 
 function Probe({ enabled = true }: { enabled?: boolean }) {
   return <p data-testid="probe">{String(useFileDrag(enabled))}</p>;
@@ -36,4 +36,11 @@ test("ignores drags when disabled", () => {
   render(<Probe enabled={false} />);
   fireEvent.dragEnter(window, files);
   expect(screen.getByTestId("probe")).toHaveTextContent("false");
+});
+
+test("hasFiles detects file drags and handles missing dataTransfer", () => {
+  expect(hasFiles(files)).toBe(true);
+  expect(hasFiles({ dataTransfer: { types: ["text/plain"] } })).toBe(false);
+  expect(hasFiles({ dataTransfer: null })).toBe(false);
+  expect(hasFiles({})).toBe(false);
 });

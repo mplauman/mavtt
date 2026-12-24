@@ -384,13 +384,19 @@ export function MapView({
     if (!mapId) return;
     const controller = new AbortController();
     fetchMap(mapId, controller.signal)
-      .then((blob) => setImage({ id: mapId, blob }))
+      .then((blob) => {
+        setImage({ id: mapId, blob });
+        setFailedId(null);
+      })
       .catch(() => {
         if (!controller.signal.aborted) {
           setFailedId(mapId);
         }
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      setFailedId(null);
+    };
   }, [mapId]);
 
   useEffect(() => {
