@@ -1,14 +1,16 @@
 "use client";
 
+import { EyeIcon, EyeOffIcon } from "lucide-react";
 import { type DragEvent as ReactDragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { tokenImageUrl } from "../api";
 import { hasFiles, useFileDrag } from "../drop/file-drag";
 import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, droppedMapId, isDrag } from "../rail/assets";
 import type { Placed, TokenMove, TokenSummary } from "../room/room";
 import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
-import { type Camera, type Point, type Size, cameraCenter, screenToMap } from "./camera";
+import { type Camera, type Point, type Size, cameraCenter, mapToScreen, screenToMap } from "./camera";
 import { type Grid } from "./grid";
 import { type DrawnToken, type Keys, MapCanvas } from "./map-canvas";
 import { type TokenShape, footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
@@ -27,6 +29,7 @@ const uploadMessages: Record<UploadError, string> = {
 export type NewScene = { mapId: Uint8Array; grid: Grid | null; current: boolean; name: string };
 
 export const DELETE_KEYS = ["Delete", "Backspace"];
+export const TOGGLE_HIDDEN_KEY = "h";
 
 const nameOf = (image: Blob) => (image instanceof File ? assetName(image.name) : "");
 
@@ -50,6 +53,8 @@ type Props = {
   onPlaceToken?: (tokenId: string, at: Point) => void;
   onMoveTokens?: (moves: TokenMove[], done: boolean) => void;
   onRemoveTokens?: (placedIds: string[]) => void;
+  onSetTokensHidden?: (placedIds: string[], hidden: boolean) => void;
+  canSeeHidden?: boolean;
   tool?: Tool;
   locked?: boolean;
 };
@@ -72,6 +77,8 @@ export function MapView({
   onPlaceToken,
   onMoveTokens,
   onRemoveTokens,
+  onSetTokensHidden,
+  canSeeHidden = false,
   tool = DEFAULT_TOOL,
   locked = false,
 }: Props) {
@@ -84,6 +91,7 @@ export function MapView({
   const busy = useRef(false);
   const createScenes = useRef(onCreateScenes);
   const camera = useRef<Camera | null>(null);
+  const [cameraState, setCameraState] = useState<Camera | null>(null);
   const viewSize = useRef<Size>({ width: 0, height: 0 });
   const reportView = useCallback(() => {
     if (camera.current && viewSize.current.width > 0 && viewSize.current.height > 0) {
@@ -93,6 +101,7 @@ export function MapView({
   const onCamera = useCallback(
     (next: Camera) => {
       camera.current = next;
+      setCameraState(next);
       reportView();
     },
     [reportView],
@@ -117,14 +126,20 @@ export function MapView({
 
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [marquee, setMarquee] = useState<Ruler | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+
+  const visiblePlaced = useMemo(
+    () => (canSeeHidden ? placed : placed.filter((p) => !p.hidden)),
+    [canSeeHidden, placed],
+  );
 
   const [selection, setSelection] = useState<{ mapId: string | null | undefined; ids: string[] }>({
     mapId,
     ids: [],
   });
   const selected = useMemo(
-    () => (selection.mapId === mapId ? selection.ids.filter((id) => placed.some((p) => p.id === id)) : []),
-    [selection, mapId, placed],
+    () => (selection.mapId === mapId ? selection.ids.filter((id) => visiblePlaced.some((p) => p.id === id)) : []),
+    [selection, mapId, visiblePlaced],
   );
   const select = (ids: string[]) => setSelection({ mapId, ids });
 
@@ -138,10 +153,13 @@ export function MapView({
     [tokens],
   );
 
-  const tokenShape = (p: Placed) => {
-    const shape = look(p)?.shape;
-    return grid && shape && placedMatrix(grid.transform, shape, p) ? shape : null;
-  };
+  const tokenShape = useCallback(
+    (p: Placed) => {
+      const shape = look(p)?.shape;
+      return grid && shape && placedMatrix(grid.transform, shape, p) ? shape : null;
+    },
+    [grid, look],
+  );
 
   const grab = (at: Point, keys: Keys) => {
     if (!shown || !grid) return false;
@@ -150,7 +168,7 @@ export function MapView({
       setRuler({ from: at, to: at });
       return true;
     }
-    const hit = placed.findLast((p) => {
+    const hit = visiblePlaced.findLast((p) => {
       const token = tokenShape(p);
       return token && onFootprint(grid.transform, token, p, at);
     });
@@ -171,7 +189,7 @@ export function MapView({
       if (!token.moves) {
         const ids = selected.includes(token.id) ? selected : token.shift ? [...selected, token.id] : [token.id];
         if (ids !== selected) select(ids);
-        token.group = placed.filter((p) => ids.includes(p.id)).map((p) => ({ id: p.id, from: { x: p.x, y: p.y } }));
+        token.group = visiblePlaced.filter((p) => ids.includes(p.id)).map((p) => ({ id: p.id, from: { x: p.x, y: p.y } }));
       }
       const dx = at.x - token.grip.x;
       const dy = at.y - token.grip.y;
@@ -192,7 +210,7 @@ export function MapView({
       select(selected.includes(token.id) ? selected.filter((id) => id !== token.id) : [...selected, token.id]);
     } else if (token) select([token.id]);
     if (marquee && grid) {
-      const touched = placed.filter((p) => {
+      const touched = visiblePlaced.filter((p) => {
         const shape = tokenShape(p);
         const corners = shape && footprintCorners(grid.transform, shape, p);
         return corners && touchesRect(corners, marquee.from, marquee.to);
@@ -203,16 +221,43 @@ export function MapView({
     setRuler(null);
   };
 
+  const hover = useCallback(
+    (at: Point | null) => {
+      if (!at || !canSeeHidden || !shown || !grid || locked || dragging || tool !== "move") {
+        setHoveredId(null);
+        return;
+      }
+      const hit = visiblePlaced.findLast((p) => {
+        const token = tokenShape(p);
+        return token && onFootprint(grid.transform, token, p, at);
+      });
+      setHoveredId(hit?.id ?? null);
+    },
+    [canSeeHidden, shown, grid, locked, dragging, tool, visiblePlaced, tokenShape],
+  );
+
   useEffect(() => {
     if (locked || selected.length === 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!DELETE_KEYS.includes(event.key) || typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
-      event.preventDefault();
-      onRemoveTokens?.(selected);
+      if (typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (DELETE_KEYS.includes(event.key)) {
+        event.preventDefault();
+        onRemoveTokens?.(selected);
+        return;
+      }
+      if (canSeeHidden && event.key.toLowerCase() === TOGGLE_HIDDEN_KEY && !event.repeat) {
+        event.preventDefault();
+        const targets = visiblePlaced.filter((p) => selected.includes(p.id));
+        if (targets.length === 0) return;
+        onSetTokensHidden?.(
+          targets.map((p) => p.id),
+          targets.some((p) => !p.hidden),
+        );
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [locked, selected, onRemoveTokens]);
+  }, [locked, selected, canSeeHidden, visiblePlaced, onRemoveTokens, onSetTokensHidden]);
 
   const tap = (at: Point, keys: Keys) => {
     if (pullHere) {
@@ -229,12 +274,12 @@ export function MapView({
   const outlines = useMemo(() => {
     if (!shown || !grid) return [];
     return selected.flatMap((id) => {
-      const p = placed.find((q) => q.id === id);
+      const p = visiblePlaced.find((q) => q.id === id);
       const shape = p && look(p)?.shape;
       const corners = p && shape && footprintCorners(grid.transform, shape, p);
       return corners ? [corners] : [];
     });
-  }, [shown, grid, selected, placed, look]);
+  }, [shown, grid, selected, visiblePlaced, look]);
 
   const measured = useMemo(() => {
     const label = shown && grid && ruler && rulerLabel(grid, ruler);
@@ -243,12 +288,32 @@ export function MapView({
 
   const drawn = useMemo<DrawnToken[]>(() => {
     if (!shown || !grid) return [];
-    return placed.flatMap((p) => {
+    return visiblePlaced.flatMap((p) => {
       const found = look(p);
       const matrix = found && placedMatrix(grid.transform, found.shape, p);
-      return found && matrix ? [{ id: p.id, src: tokenImageUrl(found.imageId), matrix }] : [];
+      return found && matrix ? [{ id: p.id, src: tokenImageUrl(found.imageId), matrix, hidden: p.hidden }] : [];
     });
-  }, [shown, grid, placed, look]);
+  }, [shown, grid, visiblePlaced, look]);
+
+  const tokenActions = useMemo(() => {
+    if (!canSeeHidden || !shown || !grid || !cameraState || locked || dragging || tool !== "move") return [];
+    const ids = [...new Set([...(hoveredId ? [hoveredId] : []), ...selected])];
+    return ids.flatMap((id) => {
+      const p = visiblePlaced.find((q) => q.id === id);
+      const shape = p && look(p)?.shape;
+      const corners = p && shape && footprintCorners(grid.transform, shape, p);
+      if (!p || !corners) return [];
+      const screen = corners.map((c) => mapToScreen(cameraState, c));
+      return [
+        {
+          id: p.id,
+          hidden: p.hidden,
+          left: Math.max(...screen.map((c) => c.x)),
+          top: Math.min(...screen.map((c) => c.y)),
+        },
+      ];
+    });
+  }, [canSeeHidden, shown, grid, cameraState, locked, dragging, tool, hoveredId, selected, visiblePlaced, look]);
 
   useEffect(() => {
     createScenes.current = onCreateScenes;
@@ -396,6 +461,7 @@ export function MapView({
           onGrabMove={drag}
           onGrabEnd={release}
           onTap={tap}
+          onHover={hover}
           ruler={measured}
           crosshair={tool === "ruler" || tool === "ping" || pullHere}
           outlines={outlines}
@@ -403,6 +469,32 @@ export function MapView({
           locked={locked}
         />
       )}
+      {tokenActions.map(({ id, hidden, left, top }) => (
+        <div
+          key={id}
+          data-token-action
+          className="absolute -translate-x-full -translate-y-full pb-1"
+          style={{ left, top }}
+          onPointerLeave={() => {
+            if (hoveredId === id) setHoveredId(null);
+          }}
+        >
+          <Button
+            variant="secondary"
+            size="icon-xs"
+            aria-label={hidden ? "Show token" : "Hide token"}
+            aria-pressed={hidden}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              const targets = selected.includes(id) ? selected : [id];
+              onSetTokensHidden?.(targets, !hidden);
+            }}
+          >
+            {hidden ? <EyeOffIcon /> : <EyeIcon />}
+          </Button>
+        </div>
+      ))}
       {mapId === null && <Notice>Drop an image anywhere to use it as the map.</Notice>}
       {mapId && failedId === mapId && <Notice alert>Could not load the map.</Notice>}
       {dragging && !dropped && <Notice>Drop to add a map</Notice>}

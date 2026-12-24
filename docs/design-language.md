@@ -59,6 +59,11 @@ follows from that.
 - **Collapsed / Expanded**: a surface's small resting state, and its full one.
 - **Selected**: placed tokens picked out on the canvas, outlined, for the
   next action. Only the person selecting sees it.
+- **Hidden**: a placed token marked `hidden` on the scene. In `player` view it
+  is omitted from the canvas and ignored for hit-testing; in `gm` view it
+  renders faded and hovering or selecting a token shows a crisp screen-space
+  `Eye`/`EyeOff` overlay button above its top-right corner (`H` toggles the
+  selection).
 - **Active**: the tool currently deciding what the pointer does, or a control
   showing something live (e.g. a ripple in progress).
 - **Pinned**: an expanded surface the user has chosen to keep open.

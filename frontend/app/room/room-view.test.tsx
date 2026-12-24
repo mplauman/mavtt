@@ -26,6 +26,8 @@ const map = vi.hoisted(() => ({
   onPlaceToken: null as ((tokenId: string, at: Point) => void) | null,
   onMoveTokens: null as ((moves: TokenMove[], done: boolean) => void) | null,
   onRemoveTokens: null as ((placedIds: string[]) => void) | null,
+  onSetTokensHidden: null as ((placedIds: string[], hidden: boolean) => void) | null,
+  canSeeHidden: false,
   tool: undefined as string | undefined,
 }));
 vi.mock("../map/map-view", () => ({
@@ -46,6 +48,8 @@ vi.mock("../map/map-view", () => ({
     onPlaceToken,
     onMoveTokens,
     onRemoveTokens,
+    onSetTokensHidden,
+    canSeeHidden = false,
     tool,
   }: {
     mapId: string | null | undefined;
@@ -64,9 +68,13 @@ vi.mock("../map/map-view", () => ({
     onPlaceToken?: (tokenId: string, at: Point) => void;
     onMoveTokens?: (moves: TokenMove[], done: boolean) => void;
     onRemoveTokens?: (placedIds: string[]) => void;
+    onSetTokensHidden?: (placedIds: string[], hidden: boolean) => void;
+    canSeeHidden?: boolean;
     tool?: string;
   }) => {
     map.onRemoveTokens = onRemoveTokens ?? null;
+    map.onSetTokensHidden = onSetTokensHidden ?? null;
+    map.canSeeHidden = canSeeHidden;
     map.tool = tool;
     map.grid = grid;
     map.ripples = ripples;
@@ -100,6 +108,7 @@ const room = vi.hoisted(() => ({
   placeToken: (() => {}) as (tokenId: string, at: Point) => void,
   moveTokens: (() => {}) as (moves: TokenMove[], done: boolean) => void,
   removeTokens: (() => {}) as (placedIds: string[]) => void,
+  setTokensHidden: (() => {}) as (placedIds: string[], hidden: boolean) => void,
   tokenUsage: (() => ({ placements: 0, scenes: 0 })) as (tokenId: string) => { placements: number; scenes: number },
   deleteToken: (() => {}) as (tokenId: string) => void,
   deleteScene: (() => {}) as (sceneId: string) => void,
@@ -123,6 +132,7 @@ vi.mock("./room", async (importOriginal) => ({
     room.placeToken = vi.fn();
     room.moveTokens = vi.fn();
     room.removeTokens = vi.fn();
+    room.setTokensHidden = vi.fn();
     room.tokenUsage = vi.fn(() => ({ placements: 3, scenes: 2 }));
     room.deleteToken = vi.fn();
     room.deleteScene = vi.fn();
@@ -142,6 +152,7 @@ vi.mock("./room", async (importOriginal) => ({
       placeToken: room.placeToken,
       moveTokens: room.moveTokens,
       removeTokens: room.removeTokens,
+      setTokensHidden: room.setTokensHidden,
       tokenUsage: room.tokenUsage,
       deleteToken: room.deleteToken,
       deleteScene: room.deleteScene,
@@ -453,9 +464,9 @@ test("the map draws the current scene's placed tokens, and places and moves them
   render(<RoomView />);
   const goblin = { id: "1", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: "aa", transform: TOKEN_SQUARES }], collections: [] };
   roomSays((r) => r.onTokens([goblin]));
-  roomSays((r) => r.onPlaced([{ id: "7", tokenId: "1", variantId: "1", x: 10, y: 20 }]));
+  roomSays((r) => r.onPlaced([{ id: "7", tokenId: "1", variantId: "1", x: 10, y: 20, hidden: false }]));
   expect(map.tokens).toEqual([goblin]);
-  expect(map.placed).toEqual([{ id: "7", tokenId: "1", variantId: "1", x: 10, y: 20 }]);
+  expect(map.placed).toEqual([{ id: "7", tokenId: "1", variantId: "1", x: 10, y: 20, hidden: false }]);
 
   act(() => map.onPlaceToken?.("1", { x: 3, y: 4 }));
   expect(room.placeToken).toHaveBeenCalledWith("1", { x: 3, y: 4 });
@@ -636,4 +647,17 @@ test("pressing / opens asset search across all tokens, scenes, and maps when joi
 
   fireEvent.keyDown(input, { key: "Escape" });
   expect(screen.queryByRole("textbox", { name: "Search assets" })).toBeNull();
+});
+
+test("joining as GM enables hidden token visibility and forwards toggles to the room", () => {
+  render(<RoomView />);
+  expect(map.canSeeHidden).toBe(false);
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ana" } });
+  fireEvent.submit(screen.getByLabelText("Name"));
+
+  expect(map.canSeeHidden).toBe(true);
+  act(() => map.onSetTokensHidden?.(["7"], true));
+  expect(room.setTokensHidden).toHaveBeenCalledWith(["7"], true);
 });

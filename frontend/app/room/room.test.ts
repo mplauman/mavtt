@@ -87,7 +87,8 @@ class FakeSocket {
       message.body.case === "removeVariant" ||
       message.body.case === "deleteToken" ||
       message.body.case === "deleteScene" ||
-      message.body.case === "deleteMap"
+      message.body.case === "deleteMap" ||
+      message.body.case === "setTokensHidden"
     ) {
       const value: Record<string, unknown> = { ...message.body.value };
       delete value.$typeName;
@@ -144,13 +145,14 @@ const scene = (
   gridOverride,
   collections,
 });
-const placedToken = (id: bigint, tokenId: bigint, x: number, y: number, variantId = tokenId): PlacedToken => ({
+const placedToken = (id: bigint, tokenId: bigint, x: number, y: number, variantId = tokenId, hidden = false): PlacedToken => ({
   $typeName: "mavtt.v1.PlacedToken",
   id,
   tokenId,
   x,
   y,
   variantId,
+  hidden,
 });
 const tokenPlaced = (sceneId: bigint, placed: PlacedToken, requestId = BigInt(0)): ServerMessage["body"] => ({
   case: "tokenPlaced",
@@ -699,19 +701,19 @@ test("reports the current scene's placed tokens, following placements and scene 
       BigInt(1),
     ),
   );
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
 
   latest().receive(tokenPlaced(BigInt(1), placedToken(BigInt(2), BigInt(7), 30, 40)));
   expect(events.onPlaced).toHaveBeenLastCalledWith([
-    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 },
-    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40 },
+    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false },
+    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40, hidden: false },
   ]);
 
   events.onPlaced.mockClear();
   latest().receive(tokenPlaced(BigInt(2), placedToken(BigInt(3), BigInt(7), 5, 6)));
   expect(events.onPlaced).not.toHaveBeenCalled();
   latest().receive(sceneChanged(BigInt(2)));
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "3", tokenId: "7", variantId: "7", x: 5, y: 6 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "3", tokenId: "7", variantId: "7", x: 5, y: 6, hidden: false }]);
 });
 
 test("places tokens on the current scene once there is one", () => {
@@ -747,7 +749,7 @@ test("follows placed tokens as they move", () => {
   latest().receive(placedSnapshot());
 
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 15, 25));
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 15, y: 25 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 15, y: 25, hidden: false }]);
 
   events.onPlaced.mockClear();
   latest().receive(tokenMoved(BigInt(2), BigInt(1), 0, 0));
@@ -760,9 +762,9 @@ test("moves a token here at once, holding it against other moves until it is dro
   latest().receive(placedSnapshot());
 
   moveOne(room, "1", { x: 11, y: 21 }, false);
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 11, y: 21 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 11, y: 21, hidden: false }]);
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 50, 50));
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 11, y: 21 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 11, y: 21, hidden: false }]);
 
   moveOne(room, "1", { x: 12, y: 22 }, true);
   expect(latest().moves).toEqual([
@@ -771,7 +773,7 @@ test("moves a token here at once, holding it against other moves until it is dro
   ]);
 
   latest().receive(tokenMoved(BigInt(1), BigInt(1), 60, 70));
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 60, y: 70 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 60, y: 70, hidden: false }]);
 });
 
 test("moves nothing before there is a current scene", () => {
@@ -797,12 +799,12 @@ test("undoes and redoes whole drags, for everyone", () => {
   latest().moves = [];
 
   room.undo();
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 30, y: 40 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 30, y: 40, hidden: false }]);
   room.undo();
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
   room.undo();
   room.redo();
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 30, y: 40 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 30, y: 40, hidden: false }]);
 
   expect(latest().moves).toEqual([
     { sceneId: BigInt(1), placedId: BigInt(1), x: 30, y: 40 },
@@ -920,13 +922,13 @@ test("undoing a placement removes it for everyone, and redoing puts it back with
   expect(events.onHistory).toHaveBeenLastCalledWith(true, false);
 
   room.undo();
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
   expect(latest().removals).toEqual([{ sceneId: BigInt(1), placedId: BigInt(2) }]);
 
   room.redo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([
-    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 },
-    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40 },
+    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false },
+    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40, hidden: false },
   ]);
   expect(latest().placements.at(-1)).toEqual({
     sceneId: BigInt(1),
@@ -938,8 +940,8 @@ test("undoing a placement removes it for everyone, and redoing puts it back with
   });
   latest().receive(tokenPlaced(BigInt(1), placedToken(BigInt(2), BigInt(7), 30, 40)));
   expect(events.onPlaced).toHaveBeenLastCalledWith([
-    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 },
-    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40 },
+    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false },
+    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40, hidden: false },
   ]);
 });
 
@@ -992,7 +994,7 @@ test("adds and removes variants, and drops a removed variant's placements and un
       token: token(BigInt(7), ID, "Goblin", 1, [variant(BigInt(1), ID)]),
     },
   });
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "1", x: 0, y: 0 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "1", x: 0, y: 0, hidden: false }]);
   expect(events.onTokens).toHaveBeenLastCalledWith([
     { id: "7", name: "Goblin", width: 1, height: 1, variants: [{ id: "1", imageId: HEX, transform: SQUARES }], collections: [] },
   ]);
@@ -1012,12 +1014,12 @@ test("moves of a placement still undo after it is put back", () => {
   room.redo();
   room.redo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([
-    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 },
-    { id: "2", tokenId: "7", variantId: "7", x: 50, y: 60 },
+    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false },
+    { id: "2", tokenId: "7", variantId: "7", x: 50, y: 60, hidden: false },
   ]);
   room.undo();
   room.undo();
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
 });
 
 test("someone else's placements aren't this page's to undo", () => {
@@ -1058,13 +1060,13 @@ test("removes several tokens for everyone as one undo step", () => {
 
   room.undo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([
-    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 },
-    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40 },
+    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false },
+    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40, hidden: false },
   ]);
   expect(latest().placements.slice(-2).map((p) => p.restoreId)).toEqual([BigInt(1), BigInt(2)]);
 
   room.undo();
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
 });
 
 test("moves several tokens in one message, and undoes them as one step", () => {
@@ -1090,21 +1092,21 @@ test("moves several tokens in one message, and undoes them as one step", () => {
   );
   expect(latest().batches).toEqual([2, 2]);
   expect(events.onPlaced).toHaveBeenLastCalledWith([
-    { id: "1", tokenId: "7", variantId: "7", x: 20, y: 30 },
-    { id: "2", tokenId: "7", variantId: "7", x: 40, y: 50 },
+    { id: "1", tokenId: "7", variantId: "7", x: 20, y: 30, hidden: false },
+    { id: "2", tokenId: "7", variantId: "7", x: 40, y: 50, hidden: false },
   ]);
   latest().moves = [];
   latest().batches = [];
 
   room.undo();
   expect(events.onPlaced).toHaveBeenLastCalledWith([
-    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 },
-    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40 },
+    { id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false },
+    { id: "2", tokenId: "7", variantId: "7", x: 30, y: 40, hidden: false },
   ]);
   expect(latest().batches).toEqual([2]);
 
   room.undo();
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
 });
 
 test("sets and resets the grid of any scene by its id without affecting map defaults", () => {
@@ -1226,7 +1228,7 @@ test("counts a token's placements across scenes, and deletes it with them", () =
 
   latest().receive(tokenDeleted(BigInt(7)));
   expect(events.onTokens).toHaveBeenLastCalledWith([expect.objectContaining({ id: "8" })]);
-  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "2", tokenId: "8", variantId: "8", x: 0, y: 0 }]);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "2", tokenId: "8", variantId: "8", x: 0, y: 0, hidden: false }]);
   expect(room.tokenUsage("7")).toEqual({ placements: 0, scenes: 0 });
 });
 
@@ -1338,4 +1340,32 @@ test("updates scene and map collections on the wire and in snapshots", () => {
     value: { $typeName: "mavtt.v1.MapCollectionsChanged", mapId: ID, collections: ["Outdoors", "Towns"] },
   });
   expect(events.onMaps.mock.lastCall?.[0][0].collections).toEqual(["Outdoors", "Towns"]);
+});
+
+test("toggles hidden on placed tokens, broadcasts, and undoes/redoes", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+
+  room.setTokensHidden(["1"], true);
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: true }]);
+  expect(latest().library).toEqual([
+    { case: "setTokensHidden", sceneId: BigInt(1), placedIds: [BigInt(1)], hidden: true },
+  ]);
+
+  room.undo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
+  expect(latest().library).toEqual([
+    { case: "setTokensHidden", sceneId: BigInt(1), placedIds: [BigInt(1)], hidden: true },
+    { case: "setTokensHidden", sceneId: BigInt(1), placedIds: [BigInt(1)], hidden: false },
+  ]);
+
+  room.redo();
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: true }]);
+
+  latest().receive({
+    case: "tokensHiddenChanged",
+    value: { $typeName: "mavtt.v1.TokensHiddenChanged", sceneId: BigInt(1), placedIds: [BigInt(1)], hidden: false },
+  });
+  expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
 });

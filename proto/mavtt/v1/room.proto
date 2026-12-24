@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 17;
+  PROTOCOL_VERSION_CURRENT = 18;
 }
 
 message ServerMessage {
@@ -31,6 +31,7 @@ message ServerMessage {
     Pull pull = 20;
     SceneCollectionsChanged scene_collections_changed = 21;
     MapCollectionsChanged map_collections_changed = 22;
+    TokensHiddenChanged tokens_hidden_changed = 23;
   }
 }
 
@@ -85,6 +86,7 @@ message PlacedToken {
   double x = 3;
   double y = 4;
   uint64 variant_id = 5;
+  bool hidden = 6;
 }
 
 message TokenPlaced {
@@ -197,6 +199,7 @@ message ClientMessage {
     Pull pull = 19;
     SetSceneCollections set_scene_collections = 20;
     SetMapCollections set_map_collections = 21;
+    SetTokensHidden set_tokens_hidden = 22;
   }
 }
 
@@ -305,6 +308,19 @@ message PlaceToken {
   uint64 request_id = 5;
   uint64 restore_id = 6;
   uint64 variant_id = 7;
+  bool hidden = 8;
+}
+
+message SetTokensHidden {
+  uint64 scene_id = 1;
+  repeated uint64 placed_ids = 2;
+  bool hidden = 3;
+}
+
+message TokensHiddenChanged {
+  uint64 scene_id = 1;
+  repeated uint64 placed_ids = 2;
+  bool hidden = 3;
 }
 
 message MoveTokens {

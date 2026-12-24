@@ -22,7 +22,8 @@ use crate::{
         NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, Pull, Ripple, Scene,
         SceneAdded, SceneChanged, SceneCollectionsChanged, SceneDeleted, ServerMessage, SizeToken,
         Snapshot, StoredMap, StoredRoom, StoredScene, StoredToken, Token, TokenAdded, TokenChanged,
-        TokenDeleted, TokenPlaced, TokenRemoved, TokensMoved, Variant, server_message::Body,
+        TokenDeleted, TokenPlaced, TokenRemoved, TokensHiddenChanged, TokensMoved, Variant,
+        server_message::Body,
     },
     store::{self, Batch, Saved, Store},
 };
@@ -943,6 +944,7 @@ impl State {
             request_id,
             restore_id,
             variant_id,
+            hidden,
         } = *place;
         if !x.is_finite() || !y.is_finite() {
             return Vec::new();
@@ -975,6 +977,7 @@ impl State {
             x,
             y,
             variant_id,
+            hidden: restoring && hidden,
         };
         let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
             return Vec::new();
@@ -1038,6 +1041,41 @@ impl State {
             scene_id,
             moves: moved,
         }))]
+    }
+
+    fn set_tokens_hidden(&mut self, scene_id: u64, placed_ids: &[u64], hidden: bool) -> Vec<Event> {
+        if self.current != Some(scene_id) {
+            return Vec::new();
+        }
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return Vec::new();
+        };
+        let mut changed = Vec::new();
+        let mut seen = HashSet::new();
+        for &placed_id in placed_ids {
+            if !seen.insert(placed_id) {
+                continue;
+            }
+            let Some(placed) = scene.placed.iter_mut().find(|p| p.id == placed_id) else {
+                continue;
+            };
+            if placed.hidden == hidden {
+                continue;
+            }
+            placed.hidden = hidden;
+            changed.push(placed_id);
+        }
+        if changed.is_empty() {
+            return Vec::new();
+        }
+        self.dirty.scenes.insert(scene_id);
+        vec![Event::to_all(Body::TokensHiddenChanged(
+            TokensHiddenChanged {
+                scene_id,
+                placed_ids: changed,
+                hidden,
+            },
+        ))]
     }
 
     fn set_current_scene(&mut self, scene_id: u64) -> Vec<Event> {
@@ -1497,6 +1535,10 @@ impl Room {
         self.apply(|state| state.move_tokens(scene_id, moves));
     }
 
+    pub fn set_tokens_hidden(&self, scene_id: u64, placed_ids: &[u64], hidden: bool) {
+        self.apply(|state| state.set_tokens_hidden(scene_id, placed_ids, hidden));
+    }
+
     pub fn set_current_scene(&self, scene_id: u64) {
         self.apply(|state| state.set_current_scene(scene_id));
     }
@@ -1639,6 +1681,7 @@ mod tests {
             request_id: 0,
             restore_id: 0,
             variant_id: 1,
+            hidden: false,
         });
         state
     }
@@ -1813,6 +1856,7 @@ mod tests {
             request_id: 0,
             restore_id,
             variant_id: 1,
+            hidden: false,
         };
         assert!(state.place_token(&restore(1)).is_empty());
         assert!(state.place_token(&restore(2)).is_empty());
@@ -1881,6 +1925,7 @@ mod tests {
             request_id: 0,
             restore_id: 0,
             variant_id,
+            hidden: false,
         };
         assert!(state.place_token(&place(0)).is_empty());
         assert!(state.place_token(&place(2)).is_empty());
@@ -2601,5 +2646,72 @@ mod tests {
             reloaded.maps[&MAP].to_proto(&MAP).collections,
             vec!["Act 1", "Dungeons"]
         );
+    }
+
+    #[test]
+    fn tokens_hidden_toggles_persist_and_ignore_non_current_or_unchanged() {
+        let mut state = state_with_a_placed_token();
+        state.place_token(&PlaceToken {
+            scene_id: 1,
+            token_id: 1,
+            x: 30.0,
+            y: 40.0,
+            request_id: 0,
+            restore_id: 0,
+            variant_id: 1,
+            hidden: true,
+        });
+        // Normal placement drops visible by default even if hidden=true on PlaceToken.
+        assert!(!state.scenes[0].placed[1].hidden);
+
+        let events = bodies(state.set_tokens_hidden(1, &[1, 99, 1], true));
+        assert!(matches!(
+            &events[..],
+            [(
+                None,
+                Body::TokensHiddenChanged(TokensHiddenChanged {
+                    scene_id: 1,
+                    placed_ids,
+                    hidden: true,
+                })
+            )] if placed_ids == &[1]
+        ));
+        assert!(state.scenes[0].placed[0].hidden);
+        assert!(state.set_tokens_hidden(1, &[1], true).is_empty());
+
+        let scene_id = state.create_scene(&MAP, None, true, "Second")[0]
+            .body
+            .clone();
+        let _ = scene_id;
+        assert!(state.set_tokens_hidden(1, &[1], false).is_empty());
+
+        state.set_current_scene(1);
+        let batch = state.take_batch().unwrap();
+        let stored_scene = batch
+            .scenes
+            .iter()
+            .find(|(id, _)| *id == 1)
+            .unwrap()
+            .1
+            .clone()
+            .unwrap();
+        assert!(stored_scene.placed[0].hidden);
+        assert!(!stored_scene.placed[1].hidden);
+
+        state.remove_token(1, 1);
+        let restored = bodies(state.place_token(&PlaceToken {
+            scene_id: 1,
+            token_id: 1,
+            x: 10.0,
+            y: 20.0,
+            request_id: 0,
+            restore_id: 1,
+            variant_id: 1,
+            hidden: true,
+        }));
+        assert!(matches!(
+            &restored[..],
+            [(None, Body::TokenPlaced(TokenPlaced { placed: Some(p), .. }))] if p.hidden
+        ));
     }
 }

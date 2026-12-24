@@ -9,25 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Scene-specific grids and custom scale units**
-  - Outcome: each scene can override its map's grid (alignment, visibility,
-    distance, and custom units like `10 '` or `1 m`) without affecting other
-    scenes on the same map, and `AlignDialog` lets you enter any distance and
-    unit alongside quick presets
-  - Work: add `optional Grid grid` to `StoredScene` in `proto/mavtt/v1/store.proto`
-    and scene-scoped grid updates (optional `scene_id` on `SetGrid` /
-    `GridChanged` or `SetSceneGrid` + clear override, bumping
-    `PROTOCOL_VERSION_CURRENT`) in `proto/mavtt/v1/room.proto`; update
-    `backend/src/room.rs` and `ws.rs` to store, resolve, and broadcast scene
-    grid overrides; add custom numeric `distance` + `unit` inputs (alongside
-    `5ft`/`10ft` presets) and "Reset to map grid" when editing a scene override
-    in `frontend/app/map/align.ts` and `align-dialog.tsx`; wire `AssetRail`
-    and `RoomView`; add Rust + frontend tests and update
-    `docs/architecture.md` and `docs/decisions/2026-12-18-maps-as-assets.md`
-  - Decisions: editing a `Scene` in `AssetRail` sets/updates only that scene's
-    override while editing a `Map` updates the shared map default for scenes
-    without an override; reuse `Grid.distance` / `Grid.unit` already validated
-    in `room.rs` and rendered by `ruler.ts`
 - [x] **Collections on scenes and maps**
   - Outcome: scenes and maps support the same multi-tag `collections` as
     tokens, letting you tag them in `AssetRail` and filter/search across all
@@ -62,7 +43,7 @@ decisions it needs before the work starts.
     permissions); `View` is an enum/union (`"player" | "gm"`), not a boolean;
     chosen via a `GM` checkbox in `NamePrompt` (default `"player"`, saved in
     `localStorage`, no mid-session HUD switcher)
-- [ ] **Hidden placed tokens**
+- [x] **Hidden placed tokens**
   - Outcome: placed tokens on a scene can be toggled `hidden` from an
     overlay hide/show icon (`Eye`/`EyeOff`) over the token in `"gm"` view (like
     the hover/focus actions on tiles in `AssetRail`); `"player"` view omits

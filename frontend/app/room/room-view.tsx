@@ -27,7 +27,7 @@ import {
   type TokenSummary,
   connectRoom,
 } from "./room";
-import { DEFAULT_VIEW, type View } from "./view";
+import { canSeeHidden, DEFAULT_VIEW, type View } from "./view";
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 
@@ -163,6 +163,10 @@ export function RoomView({ reload = reloadPage }: Props) {
   }, [joined]);
 
   const removeTokens = useCallback((placedIds: string[]) => room.current?.removeTokens(placedIds), []);
+  const setTokensHidden = useCallback(
+    (placedIds: string[], hidden: boolean) => room.current?.setTokensHidden(placedIds, hidden),
+    [],
+  );
 
   const undo = useCallback(() => room.current?.undo(), []);
   const redo = useCallback(() => room.current?.redo(), []);
@@ -286,6 +290,8 @@ export function RoomView({ reload = reloadPage }: Props) {
           onPlaceToken={placeToken}
           onMoveTokens={moveTokens}
           onRemoveTokens={removeTokens}
+          onSetTokensHidden={setTokensHidden}
+          canSeeHidden={canSeeHidden(view)}
           tool={tool.active}
           locked={!joined}
         />

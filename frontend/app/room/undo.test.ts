@@ -86,3 +86,18 @@ test("nothing to undo or redo changes nothing", () => {
   expect(undo(EMPTY, at({}))).toEqual({ history: EMPTY, changes: [] });
   expect(redo(EMPTY, at({}))).toEqual({ history: EMPTY, changes: [] });
 });
+
+test("toggling hidden on a token undoes and redoes, stopping if changed since", () => {
+  const visible = { ...A, hidden: false };
+  const hidden = { ...A, hidden: true };
+  const step = record(EMPTY, move(visible, hidden));
+
+  const undone = undo(step, at({ "1": hidden }));
+  expect(undone.changes).toEqual([{ placedId: "1", tokenId: "7", variantId: "1", from: hidden, to: visible }]);
+
+  const redone = redo(undone.history, at({ "1": visible }));
+  expect(redone.changes).toEqual([{ placedId: "1", tokenId: "7", variantId: "1", from: visible, to: hidden }]);
+
+  expect(undo(step, at({ "1": visible })).changes).toEqual([]);
+  expect(undo(step, at({ "1": { ...B, hidden: true } })).changes).toEqual([]);
+});

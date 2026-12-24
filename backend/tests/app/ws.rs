@@ -8,8 +8,9 @@ use mavtt::proto::{
     PlayerLeft, ProtocolVersion, Pull, RemoveToken, RemoveVariant, RenameToken, Ripple, Scene,
     SceneAdded, SceneChanged, SceneCollectionsChanged, SceneDeleted, ServerMessage,
     SetCurrentScene, SetGrid, SetMapCollections, SetSceneCollections, SetTokenCollections,
-    SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
-    TokenUploaded, TokensMoved, Variant, VariantFit, client_message, server_message::Body,
+    SetTokensHidden, SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted,
+    TokenPlaced, TokenRemoved, TokenUploaded, TokensHiddenChanged, TokensMoved, Variant,
+    VariantFit, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -1412,6 +1413,7 @@ fn placed(id: u64, token_id: u64, x: f64, y: f64) -> PlacedToken {
         x,
         y,
         variant_id: token_id,
+        hidden: false,
     }
 }
 
@@ -1594,6 +1596,7 @@ fn placing_echoes_the_request_and_can_restore_a_removed_id() {
         request_id,
         restore_id,
         variant_id: 1,
+        hidden: false,
     };
     client.place(restore(5, 10));
     client.place(restore(1, 11));
@@ -2270,4 +2273,48 @@ fn setting_scene_and_map_collections_normalizes_and_broadcasts() {
     };
     assert_eq!(snap.scenes[0].collections, vec!["Act 1", "Towns"]);
     assert_eq!(snap.maps[0].collections, vec!["Battlemaps", "Forest"]);
+}
+
+#[test]
+fn hiding_and_showing_placed_tokens_broadcasts_and_persists_across_snapshots() {
+    let server = room_with_a_token();
+    let mut editor = server.connect();
+    let mut observer = server.connect();
+    let _ = editor.next(); // Snapshot
+    let _ = observer.next(); // Snapshot
+
+    editor.place_token(2, 1, 10.0, 20.0);
+    let _ = editor.next(); // TokenPlaced
+    let _ = observer.next(); // TokenPlaced
+
+    editor.ask(client_message::Body::SetTokensHidden(SetTokensHidden {
+        scene_id: 2,
+        placed_ids: vec![1],
+        hidden: true,
+    }));
+    let expected = body(Body::TokensHiddenChanged(TokensHiddenChanged {
+        scene_id: 2,
+        placed_ids: vec![1],
+        hidden: true,
+    }));
+    assert_eq!(editor.next(), expected);
+    assert_eq!(observer.next(), expected);
+
+    let Some(Body::Snapshot(snap)) = server.connect().next().body else {
+        panic!("expected snapshot");
+    };
+    assert!(snap.scenes[1].placed[0].hidden);
+
+    editor.ask(client_message::Body::SetTokensHidden(SetTokensHidden {
+        scene_id: 2,
+        placed_ids: vec![1],
+        hidden: false,
+    }));
+    let expected_shown = body(Body::TokensHiddenChanged(TokensHiddenChanged {
+        scene_id: 2,
+        placed_ids: vec![1],
+        hidden: false,
+    }));
+    assert_eq!(editor.next(), expected_shown);
+    assert_eq!(observer.next(), expected_shown);
 }

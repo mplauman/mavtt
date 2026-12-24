@@ -148,6 +148,9 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 20. `MapCollectionsChanged` with the map's id and normalized collection tags
     whenever someone updates a map's collections with `SetMapCollections`, to
     every connection including theirs
+21. `TokensHiddenChanged` with the scene's id, the updated placement ids, and
+    the `hidden` flag whenever someone hides or shows placed tokens with
+    `SetTokensHidden`, to every connection including theirs
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -259,6 +262,11 @@ The client sends `RemoveToken` with the current scene's id and a placement's
 id when someone deletes it, or undoes placing it. The
 server ignores it unless that scene is current and it holds the placement.
 
+The client sends `SetTokensHidden` with the current scene's id, one or more
+placement ids, and `hidden` to hide or show placed tokens. The server ignores
+it unless that scene is current and updates only existing placements whose
+`hidden` state changed, broadcasting `TokensHiddenChanged`.
+
 Every message the server sends carries a room-wide `seq`: each change to the
 room takes the next number, a `Snapshot` has the number of the last change it
 includes, and `Hello` and `Ripple` have 0
@@ -280,9 +288,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   room, reconnecting with backoff, joins with the player's name, sends
   ripples, grid changes, new scenes (from a map by its name, too), scene
   switches, new tokens, token, scene and map collection updates,
-  placements of random variants and moves, removes tokens, resizes and
+  placements of random variants and moves, removes tokens, hides or shows placed tokens, resizes and
   deletes tokens, scenes and maps, adds and removes variants, undoes and redoes this
-  page's own token placements, moves and deletes (forgetting all of that
+  page's own token placements, moves, deletes and hidden toggles (forgetting all of that
   history once a token or variant in it is removed), and
   reports the scenes, maps (by name), tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
@@ -382,7 +390,11 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   release. Clicking a token selects it alone, `Shift`+click adds or takes it
   away, `Shift`+dragging on empty map adds the tokens a rectangle touches,
   and clicking empty map clears; the selection is this page's alone, and
-  outlined. `Delete` or `Backspace` removes the selected tokens for everyone
+  outlined. `Delete` or `Backspace` removes the selected tokens for everyone.
+  In `"player"` view, `hidden` tokens are omitted from drawing and hit-testing;
+  in `"gm"` view, they render faded and hovering or selecting a token shows an
+  `Eye`/`EyeOff` overlay button (`H` also toggles selected tokens) to hide or
+  show them for everyone
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn

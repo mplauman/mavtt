@@ -35,7 +35,7 @@ export type TokenSummary = {
   collections: string[];
 };
 
-export type Placed = { id: string; tokenId: string; variantId: string; x: number; y: number };
+export type Placed = { id: string; tokenId: string; variantId: string; x: number; y: number; hidden: boolean };
 
 export type NewToken = {
   imageId: Uint8Array;
@@ -95,6 +95,7 @@ export type Room = {
   placeToken(tokenId: string, at: Point): void;
   moveTokens(moves: TokenMove[], done: boolean): void;
   removeTokens(placedIds: string[]): void;
+  setTokensHidden(placedIds: string[], hidden: boolean): void;
   undo(): void;
   redo(): void;
   stop(): void;
@@ -148,6 +149,7 @@ const toPlaced = (placed: PlacedToken): Placed => ({
   variantId: String(placed.variantId),
   x: placed.x,
   y: placed.y,
+  hidden: placed.hidden,
 });
 
 const toSummary = (scene: Scene): SceneSummary => ({
@@ -226,7 +228,7 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
 
   const spot = (placedId: bigint): Spot => {
     const placed = placedOf(placedId);
-    return placed ? { x: placed.x, y: placed.y } : null;
+    return placed ? { x: placed.x, y: placed.y, hidden: placed.hidden } : null;
   };
 
   const setHistory = (next: History) => {
@@ -261,6 +263,22 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
     if (!currentScene || moves.length === 0) return;
     movePlaced(currentScene, moves);
     send({ body: { case: "moveTokens", value: { sceneId: currentScene, moves } } });
+  };
+
+  const setHiddenPlaced = (sceneId: bigint, placedIds: bigint[], hidden: boolean) => {
+    const ids = new Set(placedIds);
+    scenes = scenes.map((s) =>
+      s.id === sceneId
+        ? { ...s, placed: s.placed.map((p) => (ids.has(p.id) ? { ...p, hidden } : p)) }
+        : s,
+    );
+    if (sceneId === currentScene) reportPlaced();
+  };
+
+  const sendSetHidden = (placedIds: bigint[], hidden: boolean) => {
+    if (!currentScene || placedIds.length === 0) return;
+    setHiddenPlaced(currentScene, placedIds, hidden);
+    send({ body: { case: "setTokensHidden", value: { sceneId: currentScene, placedIds, hidden } } });
   };
 
   const addPlaced = (sceneId: bigint, placed: PlacedToken) => {
@@ -419,6 +437,11 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
           );
           break;
         }
+        case "tokensHiddenChanged": {
+          const { sceneId, placedIds, hidden } = message.body.value;
+          setHiddenPlaced(sceneId, placedIds, hidden);
+          break;
+        }
         case "sceneChanged":
           enterScene(message.body.value.sceneId);
           reportScenes();
@@ -508,9 +531,15 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
     } else if (!from) {
       const tokenId = BigInt(change.tokenId);
       const variantId = BigInt(change.variantId);
-      addPlaced(sceneId, create(PlacedTokenSchema, { id: placedId, tokenId, variantId, x: to.x, y: to.y }));
+      addPlaced(
+        sceneId,
+        create(PlacedTokenSchema, { id: placedId, tokenId, variantId, x: to.x, y: to.y, hidden: to.hidden ?? false }),
+      );
       send({
-        body: { case: "placeToken", value: { sceneId, tokenId, variantId, x: to.x, y: to.y, restoreId: placedId } },
+        body: {
+          case: "placeToken",
+          value: { sceneId, tokenId, variantId, x: to.x, y: to.y, restoreId: placedId, hidden: to.hidden ?? false },
+        },
       });
     }
   };
@@ -518,10 +547,20 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
   const replay = ({ history: next, changes }: Outcome) => {
     setHistory(next);
     const moves = changes.flatMap(({ placedId, from, to }) =>
-      from && to ? [{ placedId: BigInt(placedId), x: to.x, y: to.y }] : [],
+      from && to && (from.x !== to.x || from.y !== to.y)
+        ? [{ placedId: BigInt(placedId), x: to.x, y: to.y }]
+        : [],
+    );
+    const hideIds = changes.flatMap(({ placedId, from, to }) =>
+      from && to && (from.hidden ?? false) !== (to.hidden ?? false) && to.hidden ? [BigInt(placedId)] : [],
+    );
+    const showIds = changes.flatMap(({ placedId, from, to }) =>
+      from && to && (from.hidden ?? false) !== (to.hidden ?? false) && !to.hidden ? [BigInt(placedId)] : [],
     );
     changes.filter(({ from, to }) => !(from && to)).forEach(apply);
     sendMoves(moves);
+    sendSetHidden(hideIds, true);
+    sendSetHidden(showIds, false);
   };
 
   const spotOf = (placedId: string) => spot(BigInt(placedId));
@@ -720,7 +759,7 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
                 tokenId: String(placed.tokenId),
                 variantId: String(placed.variantId),
                 before,
-                after: { x: placed.x, y: placed.y },
+                after: { x: placed.x, y: placed.y, hidden: placed.hidden },
               },
             ]
           : [];
@@ -738,7 +777,7 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
                 placedId,
                 tokenId: String(placed.tokenId),
                 variantId: String(placed.variantId),
-                before: { x: placed.x, y: placed.y },
+                before: { x: placed.x, y: placed.y, hidden: placed.hidden },
                 after: null,
               },
             ]
@@ -746,6 +785,31 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
       });
       setHistory(record(history, edits));
       for (const { before, ...edit } of edits) apply({ ...edit, from: before, to: null });
+    },
+    setTokensHidden: (placedIds, hidden) => {
+      if (!currentScene || held.size > 0) return;
+      const seen = new Set<string>();
+      const edits = placedIds.flatMap((placedId) => {
+        if (seen.has(placedId)) return [];
+        seen.add(placedId);
+        const placed = placedOf(BigInt(placedId));
+        if (!placed || placed.hidden === hidden) return [];
+        return [
+          {
+            placedId,
+            tokenId: String(placed.tokenId),
+            variantId: String(placed.variantId),
+            before: { x: placed.x, y: placed.y, hidden: placed.hidden },
+            after: { x: placed.x, y: placed.y, hidden },
+          },
+        ];
+      });
+      if (edits.length === 0) return;
+      setHistory(record(history, edits));
+      sendSetHidden(
+        edits.map((e) => BigInt(e.placedId)),
+        hidden,
+      );
     },
     undo: () => {
       if (held.size === 0) replay(undo(history, spotOf));

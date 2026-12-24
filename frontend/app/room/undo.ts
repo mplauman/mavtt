@@ -1,6 +1,6 @@
 import type { Point } from "../map/camera";
 
-export type Spot = Point | null;
+export type Spot = (Point & { hidden?: boolean }) | null;
 
 export type Edit = { placedId: string; tokenId: string; variantId: string; before: Spot; after: Spot };
 
@@ -10,7 +10,8 @@ export type History = { undo: Step[]; redo: Step[] };
 
 export const EMPTY: History = { undo: [], redo: [] };
 
-const same = (a: Spot, b: Spot) => a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y);
+const same = (a: Spot, b: Spot) =>
+  a === b || (a !== null && b !== null && a.x === b.x && a.y === b.y && (a.hidden ?? false) === (b.hidden ?? false));
 
 export function record(history: History, step: Step): History {
   const edits = step.filter((edit) => !same(edit.before, edit.after));

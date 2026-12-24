@@ -399,3 +399,43 @@ test("pull animates the camera to the target and cancels on user wheel", async (
   expect(onCameraChange.mock.calls.at(-1)?.[0]).toEqual(afterWheel);
   vi.useRealTimers();
 });
+
+test("hidden tokens are drawn faded and hover reports map coordinates", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("img")));
+  const onHover = vi.fn();
+  const { container } = await act(async () =>
+    render(
+      <MapCanvas
+        image={new Blob(["a"])}
+        onHover={onHover}
+        tokens={[
+          { id: "1", src: "/api/token/aa", matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], hidden: false },
+          { id: "2", src: "/api/token/aa", matrix: [1, 0, 50, 0, 1, 0, 0, 0, 1], hidden: true },
+        ]}
+      />,
+    ),
+  );
+  await act(async () => latest().onInit?.());
+
+  const containers = elements(latest().children).filter((el) => el.type === "pixiContainer");
+  const tokenSprites = elements(containers[1].props.children) as ReactElement<{ alpha?: number }>[];
+  expect(tokenSprites[0].props.alpha).toBe(1);
+  expect(tokenSprites[1].props.alpha).toBe(0.4);
+
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 1000,
+    height: 600,
+    right: 1000,
+    bottom: 600,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+  fireEvent.pointerMove(surface, { clientX: 50, clientY: 50 });
+  expect(onHover).toHaveBeenCalledWith(expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }));
+  fireEvent.pointerLeave(surface);
+  expect(onHover).toHaveBeenLastCalledWith(null);
+});

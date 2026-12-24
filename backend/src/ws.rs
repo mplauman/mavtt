@@ -154,6 +154,14 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                             connection.room.move_tokens(request.scene_id, &request.moves);
                             None
                         }
+                        Some(client_message::Body::SetTokensHidden(set)) => {
+                            connection.room.set_tokens_hidden(
+                                set.scene_id,
+                                &set.placed_ids,
+                                set.hidden,
+                            );
+                            None
+                        }
                         Some(client_message::Body::SizeToken(size)) => {
                             connection.room.size_token(&size);
                             None
@@ -246,6 +254,7 @@ fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
         Some(client_message::Body::PlaceToken(_)) => "place_token",
         Some(client_message::Body::RemoveToken(_)) => "remove_token",
         Some(client_message::Body::MoveTokens(_)) => "move_tokens",
+        Some(client_message::Body::SetTokensHidden(_)) => "set_tokens_hidden",
         Some(client_message::Body::SizeToken(_)) => "size_token",
         Some(client_message::Body::SetTokenCollections(_)) => "set_token_collections",
         Some(client_message::Body::SetSceneCollections(_)) => "set_scene_collections",
@@ -277,6 +286,7 @@ fn server_message_type(body: Option<&Body>) -> &'static str {
         Some(Body::TokenPlaced(_)) => "token_placed",
         Some(Body::TokenRemoved(_)) => "token_removed",
         Some(Body::TokensMoved(_)) => "tokens_moved",
+        Some(Body::TokensHiddenChanged(_)) => "tokens_hidden_changed",
         Some(Body::TokenDeleted(_)) => "token_deleted",
         Some(Body::SceneDeleted(_)) => "scene_deleted",
         Some(Body::MapDeleted(_)) => "map_deleted",

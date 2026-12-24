@@ -44,7 +44,7 @@ import { typing } from "../tools/tools";
 
 extend({ Container, Graphics, Sprite });
 
-export type DrawnToken = { id: string; src: string; matrix: Matrix };
+export type DrawnToken = { id: string; src: string; matrix: Matrix; hidden?: boolean };
 
 const toTexture = (bitmap: ImageBitmap) =>
   new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
@@ -118,6 +118,7 @@ type Props = {
   onGrabMove?: (at: Point) => void;
   onGrabEnd?: () => void;
   onTap?: (at: Point, keys: Keys) => void;
+  onHover?: (at: Point | null) => void;
   ruler?: (Ruler & { label: string }) | null;
   crosshair?: boolean;
   outlines?: Point[][];
@@ -141,6 +142,7 @@ export function MapCanvas({
   onGrabMove,
   onGrabEnd,
   onTap,
+  onHover,
   ruler = null,
   crosshair = false,
   outlines = [],
@@ -247,7 +249,7 @@ export function MapCanvas({
       tokens.flatMap((token) => {
         const tokenTexture = tokenTextures.get(token.src);
         const parts = affineParts(token.matrix);
-        return tokenTexture && parts ? [{ id: token.id, texture: tokenTexture, ...parts }] : [];
+        return tokenTexture && parts ? [{ id: token.id, texture: tokenTexture, hidden: !!token.hidden, ...parts }] : [];
       }),
     [tokens, tokenTextures],
   );
@@ -354,6 +356,7 @@ export function MapCanvas({
   const onPointerDown = (event: React.PointerEvent) => {
     if (!texture || grabber.current !== null) return;
     flightRef.current = null;
+    onHover?.(null);
     const point = localPoint(event);
     event.currentTarget.setPointerCapture(event.pointerId);
     setGrabbing(true);
@@ -375,7 +378,12 @@ export function MapCanvas({
     }
     const active = pointers.current;
     const previous = active.get(event.pointerId);
-    if (!previous) return;
+    if (!previous) {
+      if (active.size === 0 && grabber.current === null) {
+        onHover?.(screenToMap(activeCamera, localPoint(event)));
+      }
+      return;
+    }
     const current = localPoint(event);
     const pending = tap.current;
     if (pending?.id === event.pointerId && Math.hypot(current.x - pending.start.x, current.y - pending.start.y) > TAP_SLOP_PX) {
@@ -512,6 +520,12 @@ export function MapCanvas({
     [outlines, marquee, activeCamera],
   );
 
+  const onPointerLeave = (event: React.PointerEvent) => {
+    const related = event.relatedTarget as Element | null;
+    if (related?.closest?.("[data-token-action]")) return;
+    onHover?.(null);
+  };
+
   return (
     <div
       ref={containerRef}
@@ -519,6 +533,7 @@ export function MapCanvas({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onPointerLeave={onPointerLeave}
       onDoubleClick={onDoubleClick}
       className={cn(
         "absolute inset-0 touch-none",
@@ -534,7 +549,7 @@ export function MapCanvas({
         {ready && lines && lines.segments.length > 0 && <pixiGraphics draw={drawGrid} />}
         {ready && texture && sprites.length > 0 && (
           <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
-            {sprites.map(({ id, texture: tokenTexture, x, y, scale, rotation, skew }) => (
+            {sprites.map(({ id, texture: tokenTexture, hidden, x, y, scale, rotation, skew }) => (
               <pixiSprite
                 key={id}
                 texture={tokenTexture}
@@ -543,6 +558,7 @@ export function MapCanvas({
                 scale={scale}
                 rotation={rotation}
                 skew={skew}
+                alpha={hidden ? 0.4 : 1}
               />
             ))}
           </pixiContainer>

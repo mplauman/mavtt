@@ -243,6 +243,7 @@ mod tests {
                 x: 1.0,
                 y: 2.0,
                 variant_id: 1,
+                hidden: false,
             }],
             grid: None,
             collections: Vec::new(),

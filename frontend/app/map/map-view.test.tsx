@@ -20,6 +20,7 @@ const grabs = vi.hoisted(() => ({
   onGrabMove: null as ((at: Point) => void) | null,
   onGrabEnd: null as (() => void) | null,
   onTap: null as ((at: Point, keys?: { shift: boolean }) => void) | null,
+  onHover: null as ((at: Point | null) => void) | null,
 }));
 
 vi.mock("./map-canvas", () => ({
@@ -32,6 +33,7 @@ vi.mock("./map-canvas", () => ({
     onGrabMove,
     onGrabEnd,
     onTap,
+    onHover,
     ruler,
     crosshair,
     outlines,
@@ -45,6 +47,7 @@ vi.mock("./map-canvas", () => ({
     onGrabMove?: (at: Point) => void;
     onGrabEnd?: () => void;
     onTap?: (at: Point, keys: { shift: boolean }) => void;
+    onHover?: (at: Point | null) => void;
     outlines?: Point[][];
     marquee?: { from: Point; to: Point } | null;
     ruler?: { label: string } | null;
@@ -57,6 +60,7 @@ vi.mock("./map-canvas", () => ({
         onGrabMove,
         onGrabEnd,
         onTap: onTap && ((at: Point, keys = { shift: false }) => onTap(at, keys)),
+        onHover,
       });
     useEffect(() => {
       if (main && image) onCameraChange?.(MAP_CAMERA);
@@ -446,12 +450,12 @@ const tokenDrag = (id: string) => ({
 
 test("draws placed tokens to the map's grid, once its image is up", async () => {
   fetch.mockResolvedValue(new Response("12345"));
-  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} />);
+  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false }]} />);
   const canvas = await screen.findByTestId("canvas");
   await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
 
   expect(JSON.parse(canvas.getAttribute("data-tokens")!)).toEqual([
-    { id: "7", src: "/api/token/aa", matrix: [0.96, 0, 96, 0, 0.96, 0, 0, 0, 1] },
+    { id: "7", src: "/api/token/aa", matrix: [0.96, 0, 96, 0, 0.96, 0, 0, 0, 1], hidden: false },
   ]);
 });
 
@@ -462,21 +466,21 @@ test("draws each placement with its own variant", async () => {
     variants: [...GOBLIN.variants, { id: "2", imageId: "bb", transform: [50, 0, 0, 0, 50, 0, 0, 0, 1] as const }],
   };
   const placed = [
-    { id: "7", tokenId: "1", variantId: "2", x: 144, y: 48 },
-    { id: "8", tokenId: "1", variantId: "9", x: 144, y: 48 },
+    { id: "7", tokenId: "1", variantId: "2", x: 144, y: 48, hidden: false },
+    { id: "8", tokenId: "1", variantId: "9", x: 144, y: 48, hidden: false },
   ];
   render(<MapView mapId="ab12" grid={ALIGNED} tokens={[twoFaced]} placed={placed} />);
   const canvas = await screen.findByTestId("canvas");
   await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
 
   expect(JSON.parse(canvas.getAttribute("data-tokens")!)).toEqual([
-    { id: "7", src: "/api/token/bb", matrix: [1.92, 0, 96, 0, 1.92, 0, 0, 0, 1] },
+    { id: "7", src: "/api/token/bb", matrix: [1.92, 0, 96, 0, 1.92, 0, 0, 0, 1], hidden: false },
   ]);
 });
 
 test("tokens aren't drawn without a grid, or when their token is unknown", async () => {
   fetch.mockResolvedValue(new Response("12345"));
-  const placed = [{ id: "7", tokenId: "1", variantId: "1", x: 0, y: 0 }];
+  const placed = [{ id: "7", tokenId: "1", variantId: "1", x: 0, y: 0, hidden: false }];
   const { rerender } = render(<MapView mapId="ab12" grid={null} tokens={[GOBLIN]} placed={placed} />);
   const canvas = await screen.findByTestId("canvas");
   await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
@@ -523,7 +527,7 @@ test("tokens can't be dropped before there is a map to place them on", () => {
 async function goblinOnTheMap(onMoveTokens = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   render(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false }]} onMoveTokens={onMoveTokens} />,
   );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
   return onMoveTokens;
@@ -556,12 +560,12 @@ test("with the ruler, dragging measures in the grid's unit instead of moving tok
   const onMoveTokens = vi.fn();
   fetch.mockResolvedValue(new Response("12345"));
   const { rerender } = render(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false }]} onMoveTokens={onMoveTokens} />,
   );
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "false");
   rerender(
-    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 }]} onMoveTokens={onMoveTokens} tool="ruler" />,
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={[{ id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false }]} onMoveTokens={onMoveTokens} tool="ruler" />,
   );
   expect(screen.getByTestId("canvas")).toHaveAttribute("data-crosshair", "true");
 
@@ -609,8 +613,8 @@ const SHIFT = { shift: true };
 async function goblinsOnTheMap(onRemoveTokens = vi.fn(), onMoveTokens = vi.fn()) {
   fetch.mockResolvedValue(new Response("12345"));
   const placed = [
-    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 },
-    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48 },
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48, hidden: false },
   ];
   render(
     <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} onMoveTokens={onMoveTokens} onRemoveTokens={onRemoveTokens} />,
@@ -703,8 +707,8 @@ test("dragging a token that isn't selected selects it alone", async () => {
 test("the selection is forgotten on another scene, and drops tokens no longer placed", async () => {
   fetch.mockResolvedValue(new Response("12345"));
   const placed = [
-    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48 },
-    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48 },
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48, hidden: false },
   ];
   const { rerender } = render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} />);
   await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
@@ -786,4 +790,69 @@ test("dragging an unselected token moves it alone", async () => {
   act(() => grabs.onGrabMove!({ x: 340, y: 156 }));
   expect(onMoveTokens).toHaveBeenLastCalledWith([{ placedId: "8", at: { x: 336, y: 144 } }], false);
   expect(outlinedLefts()).toEqual([288]);
+});
+
+test("player view omits hidden tokens from drawing, hit-testing, and marquee selection", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const placed = [
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: true },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48, hidden: false },
+  ];
+  render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} canSeeHidden={false} />);
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+
+  expect(JSON.parse(canvas.getAttribute("data-tokens")!).map((t: DrawnToken) => t.id)).toEqual(["8"]);
+  expect(grabs.onGrab!({ x: 150, y: 60 })).toBe(false);
+
+  act(() => {
+    grabs.onGrab!({ x: 100, y: 10 }, SHIFT);
+  });
+  act(() => {
+    grabs.onGrabMove!({ x: 350, y: 80 });
+  });
+  act(() => {
+    grabs.onGrabEnd!();
+  });
+  expect(outlinedLefts()).toEqual([288]);
+  expect(screen.queryByRole("button", { name: /token/ })).toBeNull();
+});
+
+test("gm view draws hidden tokens and toggles them via overlay button and H hotkey", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const onSetTokensHidden = vi.fn();
+  const placed = [
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: true },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48, hidden: false },
+  ];
+  render(
+    <MapView
+      mapId="ab12"
+      grid={ALIGNED}
+      tokens={[GOBLIN]}
+      placed={placed}
+      canSeeHidden
+      onSetTokensHidden={onSetTokensHidden}
+    />,
+  );
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+
+  expect(JSON.parse(canvas.getAttribute("data-tokens")!).map((t: DrawnToken) => ({ id: t.id, hidden: t.hidden }))).toEqual([
+    { id: "7", hidden: true },
+    { id: "8", hidden: false },
+  ]);
+
+  act(() => grabs.onHover!({ x: 144, y: 48 }));
+  const showBtn = screen.getByRole("button", { name: "Show token" });
+  fireEvent.click(showBtn);
+  expect(onSetTokensHidden).toHaveBeenLastCalledWith(["7"], false);
+
+  act(() => grabs.onHover!(null));
+  expect(screen.queryByRole("button", { name: "Show token" })).toBeNull();
+
+  click({ x: 144, y: 48 });
+  click({ x: 336, y: 48 }, SHIFT);
+  fireEvent.keyDown(window, { key: "h" });
+  expect(onSetTokensHidden).toHaveBeenLastCalledWith(["7", "8"], true);
 });
