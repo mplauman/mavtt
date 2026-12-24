@@ -456,6 +456,7 @@ fn estimate_phase(profile: &[f64], pitch: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::TempDir;
 
     fn synthetic_hvj(width: usize, height: usize, dx: f64, dy: f64, ox: f64, oy: f64) -> Vec<f32> {
         let plane = width * height;
@@ -482,8 +483,7 @@ mod tests {
 
     #[test]
     fn find_latest_model_picks_newest_dated_directory() {
-        let tmp = std::env::temp_dir().join(format!("mavtt-model-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
+        let tmp = TempDir::new("mavtt-model-test");
         let hvj = tmp.join("hvj");
         fs::create_dir_all(hvj.join("20261201")).unwrap();
         fs::create_dir_all(hvj.join("20261221")).unwrap();
@@ -492,9 +492,8 @@ mod tests {
         fs::write(hvj.join("20261221/grid_estimator.onnx"), b"new").unwrap();
         fs::write(hvj.join("not-a-date/grid_estimator.onnx"), b"bad").unwrap();
 
-        let found = find_latest_model(&tmp).unwrap();
+        let found = find_latest_model(tmp.path()).unwrap();
         assert_eq!(found, hvj.join("20261221/grid_estimator.onnx"));
-        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]
@@ -514,8 +513,7 @@ mod tests {
 
     #[test]
     fn bundle_config_reads_eval_metrics_and_falls_back_to_defaults() {
-        let dir = std::env::temp_dir().join(format!("mavtt-bundle-config-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = TempDir::new("mavtt-bundle-config");
         let bundle = dir.join("hvj/20261221");
         fs::create_dir_all(&bundle).unwrap();
         let model = bundle.join("grid_estimator.int8.onnx");
@@ -543,30 +541,24 @@ mod tests {
                 confidence_threshold: 0.35,
             }
         );
-
-        let _ = fs::remove_dir_all(&dir);
     }
 
-    fn load_config_from_json(name: &str, json: &str) -> InferenceConfig {
-        let dir = std::env::temp_dir().join(format!("mavtt-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+    fn load_config_from_json(json: &str) -> InferenceConfig {
+        let dir = TempDir::new("mavtt-bundle-json");
         let model = dir.join("grid_estimator.int8.onnx");
         fs::write(&model, b"onnx").unwrap();
         fs::write(dir.join("eval_metrics.json"), json).unwrap();
-        let cfg = load_bundle_config(&model);
-        let _ = fs::remove_dir_all(&dir);
-        cfg
+        load_bundle_config(&model)
     }
 
     #[test]
     fn bundle_config_falls_back_on_malformed_json() {
         assert_eq!(
-            load_config_from_json("malformed", r#"{"infer_size": 768,"#),
+            load_config_from_json(r#"{"infer_size": 768,"#),
             InferenceConfig::default()
         );
         assert_eq!(
-            load_config_from_json("not-object", r#"[768, 12, 384]"#),
+            load_config_from_json(r#"[768, 12, 384]"#),
             InferenceConfig::default()
         );
     }
@@ -574,7 +566,6 @@ mod tests {
     #[test]
     fn bundle_config_ignores_nested_keys_and_string_literals() {
         let cfg = load_config_from_json(
-            "nested-and-strings",
             r#"{
   "notes": "\"infer_size\": 999, \"min_pitch\": 99",
   "nested": {
@@ -598,7 +589,6 @@ mod tests {
     #[test]
     fn bundle_config_rejects_invalid_and_out_of_bounds_fields_individually() {
         let cfg = load_config_from_json(
-            "invalid-fields",
             r#"{
   "infer_size": 512.5,
   "min_pitch": 16,
@@ -617,7 +607,6 @@ mod tests {
         );
 
         let above_upper = load_config_from_json(
-            "above-upper",
             r#"{
   "infer_size": 4097,
   "min_pitch": "10",
@@ -631,7 +620,6 @@ mod tests {
     #[test]
     fn bundle_config_accepts_valid_boundary_values() {
         let lower = load_config_from_json(
-            "lower-bounds",
             r#"{
   "infer_size": 32,
   "min_pitch": 2,
@@ -650,7 +638,6 @@ mod tests {
         );
 
         let upper = load_config_from_json(
-            "upper-bounds",
             r#"{
   "infer_size": 4096,
   "min_pitch": 64,
@@ -747,8 +734,7 @@ mod tests {
             ..Default::default()
         };
 
-        let dir = std::env::temp_dir().join(format!("mavtt-onnx-sym-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
+        let dir = TempDir::new("mavtt-onnx-sym");
         let bundle = dir.join("hvj/20261222");
         fs::create_dir_all(&bundle).unwrap();
         fs::write(
@@ -758,9 +744,7 @@ mod tests {
         .unwrap();
         fs::write(bundle.join("eval_metrics.json"), r#"{"infer_size": 32}"#).unwrap();
 
-        let estimator = GridEstimator::load_from_dir(&dir);
+        let estimator = GridEstimator::load_from_dir(dir.path());
         assert!(estimator.is_some());
-
-        let _ = fs::remove_dir_all(&dir);
     }
 }

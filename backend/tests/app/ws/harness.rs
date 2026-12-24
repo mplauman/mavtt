@@ -2,14 +2,14 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene, DeleteToken,
-    Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapRef, MapUploaded, Move, MoveTokens,
-    NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Pull,
-    RemoveToken, RemoveVariant, ResetFog, Ripple, Scene, SceneAdded, SceneChanged, ServerMessage,
-    SetCurrentScene, SetGrid, SetMapCollections, SetSceneCollections, SetTokenCollections,
-    SetTokensHidden, SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenPlaced,
-    TokenRemoved, TokenUploaded, TokensMoved, Variant, VariantFit, client_message,
-    server_message::Body,
+    AddFogStroke, AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene,
+    DeleteToken, Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapRef, MapUploaded, Move,
+    MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
+    ProtocolVersion, Pull, RemoveToken, RemoveVariant, RenameToken, ResetFog, Ripple, Scene,
+    SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid, SetMapCollections,
+    SetSceneCollections, SetTokenCollections, SetTokensHidden, SizeToken, Snapshot, Token,
+    TokenAdded, TokenChanged, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved, Variant,
+    VariantFit, client_message, server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -88,6 +88,20 @@ impl Server {
         client
     }
 
+    pub(super) fn connect_ready(&self) -> Client {
+        let mut client = self.connect();
+        client.next();
+        client
+    }
+
+    pub(super) fn connect_pair(&self) -> (Client, Client) {
+        (self.connect_ready(), self.connect_ready())
+    }
+
+    pub(super) fn snapshot(&self) -> Snapshot {
+        self.connect().next_snapshot()
+    }
+
     pub(super) fn upload(&self, bytes: &[u8]) -> bool {
         self.upload_named(bytes, "")
     }
@@ -110,8 +124,7 @@ impl Server {
 
     pub(super) fn drop_map(&self, bytes: &[u8], transform: &[f64], show: bool, current: bool) {
         self.upload(bytes);
-        let mut client = self.connect();
-        client.next();
+        let mut client = self.connect_ready();
         client.create_scene(bytes, Some(grid_of(transform, show)), current, "");
         client.leave();
     }
@@ -322,12 +335,23 @@ impl Client {
         }));
     }
 
+    pub(super) fn rename_token(&mut self, token_id: u64, name: &str) {
+        self.ask(client_message::Body::RenameToken(RenameToken {
+            token_id,
+            name: name.to_owned(),
+        }));
+    }
+
     pub(super) fn set_tokens_hidden(&mut self, scene_id: u64, placed_ids: Vec<u64>, hidden: bool) {
         self.ask(client_message::Body::SetTokensHidden(SetTokensHidden {
             scene_id,
             placed_ids,
             hidden,
         }));
+    }
+
+    pub(super) fn add_fog_stroke(&mut self, stroke: AddFogStroke) {
+        self.ask(client_message::Body::AddFogStroke(stroke));
     }
 
     pub(super) fn reset_fog(&mut self, scene_id: u64, fog_filled: bool) {
@@ -351,13 +375,19 @@ impl Client {
         assert_eq!(self.next(), scene_changed(id));
     }
 
-    pub(super) fn next_players(&mut self) -> Vec<String> {
+    pub(super) fn next_snapshot(&mut self) -> Snapshot {
         match self.next().body {
-            Some(Body::Snapshot(snapshot)) => {
-                snapshot.players.into_iter().map(|p| p.name).collect()
-            }
+            Some(Body::Snapshot(snapshot)) => snapshot,
             other => panic!("expected a snapshot, got {other:?}"),
         }
+    }
+
+    pub(super) fn next_players(&mut self) -> Vec<String> {
+        self.next_snapshot()
+            .players
+            .into_iter()
+            .map(|p| p.name)
+            .collect()
     }
 
     pub(super) fn next_joined(&mut self) -> Player {
@@ -541,8 +571,7 @@ pub(super) fn room_with_a_token() -> Server {
     server.show(crate::common::JPEG);
     server.show(crate::common::PNG);
     server.upload_token(crate::common::PNG);
-    let mut client = server.connect();
-    client.next();
+    let mut client = server.connect_ready();
     client.create_token(crate::common::PNG, "Goblin");
     client.leave();
     server

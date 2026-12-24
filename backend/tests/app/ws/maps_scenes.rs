@@ -566,10 +566,7 @@ fn deleting_the_current_scene_leaves_no_scene() {
 fn scene_grid_overrides_are_scoped_and_resettable() {
     let server = Server::start();
     server.upload(PNG);
-    let mut editor = server.connect();
-    let mut observer = server.connect();
-    let _ = editor.next();
-    let _ = observer.next();
+    let (mut editor, mut observer) = server.connect_pair();
 
     editor.create_scene(PNG, None, true, "Day");
     let _ = editor.next();
@@ -608,9 +605,7 @@ fn scene_grid_overrides_are_scoped_and_resettable() {
     assert_eq!(editor.next(), grid_changed(PNG, map_grid.clone()));
     assert_eq!(observer.next(), grid_changed(PNG, map_grid.clone()));
 
-    let Some(Body::Snapshot(snap)) = server.connect().next().body else {
-        panic!("expected snapshot");
-    };
+    let snap = server.snapshot();
     assert_eq!(snap.scenes[0].grid, Some(map_grid.clone()));
     assert!(!snap.scenes[0].grid_override);
     assert_eq!(snap.scenes[1].grid, Some(override_grid));
@@ -632,10 +627,7 @@ fn scene_grid_overrides_are_scoped_and_resettable() {
 fn setting_scene_and_map_collections_normalizes_and_broadcasts() {
     let server = Server::start();
     server.show(PNG);
-    let mut editor = server.connect();
-    let mut observer = server.connect();
-    editor.next();
-    observer.next();
+    let (mut editor, mut observer) = server.connect_pair();
 
     editor.set_scene_collections(
         1,
@@ -660,9 +652,7 @@ fn setting_scene_and_map_collections_normalizes_and_broadcasts() {
     assert_eq!(editor.next(), expected_map);
     assert_eq!(observer.next(), expected_map);
 
-    let Some(Body::Snapshot(snap)) = server.connect().next().body else {
-        panic!("expected snapshot");
-    };
+    let snap = server.snapshot();
     assert_eq!(snap.scenes[0].collections, vec!["Act 1", "Towns"]);
     assert_eq!(snap.maps[0].collections, vec!["Battlemaps", "Forest"]);
 }

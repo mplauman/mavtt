@@ -543,6 +543,7 @@ pub fn message(body: Body) -> ServerMessage {
 #[cfg(test)]
 mod test_support {
     use super::*;
+    use crate::store::{Batch, Saved};
 
     pub(super) const MAP: [u8; 32] = [1; 32];
     pub(super) const IMAGE: [u8; 32] = [2; 32];
@@ -591,5 +592,35 @@ mod test_support {
 
     pub(super) fn targets(events: Vec<Event>) -> Vec<(Target, Body)> {
         events.into_iter().map(|e| (e.target, e.body)).collect()
+    }
+
+    pub(super) fn saved_from_batch(batch: Batch) -> Saved {
+        Saved {
+            room: Some(batch.room),
+            maps: batch
+                .maps
+                .into_iter()
+                .filter_map(|(id, m)| Some((id, m?)))
+                .collect(),
+            scenes: batch
+                .scenes
+                .into_iter()
+                .filter_map(|(id, s)| Some((id, s?)))
+                .collect(),
+            tokens: batch
+                .tokens
+                .into_iter()
+                .filter_map(|(id, t)| Some((id, t?)))
+                .collect(),
+        }
+    }
+
+    pub(super) fn round_trip(
+        state: &mut State,
+        map_files: Vec<[u8; 32]>,
+        token_files: Vec<[u8; 32]>,
+    ) -> (State, Vec<[u8; 32]>) {
+        let batch = state.take_batch().expect("expected dirty state batch");
+        State::restore(saved_from_batch(batch), map_files, token_files)
     }
 }

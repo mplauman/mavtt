@@ -26,10 +26,7 @@ fn changes_are_numbered_and_snapshots_say_how_far_they_reach() {
 fn ripples_are_not_numbered() {
     let server = Server::start();
     server.show(PNG);
-    let mut sender = server.connect();
-    let mut observer = server.connect();
-    sender.next();
-    observer.next();
+    let (mut sender, mut observer) = server.connect_pair();
 
     sender.ripple(1.0, 2.0);
 
@@ -42,10 +39,7 @@ fn ripples_are_not_numbered() {
 #[test]
 fn a_joiners_snapshot_reaches_the_join_others_were_told_about() {
     let server = Server::start();
-    let mut joiner = server.connect();
-    let mut observer = server.connect();
-    joiner.next();
-    observer.next();
+    let (mut joiner, mut observer) = server.connect_pair();
 
     joiner.join("Ann");
 

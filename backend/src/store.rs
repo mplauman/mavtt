@@ -202,35 +202,11 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        env, fs,
-        path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
-    };
-
     use super::*;
-    use crate::proto::PlacedToken;
+    use crate::{proto::PlacedToken, test_support::TempDir};
 
-    struct TempDir(PathBuf);
-
-    impl TempDir {
-        fn new() -> Self {
-            static NEXT: AtomicU64 = AtomicU64::new(0);
-            let n = NEXT.fetch_add(1, Ordering::Relaxed);
-            let dir = env::temp_dir().join(format!("mavtt-store-{}-{n}", std::process::id()));
-            fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-
-        fn db(&self) -> PathBuf {
-            self.0.join("room.redb")
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+    fn db(dir: &TempDir) -> std::path::PathBuf {
+        dir.join("room.redb")
     }
 
     fn scene(name: &str) -> StoredScene {
@@ -272,17 +248,17 @@ mod tests {
 
     #[test]
     fn a_new_store_holds_nothing() {
-        let dir = TempDir::new();
-        let (_, saved) = Store::open(&dir.db()).unwrap();
+        let dir = TempDir::new("mavtt-store");
+        let (_, saved) = Store::open(&db(&dir)).unwrap();
         assert!(saved.room.is_none());
         assert!(saved.maps.is_empty() && saved.scenes.is_empty() && saved.tokens.is_empty());
     }
 
     #[test]
     fn committed_records_are_read_back_and_removed_ones_are_gone() {
-        let dir = TempDir::new();
+        let dir = TempDir::new("mavtt-store");
         {
-            let (store, _) = Store::open(&dir.db()).unwrap();
+            let (store, _) = Store::open(&db(&dir)).unwrap();
             store
                 .commit(&batch(vec![
                     (1, Some(scene("Town"))),
@@ -291,7 +267,7 @@ mod tests {
                 .unwrap();
             store.commit(&batch(vec![(1, None)])).unwrap();
         }
-        let (_, saved) = Store::open(&dir.db()).unwrap();
+        let (_, saved) = Store::open(&db(&dir)).unwrap();
         let room = saved.room.unwrap();
         assert_eq!(
             (room.version, room.current_scene, room.next_scene),
@@ -304,9 +280,9 @@ mod tests {
 
     #[test]
     fn version_one_maps_are_named_after_their_first_scene() {
-        let dir = TempDir::new();
+        let dir = TempDir::new("mavtt-store");
         {
-            let db = Database::create(dir.db()).unwrap();
+            let db = Database::create(db(&dir)).unwrap();
             let txn = db.begin_write().unwrap();
             let first = StoredRoom {
                 version: 1,
@@ -334,7 +310,7 @@ mod tests {
             }
             txn.commit().unwrap();
         }
-        let (_, saved) = Store::open(&dir.db()).unwrap();
+        let (_, saved) = Store::open(&db(&dir)).unwrap();
         assert_eq!(saved.room.unwrap().version, VERSION);
         let names: Vec<_> = saved.maps.iter().map(|(_, m)| m.name.as_str()).collect();
         assert_eq!(names, ["Town", ""]);
@@ -342,9 +318,9 @@ mod tests {
 
     #[test]
     fn data_from_a_newer_build_is_refused() {
-        let dir = TempDir::new();
+        let dir = TempDir::new("mavtt-store");
         {
-            let db = Database::create(dir.db()).unwrap();
+            let db = Database::create(db(&dir)).unwrap();
             let txn = db.begin_write().unwrap();
             let newer = StoredRoom {
                 version: VERSION + 1,
@@ -357,7 +333,7 @@ mod tests {
             txn.commit().unwrap();
         }
         assert!(matches!(
-            Store::open(&dir.db()),
+            Store::open(&db(&dir)),
             Err(Error::Version(v)) if v == VERSION + 1
         ));
     }

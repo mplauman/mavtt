@@ -275,11 +275,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        proto::StoredMap,
-        room::test_support::{MAP, bodies, state_with_a_placed_token},
-        store,
-    };
+    use crate::room::test_support::{MAP, bodies, round_trip, state_with_a_placed_token};
 
     #[test]
     fn a_group_move_keeps_only_its_usable_moves() {
@@ -579,18 +575,7 @@ mod tests {
         ));
 
         // Persist and reload.
-        let batch = state.take_batch().unwrap();
-        let stored_scene = batch.scenes[0].1.clone().unwrap();
-        let (reloaded, _) = State::restore(
-            store::Saved {
-                room: Some(batch.room),
-                maps: vec![(MAP, StoredMap::default())],
-                scenes: vec![(1, stored_scene)],
-                ..Default::default()
-            },
-            vec![MAP],
-            vec![],
-        );
+        let (reloaded, _) = round_trip(&mut state, vec![MAP], vec![]);
         assert_eq!(reloaded.scenes[0].fog_strokes, saved_strokes);
         assert_eq!(reloaded.next_fog_stroke, 2);
     }

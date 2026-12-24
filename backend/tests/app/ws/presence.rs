@@ -27,14 +27,11 @@ fn shutdown_closes_connections() {
 fn join_is_answered_with_a_snapshot_that_lists_you() {
     let server = Server::start();
     server.show(PNG);
-    let mut client = server.connect();
-    client.next();
+    let mut client = server.connect_ready();
 
     client.join("Pike");
 
-    let Some(Body::Snapshot(snapshot)) = client.next().body else {
-        panic!("expected a snapshot");
-    };
+    let snapshot = client.next_snapshot();
     assert_eq!(snapshot.scenes, [scene(1, PNG)]);
     assert_eq!(snapshot.current_scene, 1);
     assert_eq!(
@@ -46,10 +43,7 @@ fn join_is_answered_with_a_snapshot_that_lists_you() {
 #[test]
 fn snapshots_list_players_in_the_order_they_joined() {
     let server = Server::start();
-    let mut first = server.connect();
-    let mut second = server.connect();
-    first.next();
-    second.next();
+    let (mut first, mut second) = server.connect_pair();
 
     second.join("Vex");
     assert_eq!(second.next_players(), ["Vex"]);
@@ -64,18 +58,13 @@ fn snapshots_list_players_in_the_order_they_joined() {
 #[test]
 fn players_with_the_same_name_get_different_ids() {
     let server = Server::start();
-    let mut first = server.connect();
-    let mut second = server.connect();
-    first.next();
-    second.next();
+    let (mut first, mut second) = server.connect_pair();
     first.join("Matt");
     first.next();
     assert_eq!(second.next_joined().name, "Matt");
     second.join("Matt");
 
-    let Some(Body::Snapshot(snapshot)) = second.next().body else {
-        panic!("expected a snapshot");
-    };
+    let snapshot = second.next_snapshot();
     let [a, b] = &snapshot.players[..] else {
         panic!("expected two players, got {:?}", snapshot.players);
     };
@@ -154,26 +143,18 @@ fn unjoined_disconnect_never_broadcasts_leave() {
 #[test]
 fn reconnecting_within_grace_keeps_the_player_without_flicker() {
     let server = Server::with_leave_grace(Duration::from_millis(200));
-    let mut first = server.connect();
-    let mut observer = server.connect();
-    first.next();
-    observer.next();
+    let (mut first, mut observer) = server.connect_pair();
 
     first.join_session("Pike", b"tab-1");
-    let Some(Body::Snapshot(initial)) = first.next().body else {
-        panic!("expected a snapshot");
-    };
+    let initial = first.next_snapshot();
     let pike = observer.next_joined();
     assert_eq!(initial.players, std::slice::from_ref(&pike));
 
     first.leave();
 
-    let mut reconnected = server.connect();
-    reconnected.next();
+    let mut reconnected = server.connect_ready();
     reconnected.join_session("Pike", b"tab-1");
-    let Some(Body::Snapshot(resumed)) = reconnected.next().body else {
-        panic!("expected a snapshot");
-    };
+    let resumed = reconnected.next_snapshot();
     assert_eq!(resumed.players, [pike]);
 
     std::thread::sleep(Duration::from_millis(250));
@@ -249,13 +230,11 @@ fn non_finite_ripples_are_ignored() {
 #[test]
 fn pull_broadcasts_to_others_and_targets_single_player() {
     let server = Server::start();
-    let mut sender = server.connect();
-    sender.next();
+    let mut sender = server.connect_ready();
     sender.join("Alice");
     let _ = sender.next(); // Alice snapshot
 
-    let mut bob = server.connect();
-    bob.next();
+    let mut bob = server.connect_ready();
     bob.join("Bob");
     let _ = bob.next(); // Bob snapshot
     let Some(Body::PlayerJoined(bob_joined)) = sender.next().body else {
@@ -263,8 +242,7 @@ fn pull_broadcasts_to_others_and_targets_single_player() {
     };
     let bob_id = bob_joined.player.unwrap().id;
 
-    let mut carol = server.connect();
-    carol.next();
+    let mut carol = server.connect_ready();
     carol.join("Carol");
     let _ = carol.next(); // Carol snapshot
     let _ = sender.next(); // Carol joined

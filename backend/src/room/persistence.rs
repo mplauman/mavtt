@@ -194,7 +194,9 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::room::test_support::{IMAGE, MAP, OTHER_IMAGE, state_with_a_placed_token};
+    use crate::room::test_support::{
+        IMAGE, MAP, OTHER_IMAGE, round_trip, state_with_a_placed_token,
+    };
 
     #[test]
     fn a_batch_holds_what_changed_since_the_last_one() {
@@ -228,29 +230,7 @@ mod tests {
     #[test]
     fn a_restored_room_carries_on_where_it_was_saved() {
         let mut saved_state = state_with_a_placed_token();
-        let batch = saved_state.take_batch().unwrap();
-        let saved = Saved {
-            room: Some(batch.room),
-            maps: vec![(
-                MAP,
-                StoredMap {
-                    grid: Some(Grid::default().to_proto()),
-                    name: "Town map".to_owned(),
-                    ..StoredMap::default()
-                },
-            )],
-            scenes: batch
-                .scenes
-                .into_iter()
-                .filter_map(|(id, s)| Some((id, s?)))
-                .collect(),
-            tokens: batch
-                .tokens
-                .into_iter()
-                .filter_map(|(id, t)| Some((id, t?)))
-                .collect(),
-        };
-        let (state, unused) = State::restore(saved, vec![MAP], vec![IMAGE, OTHER_IMAGE]);
+        let (state, unused) = round_trip(&mut saved_state, vec![MAP], vec![IMAGE, OTHER_IMAGE]);
         assert_eq!(unused, vec![OTHER_IMAGE]);
         assert_eq!(state.current, Some(1));
         assert_eq!(state.scenes[0].placed, saved_state.scenes[0].placed);

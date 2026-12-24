@@ -22,6 +22,8 @@ mod images;
 mod metrics;
 mod room;
 mod store;
+#[cfg(test)]
+mod test_support;
 mod ws;
 
 use grid_estimator::{GridEstimate, GridEstimator};
