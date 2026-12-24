@@ -661,3 +661,26 @@ test("joining as GM enables hidden token visibility and forwards toggles to the 
   act(() => map.onSetTokensHidden?.(["7"], true));
   expect(room.setTokensHidden).toHaveBeenCalledWith(["7"], true);
 });
+
+test("pressing [ and ] adjusts the fog brush size only when GM and fog tool is active", () => {
+  render(<RoomView />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
+  joinAs("Ana");
+
+  fireEvent.keyDown(window, { key: "f" });
+  expect(map.tool).toBe("fog");
+  const slider = screen.getByRole("slider", { name: "Fog brush size" }) as HTMLInputElement;
+  const initial = Number(slider.value);
+
+  fireEvent.keyDown(window, { key: "]" });
+  expect(Number(slider.value)).toBeGreaterThan(initial);
+
+  fireEvent.keyDown(window, { key: "[" });
+  expect(Number(slider.value)).toBe(initial);
+
+  fireEvent.keyDown(window, { key: "]", ctrlKey: true });
+  expect(Number(slider.value)).toBe(initial);
+
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(map.tool).toBe("move");
+});

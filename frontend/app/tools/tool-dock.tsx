@@ -2,10 +2,7 @@
 
 import {
   CloudFogIcon,
-  EyeIcon,
-  EyeOffIcon,
   HandIcon,
-  LocateFixedIcon,
   RadioIcon,
   Redo2Icon,
   RulerIcon,
@@ -16,14 +13,16 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
-import { DEFAULT_FOG_RADIUS, MAX_FOG_RADIUS, MIN_FOG_RADIUS } from "../map/fog";
+import { DEFAULT_FOG_RADIUS } from "../map/fog";
 import { AssetSearch } from "../rail/asset-search";
 import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
+import { FogPopover, PingPopover } from "./tool-popovers";
 import { type Tool } from "./tools";
+
+type PopoverTool = "ping" | "fog";
 
 const TOOLS: { tool: Tool; name: string; hotkey: string; Icon: typeof HandIcon }[] = [
   { tool: "move", name: "Move", hotkey: "Esc", Icon: HandIcon },
@@ -31,6 +30,9 @@ const TOOLS: { tool: Tool; name: string; hotkey: string; Icon: typeof HandIcon }
   { tool: "ping", name: "Ping", hotkey: "P", Icon: RadioIcon },
   { tool: "fog", name: "Fog", hotkey: "F", Icon: CloudFogIcon },
 ];
+
+const popoverFor = (tool: Tool): PopoverTool | null =>
+  tool === "ping" || tool === "fog" ? tool : null;
 
 const undoKeys = () =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent)
@@ -87,16 +89,17 @@ export function ToolDock({
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
   const isSearchOpen = searchOpen ?? localSearchOpen;
   const setSearchOpen = onSearchOpenChange ?? setLocalSearchOpen;
-  const [pingOpen, setPingOpen] = useState(false);
-  const [fogOpen, setFogOpen] = useState(false);
+  const [openTool, setOpenTool] = useState<PopoverTool | null>(() => popoverFor(active));
   const [prevActive, setPrevActive] = useState(active);
   if (prevActive !== active) {
     setPrevActive(active);
-    setPingOpen(active === "ping");
-    setFogOpen(active === "fog");
+    setOpenTool(popoverFor(active));
   }
   const keys = undoKeys();
   const visibleTools = TOOLS.filter(({ tool }) => tool !== "fog" || fogEnabled);
+  const setPopoverOpen = (tool: PopoverTool, open: boolean) =>
+    setOpenTool(open ? tool : null);
+
   return (
     <TooltipProvider>
       <div className="flex flex-col gap-1 rounded-xl bg-secondary p-1 shadow-md ring-1 ring-foreground/10">
@@ -109,14 +112,16 @@ export function ToolDock({
           onValueChange={(value) => value && onChoose(value as Tool)}
         >
           {visibleTools.map(({ tool, name, hotkey, Icon }) => {
+            const hasPopover = popoverFor(tool);
             const trigger = (
               <TooltipTrigger asChild>
                 <ToggleGroupItem
                   value={tool}
                   aria-label={name}
                   onClick={() => {
-                    if (tool === "ping" && active === "ping") setPingOpen((open) => !open);
-                    if (tool === "fog" && active === "fog") setFogOpen((open) => !open);
+                    if (hasPopover && active === tool) {
+                      setOpenTool((curr) => (curr === hasPopover ? null : hasPopover));
+                    }
                   }}
                 >
                   <Icon />
@@ -125,107 +130,34 @@ export function ToolDock({
             );
             if (tool === "ping") {
               return (
-                <Popover key={tool} open={pingOpen} onOpenChange={setPingOpen}>
-                  <Tooltip>
-                    <PopoverAnchor asChild>{trigger}</PopoverAnchor>
-                    <TooltipContent side="right">
-                      {name} · {hotkey}
-                    </TooltipContent>
-                  </Tooltip>
-                  <PopoverContent side="right" align="start" className="w-56 p-3">
-                    <div className="grid gap-2">
-                      <p className="text-xs text-muted-foreground">
-                        Click to ping, or double-click anytime.
-                      </p>
-                      <Button
-                        variant={pullHere ? "default" : "secondary"}
-                        size="sm"
-                        className="justify-start"
-                        onClick={() => {
-                          setPingOpen(false);
-                          onPullHere?.();
-                        }}
-                      >
-                        <LocateFixedIcon />
-                        Pull here
-                      </Button>
-                    </div>
-                  </PopoverContent>
-                </Popover>
+                <PingPopover
+                  key={tool}
+                  open={openTool === "ping"}
+                  onOpenChange={(open) => setPopoverOpen("ping", open)}
+                  name={name}
+                  hotkey={hotkey}
+                  trigger={trigger}
+                  pullHere={pullHere}
+                  onPullHere={onPullHere}
+                />
               );
             }
             if (tool === "fog") {
               return (
-                <Popover key={tool} open={fogOpen} onOpenChange={setFogOpen}>
-                  <Tooltip>
-                    <PopoverAnchor asChild>{trigger}</PopoverAnchor>
-                    <TooltipContent side="right">
-                      {name} · {hotkey}
-                    </TooltipContent>
-                  </Tooltip>
-                  <PopoverContent side="right" align="start" className="w-60 p-3">
-                    <div className="grid gap-2.5">
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <Button
-                          variant={!fogReveal ? "default" : "secondary"}
-                          size="sm"
-                          onClick={() => onFogRevealChange?.(false)}
-                        >
-                          <EyeOffIcon />
-                          Cover
-                        </Button>
-                        <Button
-                          variant={fogReveal ? "default" : "secondary"}
-                          size="sm"
-                          onClick={() => onFogRevealChange?.(true)}
-                        >
-                          <EyeIcon />
-                          Reveal
-                        </Button>
-                      </div>
-                      <label className="grid gap-1 text-xs text-muted-foreground">
-                        <span className="flex items-center justify-between">
-                          <span>Brush size</span>
-                          <span className="tabular-nums text-foreground">{fogRadius} px</span>
-                        </span>
-                        <input
-                          type="range"
-                          aria-label="Fog brush size"
-                          min={MIN_FOG_RADIUS}
-                          max={MAX_FOG_RADIUS}
-                          value={fogRadius}
-                          onChange={(event) => onFogRadiusChange?.(Number(event.target.value))}
-                          className="accent-primary"
-                        />
-                      </label>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setFogOpen(false);
-                            onFogCoverAll?.();
-                          }}
-                        >
-                          Cover all
-                        </Button>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setFogOpen(false);
-                            onFogRevealAll?.();
-                          }}
-                        >
-                          Reveal all
-                        </Button>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        Drag to paint · Shift+drag to invert · [ ] size
-                      </p>
-                    </div>
-                  </PopoverContent>
-                </Popover>
+                <FogPopover
+                  key={tool}
+                  open={openTool === "fog"}
+                  onOpenChange={(open) => setPopoverOpen("fog", open)}
+                  name={name}
+                  hotkey={hotkey}
+                  trigger={trigger}
+                  fogReveal={fogReveal}
+                  onFogRevealChange={onFogRevealChange}
+                  fogRadius={fogRadius}
+                  onFogRadiusChange={onFogRadiusChange}
+                  onFogCoverAll={onFogCoverAll}
+                  onFogRevealAll={onFogRevealAll}
+                />
               );
             }
             return (

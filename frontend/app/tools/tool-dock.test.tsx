@@ -107,6 +107,20 @@ test("fog tool is only shown when fogEnabled, and opens brush flyout", () => {
   expect(onFogRevealAll).toHaveBeenCalledTimes(1);
 });
 
+test("clicking the active ping button toggles its popover, and switching away closes it", () => {
+  const { rerender } = render(<ToolDock active="ping" onChoose={() => {}} />);
+  expect(screen.getByRole("button", { name: "Pull here" })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
+  expect(screen.queryByRole("button", { name: "Pull here" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
+  expect(screen.getByRole("button", { name: "Pull here" })).toBeInTheDocument();
+
+  rerender(<ToolDock active="move" onChoose={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Pull here" })).toBeNull();
+});
+
 function RoomDockHarness() {
   return (
     <ToolDock
