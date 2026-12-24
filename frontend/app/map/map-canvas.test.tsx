@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { Children, type ReactElement, type ReactNode, isValidElement } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { RenderTexture } from "pixi.js";
+
+import { EMPTY_FOG } from "./fog";
 import { MapCanvas } from "./map-canvas";
 
 const app = vi.hoisted(() => ({
@@ -14,17 +17,34 @@ vi.mock("@pixi/react", () => ({
     return null;
   },
 }));
-vi.mock("pixi.js", () => ({
-  Container: class {},
-  Graphics: class {},
-  Sprite: class {},
-  ImageSource: class {},
-  Texture: class {
+vi.mock("pixi.js", () => {
+  class FakeGraphics {
+    blendMode = "normal";
+    rect = () => this;
+    circle = () => this;
+    moveTo = () => this;
+    lineTo = () => this;
+    fill = () => this;
+    stroke = () => this;
+  }
+  class FakeTexture {
+    static EMPTY = new FakeTexture();
     width = 100;
     height = 100;
     destroy = vi.fn();
-  },
-}));
+  }
+  return {
+    Container: class {
+      addChild = vi.fn();
+      destroy = vi.fn();
+    },
+    Graphics: FakeGraphics,
+    Sprite: class {},
+    ImageSource: class {},
+    RenderTexture: { create: undefined as unknown as (opts: { width: number; height: number }) => FakeTexture },
+    Texture: FakeTexture,
+  };
+});
 
 type FakeTexture = { destroy: ReturnType<typeof vi.fn> };
 const latest = () => app.props[app.props.length - 1];
@@ -438,4 +458,109 @@ test("hidden tokens are drawn faded and hover reports map coordinates", async ()
   expect(onHover).toHaveBeenCalledWith(expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }));
   fireEvent.pointerLeave(surface);
   expect(onHover).toHaveBeenLastCalledWith(null);
+});
+
+test("ignores createImageBitmap rejection for map image without unhandled errors", async () => {
+  vi.stubGlobal("createImageBitmap", vi.fn().mockRejectedValue(new Error("corrupt image")));
+  await act(async () => {
+    render(<MapCanvas image={new Blob(["bad"])} />);
+  });
+  await act(async () => latest().onInit?.());
+
+  expect(drawnTexture()).toBeUndefined();
+});
+
+test("prunes and destroys removed token textures and cleans up remaining ones on unmount", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("png")));
+  const image = new Blob(["a"]);
+  const { rerender, unmount } = await act(async () =>
+    render(
+      <MapCanvas
+        image={image}
+        tokens={[
+          { id: "1", src: "/api/token/aa", matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] },
+          { id: "2", src: "/api/token/bb", matrix: [1, 0, 50, 0, 1, 0, 0, 0, 1] },
+        ]}
+      />,
+    ),
+  );
+  await act(async () => latest().onInit?.());
+
+  const containers = elements(latest().children).filter((el) => el.type === "pixiContainer");
+  const tokenSprites = elements(containers[1].props.children);
+  const texA = tokenSprites[0].props.texture!;
+  const texB = tokenSprites[1].props.texture!;
+
+  await act(async () =>
+    rerender(
+      <MapCanvas
+        image={image}
+        tokens={[{ id: "1", src: "/api/token/aa", matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }]}
+      />,
+    ),
+  );
+
+  expect(texB.destroy).toHaveBeenCalledWith(true);
+  expect(texA.destroy).not.toHaveBeenCalled();
+
+  unmount();
+  expect(texA.destroy).toHaveBeenCalledWith(true);
+});
+
+test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmount", async () => {
+  const created: FakeTexture[] = [];
+  const originalCreate = RenderTexture.create;
+  RenderTexture.create = vi.fn(() => {
+    const rt = { destroy: vi.fn() };
+    created.push(rt);
+    return rt as unknown as ReturnType<typeof RenderTexture.create>;
+  });
+
+  try {
+    const pixiApp = { ticker: { stop: vi.fn() }, renderer: { render: vi.fn() } };
+    const image = new Blob(["a"]);
+    const { rerender, unmount } = await act(async () =>
+      render(<MapCanvas image={image} fog={{ filled: true, strokes: [] }} />),
+    );
+    await act(async () => (latest().onInit as unknown as (a: unknown) => void)?.(pixiApp));
+
+    expect(RenderTexture.create).toHaveBeenCalledTimes(1);
+    expect(RenderTexture.create).toHaveBeenCalledWith({ width: 100, height: 100 });
+    expect(pixiApp.renderer.render).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      rerender(
+        <MapCanvas
+          image={image}
+          fog={{
+            filled: true,
+            strokes: [{ id: "s1", reveal: true, radius: 10, points: [{ x: 10, y: 10 }, { x: 20, y: 20 }] }],
+          }}
+        />,
+      ),
+    );
+    expect(RenderTexture.create).toHaveBeenCalledTimes(1);
+    expect(pixiApp.renderer.render).toHaveBeenCalledTimes(2);
+
+    await act(async () => rerender(<MapCanvas image={image} fog={EMPTY_FOG} />));
+    expect(created[0].destroy).toHaveBeenCalledWith(true);
+
+    await act(async () =>
+      rerender(
+        <MapCanvas
+          image={image}
+          fog={{
+            filled: false,
+            strokes: [{ id: "s2", reveal: false, radius: 10, points: [{ x: 5, y: 5 }] }],
+          }}
+        />,
+      ),
+    );
+    expect(RenderTexture.create).toHaveBeenCalledTimes(2);
+
+    unmount();
+    expect(created[1].destroy).toHaveBeenCalledWith(true);
+  } finally {
+    RenderTexture.create = originalCreate;
+  }
 });

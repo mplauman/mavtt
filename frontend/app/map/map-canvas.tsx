@@ -5,9 +5,7 @@ import { cn } from "cn";
 import {
   Container,
   Graphics,
-  ImageSource,
   type Application as PixiApplication,
-  RenderTexture,
   Sprite,
   Texture,
 } from "pixi.js";
@@ -29,6 +27,7 @@ import {
   zoomAt,
 } from "./camera";
 import { EMPTY_FOG, type FogState } from "./fog";
+import { useFogTexture } from "./fog-texture";
 import { type Grid, type Matrix, gridLines } from "./grid";
 import { affineParts } from "./placed";
 import {
@@ -42,57 +41,12 @@ import {
   sampleFrame,
 } from "./ripple";
 import { type Ruler } from "./ruler";
+import { useMapTexture, useTokenTextures } from "./textures";
 import { typing } from "../tools/tools";
 
 extend({ Container, Graphics, Sprite });
 
 export type DrawnToken = { id: string; src: string; matrix: Matrix; hidden?: boolean };
-
-const toTexture = (bitmap: ImageBitmap) =>
-  new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
-
-function useTextures(srcs: string[]): Map<string, Texture> {
-  const [textures, setTextures] = useState(() => new Map<string, Texture>());
-  const started = useRef(new Set<string>());
-  const loaded = useRef(textures);
-  const key = [...new Set(srcs)].sort().join("\n");
-
-  useEffect(() => {
-    let mounted = true;
-    for (const src of key.split("\n").filter(Boolean)) {
-      if (started.current.has(src)) continue;
-      started.current.add(src);
-      fetch(src)
-        .then((response) => (response.ok ? response.blob() : Promise.reject(new Error(`HTTP ${response.status}`))))
-        .then((blob) => createImageBitmap(blob))
-        .then((bitmap) => {
-          if (!mounted) {
-            bitmap.close();
-            return;
-          }
-          setTextures((prev) => {
-            const next = new Map(prev).set(src, toTexture(bitmap));
-            loaded.current = next;
-            return next;
-          });
-        })
-        .catch(() => started.current.delete(src));
-    }
-    return () => {
-      mounted = false;
-      started.current = new Set(loaded.current.keys());
-    };
-  }, [key]);
-
-  useEffect(
-    () => () => {
-      for (const texture of loaded.current.values()) texture.destroy(true);
-    },
-    [],
-  );
-
-  return textures;
-}
 
 export const RESET_VIEW_KEY = "0";
 
@@ -159,10 +113,7 @@ export function MapCanvas({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
-  const fogRtRef = useRef<{ width: number; height: number; rt: RenderTexture } | null>(null);
-  const fogSpriteRef = useRef<Sprite | null>(null);
   const [ready, setReady] = useState(false);
-  const [loaded, setLoaded] = useState<{ image: Blob; bitmap: ImageBitmap; texture: Texture } | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
   const [viewSize, setViewSize] = useState<Size>({ width: 0, height: 0 });
   const pointers = useRef(new Map<number, Point>());
@@ -171,33 +122,10 @@ export function MapCanvas({
   const [grabbing, setGrabbing] = useState(false);
   const [now, setNow] = useState(() => performance.now());
   const polarities = useRef(new Map<number, Polarity>());
-
-  const current = image && loaded?.image === image ? loaded : null;
-  const texture = current?.texture ?? null;
-  const bitmap = current?.bitmap ?? null;
-  const activeCamera = useMemo(
-    () => (texture ? camera : centerVoid(viewSize)),
-    [texture, camera, viewSize],
-  );
-  const cameraRef = useRef(activeCamera);
-  const viewSizeRef = useRef(viewSize);
   const flightRef = useRef<{ from: Camera; target: Camera; startedAt: number } | null>(null);
-
-  useEffect(() => {
-    cameraRef.current = activeCamera;
-    viewSizeRef.current = viewSize;
-  }, [activeCamera, viewSize]);
-
-  useEffect(() => {
-    if (texture) onCameraChange?.(camera);
-  }, [texture, camera, onCameraChange]);
-
-  useEffect(() => {
-    if (viewSize.width > 0 && viewSize.height > 0) onViewSizeChange?.(viewSize);
-  }, [viewSize, onViewSizeChange]);
-
   const fitArea = useRef(fitInside);
   const start = useRef(startCamera);
+
   const resetView = useCallback((tex: Texture) => {
     flightRef.current = null;
     const el = containerRef.current;
@@ -211,6 +139,32 @@ export function MapCanvas({
     const fitted = fit(tex, area);
     setCamera({ ...fitted, x: fitted.x + area.x, y: fitted.y + area.y });
   }, []);
+
+  useEffect(() => () => appRef.current?.ticker?.stop(), []);
+
+  const { texture, bitmap } = useMapTexture(image, resetView);
+  const fogSpriteRef = useFogTexture(appRef, ready, texture, fog);
+  const tokenTextures = useTokenTextures(tokens.map((t) => t.src));
+
+  const activeCamera = useMemo(
+    () => (texture ? camera : centerVoid(viewSize)),
+    [texture, camera, viewSize],
+  );
+  const cameraRef = useRef(activeCamera);
+  const viewSizeRef = useRef(viewSize);
+
+  useEffect(() => {
+    cameraRef.current = activeCamera;
+    viewSizeRef.current = viewSize;
+  }, [activeCamera, viewSize]);
+
+  useEffect(() => {
+    if (texture) onCameraChange?.(camera);
+  }, [texture, camera, onCameraChange]);
+
+  useEffect(() => {
+    if (viewSize.width > 0 && viewSize.height > 0) onViewSizeChange?.(viewSize);
+  }, [viewSize, onViewSizeChange]);
 
   const { x: fitX, y: fitY, width: fitWidth, height: fitHeight } = fitInside ?? {};
   useEffect(() => {
@@ -232,78 +186,6 @@ export function MapCanvas({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!image) return;
-    let cancelled = false;
-    createImageBitmap(image).then((bitmap) => {
-      if (cancelled) {
-        bitmap.close();
-        return;
-      }
-      const next = toTexture(bitmap);
-      setLoaded({ image, bitmap, texture: next });
-      resetView(next);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [image, resetView]);
-
-  useEffect(() => () => appRef.current?.ticker?.stop(), []);
-
-  useEffect(() => () => loaded?.texture.destroy(true), [loaded]);
-
-  useEffect(() => {
-    const app = appRef.current;
-    const hasFog = fog.filled || fog.strokes.length > 0;
-    if (!ready || !texture || !app?.renderer || typeof RenderTexture?.create !== "function" || !hasFog) {
-      return;
-    }
-    const { width, height } = texture;
-    if (width <= 0 || height <= 0) return;
-    let entry = fogRtRef.current;
-    if (!entry || entry.width !== width || entry.height !== height) {
-      entry?.rt.destroy(true);
-      entry = { width, height, rt: RenderTexture.create({ width, height }) };
-      fogRtRef.current = entry;
-    }
-    const stage = new Container();
-    if (fog.filled) {
-      const base = new Graphics();
-      base.rect(0, 0, width, height).fill({ color: 0xffffff, alpha: 1 });
-      stage.addChild(base);
-    }
-    for (const stroke of fog.strokes) {
-      if (stroke.points.length === 0) continue;
-      const g = new Graphics();
-      g.blendMode = stroke.reveal ? "erase" : "normal";
-      if (stroke.points.length === 1) {
-        g.circle(stroke.points[0].x, stroke.points[0].y, stroke.radius).fill({ color: 0xffffff, alpha: 1 });
-      } else {
-        g.moveTo(stroke.points[0].x, stroke.points[0].y);
-        for (let i = 1; i < stroke.points.length; i++) {
-          g.lineTo(stroke.points[i].x, stroke.points[i].y);
-        }
-        g.stroke({ width: stroke.radius * 2, color: 0xffffff, alpha: 1, cap: "round", join: "round" });
-      }
-      stage.addChild(g);
-    }
-    app.renderer.render({ container: stage, target: entry.rt, clear: true });
-    stage.destroy({ children: true });
-    if (fogSpriteRef.current) {
-      fogSpriteRef.current.texture = entry.rt;
-    }
-  }, [ready, texture, fog]);
-
-  useEffect(
-    () => () => {
-      fogRtRef.current?.rt.destroy(true);
-      fogRtRef.current = null;
-    },
-    [],
-  );
-
-  const tokenTextures = useTextures(tokens.map((t) => t.src));
   const sprites = useMemo(
     () =>
       tokens.flatMap((token) => {
@@ -638,7 +520,7 @@ export function MapCanvas({
         )}
         {ready && texture && (fog.filled || fog.strokes.length > 0) && (
           <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
-            <pixiSprite ref={fogSpriteRef} texture={texture} tint={0x000000} alpha={fogAlpha} />
+            <pixiSprite ref={fogSpriteRef} texture={Texture.EMPTY} tint={0x000000} alpha={fogAlpha} />
           </pixiContainer>
         )}
         {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics draw={drawSelection} />}
