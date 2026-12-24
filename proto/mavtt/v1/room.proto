@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 18;
+  PROTOCOL_VERSION_CURRENT = 19;
 }
 
 message ServerMessage {
@@ -32,6 +32,9 @@ message ServerMessage {
     SceneCollectionsChanged scene_collections_changed = 21;
     MapCollectionsChanged map_collections_changed = 22;
     TokensHiddenChanged tokens_hidden_changed = 23;
+    FogStrokeAdded fog_stroke_added = 24;
+    FogStrokeRemoved fog_stroke_removed = 25;
+    FogReset fog_reset = 26;
   }
 }
 
@@ -78,6 +81,20 @@ message Scene {
   repeated PlacedToken placed = 5;
   bool grid_override = 6;
   repeated string collections = 7;
+  bool fog_filled = 8;
+  repeated FogStroke fog_strokes = 9;
+}
+
+message FogPoint {
+  double x = 1;
+  double y = 2;
+}
+
+message FogStroke {
+  uint64 id = 1;
+  bool reveal = 2;
+  double radius = 3;
+  repeated FogPoint points = 4;
 }
 
 message PlacedToken {
@@ -200,6 +217,9 @@ message ClientMessage {
     SetSceneCollections set_scene_collections = 20;
     SetMapCollections set_map_collections = 21;
     SetTokensHidden set_tokens_hidden = 22;
+    AddFogStroke add_fog_stroke = 23;
+    RemoveFogStroke remove_fog_stroke = 24;
+    ResetFog reset_fog = 25;
   }
 }
 
@@ -321,6 +341,43 @@ message TokensHiddenChanged {
   uint64 scene_id = 1;
   repeated uint64 placed_ids = 2;
   bool hidden = 3;
+}
+
+message AddFogStroke {
+  uint64 scene_id = 1;
+  bool reveal = 2;
+  double radius = 3;
+  repeated FogPoint points = 4;
+  uint64 request_id = 5;
+  uint64 restore_id = 6;
+}
+
+message FogStrokeAdded {
+  uint64 scene_id = 1;
+  FogStroke stroke = 2;
+  uint64 request_id = 3;
+}
+
+message RemoveFogStroke {
+  uint64 scene_id = 1;
+  uint64 stroke_id = 2;
+}
+
+message FogStrokeRemoved {
+  uint64 scene_id = 1;
+  uint64 stroke_id = 2;
+}
+
+message ResetFog {
+  uint64 scene_id = 1;
+  bool fog_filled = 2;
+  repeated FogStroke restore_strokes = 3;
+}
+
+message FogReset {
+  uint64 scene_id = 1;
+  bool fog_filled = 2;
+  repeated FogStroke strokes = 3;
 }
 
 message MoveTokens {

@@ -2,6 +2,8 @@ import { type MessageInitShape, create, fromBinary, toBinary } from "@bufbuild/p
 
 import {
   ClientMessageSchema,
+  type FogStroke as ProtoFogStroke,
+  FogStrokeSchema,
   type Grid as ProtoGrid,
   type MapAsset,
   type PlacedToken,
@@ -13,8 +15,21 @@ import {
   type Token,
 } from "../../gen/mavtt/v1/room_pb";
 import type { Camera, Point } from "../map/camera";
+import { EMPTY_FOG, type FogPoint, type FogState, type FogStroke, sameFogState } from "../map/fog";
 import { DEFAULT_GRID, type Grid, type Matrix, toMatrix } from "../map/grid";
-import { type Change, EMPTY, type History, type Outcome, type Spot, record, redo, undo } from "./undo";
+import {
+  type Change,
+  EMPTY,
+  type FogChange,
+  type History,
+  type Outcome,
+  type Spot,
+  record,
+  recordFogReset,
+  recordFogStroke,
+  redo,
+  undo,
+} from "./undo";
 
 export type RoomStatus = "connecting" | "connected" | "reconnecting";
 
@@ -62,6 +77,7 @@ export type RoomEvents = {
   onMaps(maps: MapSummary[]): void;
   onTokens(tokens: TokenSummary[]): void;
   onPlaced(placed: Placed[]): void;
+  onFog(fog: FogState): void;
   onPlayers(players: Player[]): void;
   onHistory(canUndo: boolean, canRedo: boolean): void;
   onRipple(point: Point): void;
@@ -96,6 +112,8 @@ export type Room = {
   moveTokens(moves: TokenMove[], done: boolean): void;
   removeTokens(placedIds: string[]): void;
   setTokensHidden(placedIds: string[], hidden: boolean): void;
+  addFogStroke(stroke: { reveal: boolean; radius: number; points: FogPoint[] }): void;
+  resetFog(filled: boolean): void;
   undo(): void;
   redo(): void;
   stop(): void;
@@ -150,6 +168,26 @@ const toPlaced = (placed: PlacedToken): Placed => ({
   x: placed.x,
   y: placed.y,
   hidden: placed.hidden,
+});
+
+const toFogStroke = (stroke: ProtoFogStroke): FogStroke => ({
+  id: String(stroke.id),
+  reveal: stroke.reveal,
+  radius: stroke.radius,
+  points: stroke.points.map((p) => ({ x: p.x, y: p.y })),
+});
+
+const fromFogStroke = (stroke: FogStroke) =>
+  create(FogStrokeSchema, {
+    id: BigInt(stroke.id),
+    reveal: stroke.reveal,
+    radius: stroke.radius,
+    points: stroke.points.map((p) => ({ x: p.x, y: p.y })),
+  });
+
+const toFog = (scene: Scene): FogState => ({
+  filled: scene.fogFilled,
+  strokes: scene.fogStrokes.map(toFogStroke),
 });
 
 const toSummary = (scene: Scene): SceneSummary => ({
@@ -224,7 +262,17 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
 
   const reportPlaced = () => events.onPlaced(current()?.placed.map(toPlaced) ?? []);
 
+  const reportFog = () => {
+    const scene = current();
+    events.onFog?.(scene ? toFog(scene) : EMPTY_FOG);
+  };
+
   const placedOf = (placedId: bigint) => current()?.placed.find((p) => p.id === placedId);
+
+  const fogOf = (): FogState => {
+    const scene = current();
+    return scene ? toFog(scene) : EMPTY_FOG;
+  };
 
   const spot = (placedId: bigint): Spot => {
     const placed = placedOf(placedId);
@@ -293,12 +341,34 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
     if (sceneId === currentScene) reportPlaced();
   };
 
+  const addFogStrokeToScene = (sceneId: bigint, stroke: ProtoFogStroke) => {
+    scenes = scenes.map((s) =>
+      s.id === sceneId && !s.fogStrokes.some((st) => st.id === stroke.id)
+        ? { ...s, fogStrokes: [...s.fogStrokes, stroke] }
+        : s,
+    );
+    if (sceneId === currentScene) reportFog();
+  };
+
+  const removeFogStrokeFromScene = (sceneId: bigint, strokeId: bigint) => {
+    scenes = scenes.map((s) =>
+      s.id === sceneId ? { ...s, fogStrokes: s.fogStrokes.filter((st) => st.id !== strokeId) } : s,
+    );
+    if (sceneId === currentScene) reportFog();
+  };
+
+  const setSceneFog = (sceneId: bigint, fogFilled: boolean, fogStrokes: ProtoFogStroke[]) => {
+    scenes = scenes.map((s) => (s.id === sceneId ? { ...s, fogFilled, fogStrokes } : s));
+    if (sceneId === currentScene) reportFog();
+  };
+
   const showCurrent = () => {
     const scene = current();
     currentMap = scene?.map?.id ?? null;
     events.onMap(currentMap ? toHex(currentMap) : null);
     events.onGrid(scene ? toGrid(scene.grid) : null);
     reportPlaced();
+    reportFog();
   };
 
   const open = () => {
@@ -375,7 +445,7 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
             const gone = (tokenId: bigint, variantId: bigint) => tokenId === changed.id && !kept.has(variantId);
             scenes = scenes.map((s) => ({ ...s, placed: s.placed.filter((p) => !gone(p.tokenId, p.variantId)) }));
             const steps = [...history.undo, ...history.redo];
-            if (steps.some((step) => step.some((edit) => gone(BigInt(edit.tokenId), BigInt(edit.variantId))))) {
+            if (steps.some((step) => Array.isArray(step) && step.some((edit) => gone(BigInt(edit.tokenId), BigInt(edit.variantId))))) {
               setHistory(EMPTY);
             }
             reportTokens();
@@ -388,7 +458,7 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
           tokens = tokens.filter((t) => t.id !== tokenId);
           scenes = scenes.map((s) => ({ ...s, placed: s.placed.filter((p) => p.tokenId !== tokenId) }));
           const id = String(tokenId);
-          if ([...history.undo, ...history.redo].some((step) => step.some((edit) => edit.tokenId === id))) {
+          if ([...history.undo, ...history.redo].some((step) => Array.isArray(step) && step.some((edit) => edit.tokenId === id))) {
             setHistory(EMPTY);
           }
           reportTokens();
@@ -440,6 +510,25 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
         case "tokensHiddenChanged": {
           const { sceneId, placedIds, hidden } = message.body.value;
           setHiddenPlaced(sceneId, placedIds, hidden);
+          break;
+        }
+        case "fogStrokeAdded": {
+          const { sceneId, stroke, requestId } = message.body.value;
+          if (!stroke) break;
+          addFogStrokeToScene(sceneId, stroke);
+          if (requests.delete(requestId) && sceneId === currentScene) {
+            setHistory(recordFogStroke(history, toFogStroke(stroke)));
+          }
+          break;
+        }
+        case "fogStrokeRemoved": {
+          const { sceneId, strokeId } = message.body.value;
+          removeFogStrokeFromScene(sceneId, strokeId);
+          break;
+        }
+        case "fogReset": {
+          const { sceneId, fogFilled, strokes } = message.body.value;
+          setSceneFog(sceneId, fogFilled, strokes);
           break;
         }
         case "sceneChanged":
@@ -544,7 +633,42 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
     }
   };
 
-  const replay = ({ history: next, changes }: Outcome) => {
+  const applyFog = (fog: FogChange) => {
+    if (!currentScene) return;
+    const sceneId = currentScene;
+    if (fog.kind === "fog-stroke") {
+      const strokeId = BigInt(fog.stroke.id);
+      if (fog.present) {
+        addFogStrokeToScene(sceneId, fromFogStroke(fog.stroke));
+        send({
+          body: {
+            case: "addFogStroke",
+            value: {
+              sceneId,
+              reveal: fog.stroke.reveal,
+              radius: fog.stroke.radius,
+              points: fog.stroke.points.map((p) => ({ x: p.x, y: p.y })),
+              restoreId: strokeId,
+            },
+          },
+        });
+      } else {
+        removeFogStrokeFromScene(sceneId, strokeId);
+        send({ body: { case: "removeFogStroke", value: { sceneId, strokeId } } });
+      }
+      return;
+    }
+    const strokes = fog.to.strokes.map(fromFogStroke);
+    setSceneFog(sceneId, fog.to.filled, strokes);
+    send({
+      body: {
+        case: "resetFog",
+        value: { sceneId, fogFilled: fog.to.filled, restoreStrokes: strokes },
+      },
+    });
+  };
+
+  const replay = ({ history: next, changes, fog }: Outcome) => {
     setHistory(next);
     const moves = changes.flatMap(({ placedId, from, to }) =>
       from && to && (from.x !== to.x || from.y !== to.y)
@@ -561,6 +685,7 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
     sendMoves(moves);
     sendSetHidden(hideIds, true);
     sendSetHidden(showIds, false);
+    if (fog) applyFog(fog);
   };
 
   const spotOf = (placedId: string) => spot(BigInt(placedId));
@@ -811,11 +936,42 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
         hidden,
       );
     },
+    addFogStroke: ({ reveal, radius, points }) => {
+      if (!currentScene || points.length === 0) return;
+      const request = requestId();
+      requests.add(request);
+      send({
+        body: {
+          case: "addFogStroke",
+          value: {
+            sceneId: currentScene,
+            reveal,
+            radius,
+            points: points.map((p) => ({ x: p.x, y: p.y })),
+            requestId: request,
+          },
+        },
+      });
+    },
+    resetFog: (filled) => {
+      if (!currentScene) return;
+      const before = fogOf();
+      const after: FogState = { filled, strokes: [] };
+      if (sameFogState(before, after)) return;
+      setHistory(recordFogReset(history, before, after));
+      setSceneFog(currentScene, filled, []);
+      send({
+        body: {
+          case: "resetFog",
+          value: { sceneId: currentScene, fogFilled: filled, restoreStrokes: [] },
+        },
+      });
+    },
     undo: () => {
-      if (held.size === 0) replay(undo(history, spotOf));
+      if (held.size === 0) replay(undo(history, spotOf, fogOf));
     },
     redo: () => {
-      if (held.size === 0) replay(redo(history, spotOf));
+      if (held.size === 0) replay(redo(history, spotOf, fogOf));
     },
     showScene: (id) => send({ body: { case: "setCurrentScene", value: { sceneId: BigInt(id) } } }),
     stop,

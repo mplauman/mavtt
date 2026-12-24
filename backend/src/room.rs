@@ -18,8 +18,9 @@ use crate::{
     images::{Images, Kind, ThumbRead},
     metrics::Metrics,
     proto::{
-        self, GridChanged, MapAdded, MapAsset, MapCollectionsChanged, MapDeleted, MapRef, Move,
-        NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, Pull, Ripple, Scene,
+        self, AddFogStroke, FogReset, FogStroke, FogStrokeAdded, FogStrokeRemoved, GridChanged,
+        MapAdded, MapAsset, MapCollectionsChanged, MapDeleted, MapRef, Move, NewVariant,
+        PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, Pull, ResetFog, Ripple, Scene,
         SceneAdded, SceneChanged, SceneCollectionsChanged, SceneDeleted, ServerMessage, SizeToken,
         Snapshot, StoredMap, StoredRoom, StoredScene, StoredToken, Token, TokenAdded, TokenChanged,
         TokenDeleted, TokenPlaced, TokenRemoved, TokensHiddenChanged, TokensMoved, Variant,
@@ -88,6 +89,14 @@ fn positive(value: f64) -> bool {
     value.is_finite() && value > 0.0
 }
 
+fn valid_stroke_geom(radius: f64, points: &[crate::proto::FogPoint]) -> bool {
+    positive(radius)
+        && !points.is_empty()
+        && points
+            .iter()
+            .all(|point| point.x.is_finite() && point.y.is_finite())
+}
+
 impl Default for Grid {
     fn default() -> Self {
         Self {
@@ -137,6 +146,8 @@ struct SceneEntry {
     placed: Vec<PlacedToken>,
     grid: Option<Grid>,
     collections: Vec<String>,
+    fog_filled: bool,
+    fog_strokes: Vec<FogStroke>,
 }
 
 struct VariantEntry {
@@ -261,6 +272,7 @@ struct State {
     next_token: u64,
     next_variant: u64,
     next_placed: u64,
+    next_fog_stroke: u64,
     players: Vec<PlayerEntry>,
     seq: u64,
     dirty: Dirty,
@@ -321,6 +333,7 @@ impl Default for State {
             next_token: 1,
             next_variant: 1,
             next_placed: 1,
+            next_fog_stroke: 1,
             players: Vec::new(),
             seq: 0,
             dirty: Dirty::default(),
@@ -384,6 +397,8 @@ impl State {
                     placed: scene.placed,
                     grid: scene.grid.as_ref().and_then(Grid::from_proto),
                     collections: normalize_collections(&scene.collections),
+                    fog_filled: scene.fog_filled,
+                    fog_strokes: scene.fog_strokes,
                 })
             })
             .collect();
@@ -420,6 +435,12 @@ impl State {
                 .iter()
                 .flat_map(|s| s.placed.iter().map(|p| p.id)),
         ));
+        state.next_fog_stroke = room.next_fog_stroke.max(after(
+            &mut state
+                .scenes
+                .iter()
+                .flat_map(|s| s.fog_strokes.iter().map(|st| st.id)),
+        ));
         state.current = Some(room.current_scene).filter(|&id| state.has_scene(id));
         (state, unused)
     }
@@ -441,6 +462,7 @@ impl State {
                 next_token: self.next_token,
                 next_variant: self.next_variant,
                 next_placed: self.next_placed,
+                next_fog_stroke: self.next_fog_stroke,
             },
             maps: dirty
                 .maps
@@ -474,6 +496,8 @@ impl State {
                             placed: s.placed.clone(),
                             grid: s.grid.as_ref().map(Grid::to_proto),
                             collections: s.collections.clone(),
+                            fog_filled: s.fog_filled,
+                            fog_strokes: s.fog_strokes.clone(),
                         });
                     (id, scene)
                 })
@@ -525,6 +549,8 @@ impl State {
             name: entry.name.clone(),
             placed: entry.placed.clone(),
             collections: entry.collections.clone(),
+            fog_filled: entry.fog_filled,
+            fog_strokes: entry.fog_strokes.clone(),
         })
     }
 
@@ -540,6 +566,8 @@ impl State {
             placed: Vec::new(),
             grid: None,
             collections: Vec::new(),
+            fog_filled: false,
+            fog_strokes: Vec::new(),
         });
         scene
     }
@@ -1078,6 +1106,104 @@ impl State {
         ))]
     }
 
+    fn add_fog_stroke(&mut self, add: &AddFogStroke) -> Vec<Event> {
+        if self.current != Some(add.scene_id) || !valid_stroke_geom(add.radius, &add.points) {
+            return Vec::new();
+        }
+        let restoring = add.restore_id != 0;
+        if restoring
+            && (add.restore_id >= self.next_fog_stroke
+                || self
+                    .scenes
+                    .iter()
+                    .any(|s| s.fog_strokes.iter().any(|st| st.id == add.restore_id)))
+        {
+            return Vec::new();
+        }
+        let stroke = FogStroke {
+            id: if restoring {
+                add.restore_id
+            } else {
+                self.next_fog_stroke
+            },
+            reveal: add.reveal,
+            radius: add.radius,
+            points: add.points.clone(),
+        };
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == add.scene_id) else {
+            return Vec::new();
+        };
+        scene.fog_strokes.push(stroke.clone());
+        self.dirty.scenes.insert(add.scene_id);
+        if !restoring {
+            self.next_fog_stroke += 1;
+            self.dirty.room = true;
+        }
+        vec![Event::to_all(Body::FogStrokeAdded(FogStrokeAdded {
+            scene_id: add.scene_id,
+            stroke: Some(stroke),
+            request_id: add.request_id,
+        }))]
+    }
+
+    fn remove_fog_stroke(&mut self, scene_id: u64, stroke_id: u64) -> Vec<Event> {
+        if self.current != Some(scene_id) {
+            return Vec::new();
+        }
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == scene_id) else {
+            return Vec::new();
+        };
+        let count = scene.fog_strokes.len();
+        scene.fog_strokes.retain(|st| st.id != stroke_id);
+        if scene.fog_strokes.len() == count {
+            return Vec::new();
+        }
+        self.dirty.scenes.insert(scene_id);
+        vec![Event::to_all(Body::FogStrokeRemoved(FogStrokeRemoved {
+            scene_id,
+            stroke_id,
+        }))]
+    }
+
+    fn reset_fog(&mut self, reset: &ResetFog) -> Vec<Event> {
+        if self.current != Some(reset.scene_id) {
+            return Vec::new();
+        }
+        let mut seen = HashSet::new();
+        for st in &reset.restore_strokes {
+            if st.id == 0
+                || st.id >= self.next_fog_stroke
+                || !seen.insert(st.id)
+                || !valid_stroke_geom(st.radius, &st.points)
+            {
+                return Vec::new();
+            }
+        }
+        if !seen.is_empty()
+            && self
+                .scenes
+                .iter()
+                .filter(|s| s.id != reset.scene_id)
+                .any(|s| s.fog_strokes.iter().any(|st| seen.contains(&st.id)))
+        {
+            return Vec::new();
+        }
+        let Some(scene) = self.scenes.iter_mut().find(|s| s.id == reset.scene_id) else {
+            return Vec::new();
+        };
+        if scene.fog_filled == reset.fog_filled && scene.fog_strokes == reset.restore_strokes {
+            return Vec::new();
+        }
+        scene.fog_filled = reset.fog_filled;
+        scene.fog_strokes = reset.restore_strokes.clone();
+        self.dirty.scenes.insert(reset.scene_id);
+        vec![Event::to_all(Body::FogReset(FogReset {
+            scene_id: reset.scene_id,
+            fog_filled: scene.fog_filled,
+            strokes: scene.fog_strokes.clone(),
+        }))]
+    }
+
     fn set_current_scene(&mut self, scene_id: u64) -> Vec<Event> {
         if self.current == Some(scene_id) || !self.has_scene(scene_id) {
             return Vec::new();
@@ -1537,6 +1663,18 @@ impl Room {
 
     pub fn set_tokens_hidden(&self, scene_id: u64, placed_ids: &[u64], hidden: bool) {
         self.apply(|state| state.set_tokens_hidden(scene_id, placed_ids, hidden));
+    }
+
+    pub fn add_fog_stroke(&self, add: &AddFogStroke) {
+        self.apply(|state| state.add_fog_stroke(add));
+    }
+
+    pub fn remove_fog_stroke(&self, scene_id: u64, stroke_id: u64) {
+        self.apply(|state| state.remove_fog_stroke(scene_id, stroke_id));
+    }
+
+    pub fn reset_fog(&self, reset: &ResetFog) {
+        self.apply(|state| state.reset_fog(reset));
     }
 
     pub fn set_current_scene(&self, scene_id: u64) {
@@ -2504,6 +2642,7 @@ mod tests {
                             placed: Vec::new(),
                             grid: None,
                             collections: Vec::new(),
+                            ..Default::default()
                         },
                     ),
                     (2, stored_scene),
@@ -2713,5 +2852,173 @@ mod tests {
             &restored[..],
             [(None, Body::TokenPlaced(TokenPlaced { placed: Some(p), .. }))] if p.hidden
         ));
+    }
+
+    #[test]
+    fn fog_strokes_and_reset_validate_persist_and_restore() {
+        use crate::proto::FogPoint;
+
+        let mut state = state_with_a_placed_token();
+        assert!(!state.scenes[0].fog_filled);
+        assert!(state.scenes[0].fog_strokes.is_empty());
+
+        // Invalid strokes (non-current scene, non-positive radius, empty or non-finite points).
+        assert!(
+            state
+                .add_fog_stroke(&AddFogStroke {
+                    scene_id: 99,
+                    reveal: false,
+                    radius: 20.0,
+                    points: vec![FogPoint { x: 1.0, y: 2.0 }],
+                    request_id: 1,
+                    restore_id: 0,
+                })
+                .is_empty()
+        );
+        assert!(
+            state
+                .add_fog_stroke(&AddFogStroke {
+                    scene_id: 1,
+                    reveal: false,
+                    radius: 0.0,
+                    points: vec![FogPoint { x: 1.0, y: 2.0 }],
+                    request_id: 1,
+                    restore_id: 0,
+                })
+                .is_empty()
+        );
+        assert!(
+            state
+                .add_fog_stroke(&AddFogStroke {
+                    scene_id: 1,
+                    reveal: false,
+                    radius: 20.0,
+                    points: vec![],
+                    request_id: 1,
+                    restore_id: 0,
+                })
+                .is_empty()
+        );
+        assert!(
+            state
+                .add_fog_stroke(&AddFogStroke {
+                    scene_id: 1,
+                    reveal: false,
+                    radius: 20.0,
+                    points: vec![FogPoint {
+                        x: f64::NAN,
+                        y: 2.0
+                    }],
+                    request_id: 1,
+                    restore_id: 0,
+                })
+                .is_empty()
+        );
+
+        let added = bodies(state.add_fog_stroke(&AddFogStroke {
+            scene_id: 1,
+            reveal: false,
+            radius: 32.0,
+            points: vec![FogPoint { x: 10.0, y: 20.0 }, FogPoint { x: 30.0, y: 40.0 }],
+            request_id: 7,
+            restore_id: 0,
+        }));
+        assert!(matches!(
+            &added[..],
+            [(
+                None,
+                Body::FogStrokeAdded(FogStrokeAdded {
+                    scene_id: 1,
+                    stroke: Some(s),
+                    request_id: 7,
+                })
+            )] if s.id == 1 && !s.reveal && s.radius == 32.0 && s.points.len() == 2
+        ));
+
+        // Remove and restore with restore_id.
+        let removed = bodies(state.remove_fog_stroke(1, 1));
+        assert!(matches!(
+            &removed[..],
+            [(
+                None,
+                Body::FogStrokeRemoved(FogStrokeRemoved {
+                    scene_id: 1,
+                    stroke_id: 1,
+                })
+            )]
+        ));
+        assert!(state.remove_fog_stroke(1, 1).is_empty());
+
+        let restored = bodies(state.add_fog_stroke(&AddFogStroke {
+            scene_id: 1,
+            reveal: false,
+            radius: 32.0,
+            points: vec![FogPoint { x: 10.0, y: 20.0 }, FogPoint { x: 30.0, y: 40.0 }],
+            request_id: 8,
+            restore_id: 1,
+        }));
+        assert!(matches!(
+            &restored[..],
+            [(
+                None,
+                Body::FogStrokeAdded(FogStrokeAdded {
+                    stroke: Some(s),
+                    ..
+                })
+            )] if s.id == 1
+        ));
+
+        // Reset fog (Cover all) clears strokes and sets fog_filled.
+        let saved_strokes = state.scenes[0].fog_strokes.clone();
+        let reset = bodies(state.reset_fog(&ResetFog {
+            scene_id: 1,
+            fog_filled: true,
+            restore_strokes: vec![],
+        }));
+        assert!(matches!(
+            &reset[..],
+            [(
+                None,
+                Body::FogReset(FogReset {
+                    scene_id: 1,
+                    fog_filled: true,
+                    strokes,
+                })
+            )] if strokes.is_empty()
+        ));
+
+        // Undo reset via restore_strokes.
+        let undone = bodies(state.reset_fog(&ResetFog {
+            scene_id: 1,
+            fog_filled: false,
+            restore_strokes: saved_strokes.clone(),
+        }));
+        assert!(matches!(
+            &undone[..],
+            [(
+                None,
+                Body::FogReset(FogReset {
+                    scene_id: 1,
+                    fog_filled: false,
+                    strokes,
+                })
+            )] if strokes == &saved_strokes
+        ));
+
+        // Persist and reload.
+        let batch = state.take_batch().unwrap();
+        let stored_scene = batch.scenes[0].1.clone().unwrap();
+        let (reloaded, _) = State::restore(
+            store::Saved {
+                room: Some(batch.room),
+                maps: vec![(MAP, StoredMap::default())],
+                scenes: vec![(1, stored_scene)],
+                ..Default::default()
+            },
+            vec![MAP],
+            vec![],
+        );
+        assert_eq!(reloaded.scenes[0].fog_strokes, saved_strokes);
+        assert_eq!(reloaded.next_fog_stroke, 2);
     }
 }

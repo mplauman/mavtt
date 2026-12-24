@@ -162,6 +162,20 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                             );
                             None
                         }
+                        Some(client_message::Body::AddFogStroke(add)) => {
+                            connection.room.add_fog_stroke(&add);
+                            None
+                        }
+                        Some(client_message::Body::RemoveFogStroke(remove)) => {
+                            connection
+                                .room
+                                .remove_fog_stroke(remove.scene_id, remove.stroke_id);
+                            None
+                        }
+                        Some(client_message::Body::ResetFog(reset)) => {
+                            connection.room.reset_fog(&reset);
+                            None
+                        }
                         Some(client_message::Body::SizeToken(size)) => {
                             connection.room.size_token(&size);
                             None
@@ -255,6 +269,9 @@ fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
         Some(client_message::Body::RemoveToken(_)) => "remove_token",
         Some(client_message::Body::MoveTokens(_)) => "move_tokens",
         Some(client_message::Body::SetTokensHidden(_)) => "set_tokens_hidden",
+        Some(client_message::Body::AddFogStroke(_)) => "add_fog_stroke",
+        Some(client_message::Body::RemoveFogStroke(_)) => "remove_fog_stroke",
+        Some(client_message::Body::ResetFog(_)) => "reset_fog",
         Some(client_message::Body::SizeToken(_)) => "size_token",
         Some(client_message::Body::SetTokenCollections(_)) => "set_token_collections",
         Some(client_message::Body::SetSceneCollections(_)) => "set_scene_collections",
@@ -287,6 +304,9 @@ fn server_message_type(body: Option<&Body>) -> &'static str {
         Some(Body::TokenRemoved(_)) => "token_removed",
         Some(Body::TokensMoved(_)) => "tokens_moved",
         Some(Body::TokensHiddenChanged(_)) => "tokens_hidden_changed",
+        Some(Body::FogStrokeAdded(_)) => "fog_stroke_added",
+        Some(Body::FogStrokeRemoved(_)) => "fog_stroke_removed",
+        Some(Body::FogReset(_)) => "fog_reset",
         Some(Body::TokenDeleted(_)) => "token_deleted",
         Some(Body::SceneDeleted(_)) => "scene_deleted",
         Some(Body::MapDeleted(_)) => "map_deleted",

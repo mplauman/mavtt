@@ -856,3 +856,55 @@ test("gm view draws hidden tokens and toggles them via overlay button and H hotk
   fireEvent.keyDown(window, { key: "h" });
   expect(onSetTokensHidden).toHaveBeenLastCalledWith(["7", "8"], true);
 });
+
+test("player view omits tokens covered by fog, and fog tool paints strokes in gm view", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const placed = [
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48, hidden: false },
+  ];
+  const fog = {
+    filled: false,
+    strokes: [{ id: "1", reveal: false, radius: 80, points: [{ x: 144, y: 48 }] }],
+  };
+  const { rerender } = render(
+    <MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} fog={fog} canSeeHidden={false} />,
+  );
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+
+  expect(JSON.parse(canvas.getAttribute("data-tokens")!).map((t: DrawnToken) => t.id)).toEqual(["8"]);
+
+  const onAddFogStroke = vi.fn();
+  rerender(
+    <MapView
+      mapId="ab12"
+      grid={ALIGNED}
+      tokens={[GOBLIN]}
+      placed={placed}
+      fog={fog}
+      canSeeHidden
+      canEditFog
+      tool="fog"
+      fogRadius={32}
+      onAddFogStroke={onAddFogStroke}
+    />,
+  );
+  act(() => {
+    grabs.onGrab!({ x: 200, y: 60 });
+  });
+  act(() => {
+    grabs.onGrabMove!({ x: 260, y: 60 });
+  });
+  act(() => {
+    grabs.onGrabEnd!();
+  });
+  expect(onAddFogStroke).toHaveBeenCalledWith({
+    reveal: false,
+    radius: 32,
+    points: [
+      { x: 200, y: 60 },
+      { x: 260, y: 60 },
+    ],
+  });
+});

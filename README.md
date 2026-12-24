@@ -70,5 +70,4 @@ be supporting:
   honour system, with no server-enforced permissions)
 - Rule automation
 - Chat
-- Fog of war (maybe in the future)
 - Physics, lighting, or other fancy effects (maybe in the future)

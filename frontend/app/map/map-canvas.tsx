@@ -7,6 +7,7 @@ import {
   Graphics,
   ImageSource,
   type Application as PixiApplication,
+  RenderTexture,
   Sprite,
   Texture,
 } from "pixi.js";
@@ -27,6 +28,7 @@ import {
   wheelFactor,
   zoomAt,
 } from "./camera";
+import { EMPTY_FOG, type FogState } from "./fog";
 import { type Grid, type Matrix, gridLines } from "./grid";
 import { affineParts } from "./placed";
 import {
@@ -123,6 +125,9 @@ type Props = {
   crosshair?: boolean;
   outlines?: Point[][];
   marquee?: { from: Point; to: Point } | null;
+  fog?: FogState;
+  fogAlpha?: number;
+  fogBrush?: { radius: number; reveal: boolean; at: Point | null } | null;
   locked?: boolean;
 };
 
@@ -147,10 +152,15 @@ export function MapCanvas({
   crosshair = false,
   outlines = [],
   marquee = null,
+  fog = EMPTY_FOG,
+  fogAlpha = 1,
+  fogBrush = null,
   locked = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
+  const fogRtRef = useRef<{ width: number; height: number; rt: RenderTexture } | null>(null);
+  const fogSpriteRef = useRef<Sprite | null>(null);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState<{ image: Blob; bitmap: ImageBitmap; texture: Texture } | null>(null);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, scale: 1 });
@@ -242,6 +252,56 @@ export function MapCanvas({
   useEffect(() => () => appRef.current?.ticker?.stop(), []);
 
   useEffect(() => () => loaded?.texture.destroy(true), [loaded]);
+
+  useEffect(() => {
+    const app = appRef.current;
+    const hasFog = fog.filled || fog.strokes.length > 0;
+    if (!ready || !texture || !app?.renderer || typeof RenderTexture?.create !== "function" || !hasFog) {
+      return;
+    }
+    const { width, height } = texture;
+    if (width <= 0 || height <= 0) return;
+    let entry = fogRtRef.current;
+    if (!entry || entry.width !== width || entry.height !== height) {
+      entry?.rt.destroy(true);
+      entry = { width, height, rt: RenderTexture.create({ width, height }) };
+      fogRtRef.current = entry;
+    }
+    const stage = new Container();
+    if (fog.filled) {
+      const base = new Graphics();
+      base.rect(0, 0, width, height).fill({ color: 0xffffff, alpha: 1 });
+      stage.addChild(base);
+    }
+    for (const stroke of fog.strokes) {
+      if (stroke.points.length === 0) continue;
+      const g = new Graphics();
+      g.blendMode = stroke.reveal ? "erase" : "normal";
+      if (stroke.points.length === 1) {
+        g.circle(stroke.points[0].x, stroke.points[0].y, stroke.radius).fill({ color: 0xffffff, alpha: 1 });
+      } else {
+        g.moveTo(stroke.points[0].x, stroke.points[0].y);
+        for (let i = 1; i < stroke.points.length; i++) {
+          g.lineTo(stroke.points[i].x, stroke.points[i].y);
+        }
+        g.stroke({ width: stroke.radius * 2, color: 0xffffff, alpha: 1, cap: "round", join: "round" });
+      }
+      stage.addChild(g);
+    }
+    app.renderer.render({ container: stage, target: entry.rt, clear: true });
+    stage.destroy({ children: true });
+    if (fogSpriteRef.current) {
+      fogSpriteRef.current.texture = entry.rt;
+    }
+  }, [ready, texture, fog]);
+
+  useEffect(
+    () => () => {
+      fogRtRef.current?.rt.destroy(true);
+      fogRtRef.current = null;
+    },
+    [],
+  );
 
   const tokenTextures = useTextures(tokens.map((t) => t.src));
   const sprites = useMemo(
@@ -520,6 +580,19 @@ export function MapCanvas({
     [outlines, marquee, activeCamera],
   );
 
+  const drawFogBrush = useCallback(
+    (g: Graphics) => {
+      g.clear();
+      if (!fogBrush?.at || !texture) return;
+      const center = mapToScreen(activeCamera, fogBrush.at);
+      const radius = fogBrush.radius * activeCamera.scale;
+      const color = fogBrush.reveal ? SELECTION_COLOR : 0xffffff;
+      g.circle(center.x, center.y, radius).stroke({ width: 3, color: 0x000000, alpha: 0.45 });
+      g.circle(center.x, center.y, radius).stroke({ width: 1.5, color, alpha: 0.95 });
+    },
+    [fogBrush, texture, activeCamera],
+  );
+
   const onPointerLeave = (event: React.PointerEvent) => {
     const related = event.relatedTarget as Element | null;
     if (related?.closest?.("[data-token-action]")) return;
@@ -563,9 +636,15 @@ export function MapCanvas({
             ))}
           </pixiContainer>
         )}
+        {ready && texture && (fog.filled || fog.strokes.length > 0) && (
+          <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
+            <pixiSprite ref={fogSpriteRef} texture={texture} tint={0x000000} alpha={fogAlpha} />
+          </pixiContainer>
+        )}
         {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics draw={drawSelection} />}
         {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
         {ready && rulerEnds && <pixiGraphics draw={drawRuler} />}
+        {ready && texture && fogBrush?.at && <pixiGraphics draw={drawFogBrush} />}
       </Application>
       {rulerEnds && ruler && (
         <div

@@ -11,6 +11,15 @@ import type { Placed, TokenMove, TokenSummary } from "../room/room";
 import { type Alignment } from "./align";
 import { AlignDialog } from "./align-dialog";
 import { type Camera, type Point, type Size, cameraCenter, mapToScreen, screenToMap } from "./camera";
+import {
+  DEFAULT_FOG_RADIUS,
+  EMPTY_FOG,
+  type FogPoint,
+  type FogState,
+  type FogStroke,
+  isFootprintCovered,
+  simplifyPath,
+} from "./fog";
 import { type Grid } from "./grid";
 import { type DrawnToken, type Keys, MapCanvas } from "./map-canvas";
 import { type TokenShape, footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
@@ -55,6 +64,11 @@ type Props = {
   onRemoveTokens?: (placedIds: string[]) => void;
   onSetTokensHidden?: (placedIds: string[], hidden: boolean) => void;
   canSeeHidden?: boolean;
+  fog?: FogState;
+  fogReveal?: boolean;
+  fogRadius?: number;
+  canEditFog?: boolean;
+  onAddFogStroke?: (stroke: { reveal: boolean; radius: number; points: FogPoint[] }) => void;
   tool?: Tool;
   locked?: boolean;
 };
@@ -79,6 +93,11 @@ export function MapView({
   onRemoveTokens,
   onSetTokensHidden,
   canSeeHidden = false,
+  fog = EMPTY_FOG,
+  fogReveal = false,
+  fogRadius = DEFAULT_FOG_RADIUS,
+  canEditFog = false,
+  onAddFogStroke,
   tool = DEFAULT_TOOL,
   locked = false,
 }: Props) {
@@ -127,21 +146,8 @@ export function MapView({
   const [ruler, setRuler] = useState<Ruler | null>(null);
   const [marquee, setMarquee] = useState<Ruler | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-
-  const visiblePlaced = useMemo(
-    () => (canSeeHidden ? placed : placed.filter((p) => !p.hidden)),
-    [canSeeHidden, placed],
-  );
-
-  const [selection, setSelection] = useState<{ mapId: string | null | undefined; ids: string[] }>({
-    mapId,
-    ids: [],
-  });
-  const selected = useMemo(
-    () => (selection.mapId === mapId ? selection.ids.filter((id) => visiblePlaced.some((p) => p.id === id)) : []),
-    [selection, mapId, visiblePlaced],
-  );
-  const select = (ids: string[]) => setSelection({ mapId, ids });
+  const [draftStroke, setDraftStroke] = useState<FogStroke | null>(null);
+  const [brushAt, setBrushAt] = useState<Point | null>(null);
 
   const look = useCallback(
     (p: Placed): { shape: TokenShape; imageId: string } | null => {
@@ -161,9 +167,41 @@ export function MapView({
     [grid, look],
   );
 
+  const visiblePlaced = useMemo(() => {
+    if (canSeeHidden) return placed;
+    return placed.filter((p) => {
+      if (p.hidden) return false;
+      if (!fog.filled && fog.strokes.length === 0) return true;
+      const shape = tokenShape(p);
+      if (!shape || !grid) return true;
+      const corners = footprintCorners(grid.transform, shape, p);
+      return !corners || !isFootprintCovered(fog, corners);
+    });
+  }, [canSeeHidden, placed, fog, tokenShape, grid]);
+
+  const [selection, setSelection] = useState<{ mapId: string | null | undefined; ids: string[] }>({
+    mapId,
+    ids: [],
+  });
+  const selected = useMemo(
+    () => (selection.mapId === mapId ? selection.ids.filter((id) => visiblePlaced.some((p) => p.id === id)) : []),
+    [selection, mapId, visiblePlaced],
+  );
+  const select = (ids: string[]) => setSelection({ mapId, ids });
+
   const grab = (at: Point, keys: Keys) => {
     if (!shown || !grid) return false;
     if (tool === "ping" || pullHere) return false;
+    if (tool === "fog" && canEditFog) {
+      setBrushAt(at);
+      setDraftStroke({
+        id: "draft",
+        reveal: keys.shift ? !fogReveal : fogReveal,
+        radius: fogRadius,
+        points: [at],
+      });
+      return true;
+    }
     if (tool === "ruler") {
       setRuler({ from: at, to: at });
       return true;
@@ -184,6 +222,17 @@ export function MapView({
   };
 
   const drag = (at: Point) => {
+    if (draftStroke) {
+      setBrushAt(at);
+      setDraftStroke((prev) => {
+        if (!prev) return null;
+        const last = prev.points[prev.points.length - 1];
+        const minStep = Math.max(2, prev.radius * 0.15);
+        if (last && Math.hypot(at.x - last.x, at.y - last.y) < minStep) return prev;
+        return { ...prev, points: [...prev.points, at] };
+      });
+      return;
+    }
     const token = held.current;
     if (token) {
       if (!token.moves) {
@@ -203,6 +252,12 @@ export function MapView({
   };
 
   const release = () => {
+    if (draftStroke) {
+      const points = simplifyPath(draftStroke.points, Math.max(1, draftStroke.radius * 0.08));
+      onAddFogStroke?.({ reveal: draftStroke.reveal, radius: draftStroke.radius, points });
+      setDraftStroke(null);
+      return;
+    }
     const token = held.current;
     held.current = null;
     if (token?.moves) onMoveTokens?.(token.moves, true);
@@ -223,6 +278,11 @@ export function MapView({
 
   const hover = useCallback(
     (at: Point | null) => {
+      if (tool === "fog" && canEditFog && shown && !locked && !dragging) {
+        setBrushAt(at);
+      } else {
+        setBrushAt(null);
+      }
       if (!at || !canSeeHidden || !shown || !grid || locked || dragging || tool !== "move") {
         setHoveredId(null);
         return;
@@ -233,7 +293,7 @@ export function MapView({
       });
       setHoveredId(hit?.id ?? null);
     },
-    [canSeeHidden, shown, grid, locked, dragging, tool, visiblePlaced, tokenShape],
+    [canEditFog, canSeeHidden, shown, grid, locked, dragging, tool, visiblePlaced, tokenShape],
   );
 
   useEffect(() => {
@@ -268,6 +328,7 @@ export function MapView({
       onRipple?.(at);
       return;
     }
+    if (tool === "fog") return;
     if (!keys.shift) select([]);
   };
 
@@ -439,6 +500,11 @@ export function MapView({
     }
   };
 
+  const renderedFog = useMemo(
+    () => (draftStroke ? { filled: fog.filled, strokes: [...fog.strokes, draftStroke] } : fog),
+    [fog, draftStroke],
+  );
+
   return (
     <div
       data-testid="map-view"
@@ -463,9 +529,16 @@ export function MapView({
           onTap={tap}
           onHover={hover}
           ruler={measured}
-          crosshair={tool === "ruler" || tool === "ping" || pullHere}
+          crosshair={tool === "ruler" || tool === "ping" || tool === "fog" || pullHere}
           outlines={outlines}
           marquee={marquee}
+          fog={renderedFog}
+          fogAlpha={canSeeHidden ? 0.55 : 1}
+          fogBrush={
+            tool === "fog" && canEditFog && shown
+              ? { radius: fogRadius, reveal: draftStroke?.reveal ?? fogReveal, at: brushAt }
+              : null
+          }
           locked={locked}
         />
       )}

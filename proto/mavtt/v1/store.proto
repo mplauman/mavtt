@@ -11,6 +11,7 @@ message StoredRoom {
   uint64 next_token = 4;
   uint64 next_variant = 5;
   uint64 next_placed = 6;
+  uint64 next_fog_stroke = 7;
 }
 
 message StoredMap {
@@ -28,6 +29,8 @@ message StoredScene {
   repeated PlacedToken placed = 3;
   optional Grid grid = 4;
   repeated string collections = 5;
+  bool fog_filled = 6;
+  repeated FogStroke fog_strokes = 7;
 }
 
 message StoredToken {

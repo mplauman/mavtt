@@ -55,6 +55,58 @@ test("ping tool opens flyout with instructions and Pull here button", () => {
   expect(onPullHere).toHaveBeenCalledTimes(1);
 });
 
+test("fog tool is only shown when fogEnabled, and opens brush flyout", () => {
+  const onChoose = vi.fn();
+  const onFogRevealChange = vi.fn();
+  const onFogRadiusChange = vi.fn();
+  const onFogCoverAll = vi.fn();
+  const onFogRevealAll = vi.fn();
+  const { rerender } = render(<ToolDock active="move" onChoose={onChoose} />);
+  expect(screen.queryByRole("radio", { name: "Fog" })).toBeNull();
+
+  rerender(
+    <ToolDock
+      active="move"
+      onChoose={onChoose}
+      fogEnabled
+      fogReveal={false}
+      onFogRevealChange={onFogRevealChange}
+      fogRadius={64}
+      onFogRadiusChange={onFogRadiusChange}
+      onFogCoverAll={onFogCoverAll}
+      onFogRevealAll={onFogRevealAll}
+    />,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "Fog" }));
+  expect(onChoose).toHaveBeenCalledWith("fog");
+
+  rerender(
+    <ToolDock
+      active="fog"
+      onChoose={onChoose}
+      fogEnabled
+      fogReveal={false}
+      onFogRevealChange={onFogRevealChange}
+      fogRadius={64}
+      onFogRadiusChange={onFogRadiusChange}
+      onFogCoverAll={onFogCoverAll}
+      onFogRevealAll={onFogRevealAll}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
+  expect(onFogRevealChange).toHaveBeenCalledWith(true);
+
+  fireEvent.change(screen.getByRole("slider", { name: "Fog brush size" }), { target: { value: "96" } });
+  expect(onFogRadiusChange).toHaveBeenCalledWith(96);
+
+  fireEvent.click(screen.getByRole("button", { name: "Cover all" }));
+  expect(onFogCoverAll).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole("radio", { name: "Fog" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reveal all" }));
+  expect(onFogRevealAll).toHaveBeenCalledTimes(1);
+});
+
 function RoomDockHarness() {
   return (
     <ToolDock

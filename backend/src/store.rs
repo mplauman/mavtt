@@ -247,6 +247,7 @@ mod tests {
             }],
             grid: None,
             collections: Vec::new(),
+            ..Default::default()
         }
     }
 

@@ -151,6 +151,10 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 21. `TokensHiddenChanged` with the scene's id, the updated placement ids, and
     the `hidden` flag whenever someone hides or shows placed tokens with
     `SetTokensHidden`, to every connection including theirs
+22. `FogStrokeAdded`, `FogStrokeRemoved`, and `FogReset` with the scene's id
+    and updated fog stroke or base `fog_filled` / `strokes` state whenever
+    someone paints, undoes, or resets fog with `AddFogStroke`,
+    `RemoveFogStroke`, or `ResetFog`, to every connection including theirs
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -267,6 +271,13 @@ placement ids, and `hidden` to hide or show placed tokens. The server ignores
 it unless that scene is current and updates only existing placements whose
 `hidden` state changed, broadcasting `TokensHiddenChanged`.
 
+The client sends `AddFogStroke` (`reveal`, map-space `radius`, polyline
+`points`, `request_id`, and optional `restore_id`), `RemoveFogStroke`, or
+`ResetFog` (`fog_filled`, optional `restore_strokes`) for the current scene's
+fog of war. The server validates finite geometry and stroke ids, persists
+`fog_filled` and `fog_strokes` on the scene, and broadcasts `FogStrokeAdded`,
+`FogStrokeRemoved`, or `FogReset`.
+
 Every message the server sends carries a room-wide `seq`: each change to the
 room takes the next number, a `Snapshot` has the number of the last change it
 includes, and `Hello` and `Ripple` have 0
@@ -289,11 +300,12 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   ripples, grid changes, new scenes (from a map by its name, too), scene
   switches, new tokens, token, scene and map collection updates,
   placements of random variants and moves, removes tokens, hides or shows placed tokens, resizes and
-  deletes tokens, scenes and maps, adds and removes variants, undoes and redoes this
-  page's own token placements, moves, deletes and hidden toggles (forgetting all of that
+  deletes tokens, scenes and maps, adds and removes variants, paints and resets
+  fog of war, undoes and redoes this page's own token placements, moves,
+  deletes, hidden toggles, fog strokes, and fog resets (forgetting token
   history once a token or variant in it is removed), and
   reports the scenes, maps (by name), tokens, the current map id and grid, the current
-  scene's placed tokens, players, ripples and connection status
+  scene's placed tokens and fog state, players, ripples and connection status
 - [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection, the
   browser's chosen local `View` (`"player"` or `"gm"`, with capability helpers
   in [`view.ts`](../frontend/app/room/view.ts), no server-enforced roles or
@@ -391,10 +403,13 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   away, `Shift`+dragging on empty map adds the tokens a rectangle touches,
   and clicking empty map clears; the selection is this page's alone, and
   outlined. `Delete` or `Backspace` removes the selected tokens for everyone.
-  In `"player"` view, `hidden` tokens are omitted from drawing and hit-testing;
-  in `"gm"` view, they render faded and hovering or selecting a token shows an
-  `Eye`/`EyeOff` overlay button (`H` also toggles selected tokens) to hide or
-  show them for everyone
+  In `"player"` view, `hidden` tokens and tokens completely covered by fog are
+  omitted from drawing and hit-testing, and fog renders opaque; in `"gm"` view,
+  hidden tokens render faded, fog renders translucent, hovering or selecting a
+  token shows an `Eye`/`EyeOff` overlay button (`H` also toggles selected
+  tokens), and the `Fog` tool (`F`, `[`/`]` for brush size, `Shift` to invert
+  cover/reveal) paints simplified polyline strokes into a `RenderTexture` fog
+  mask
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn

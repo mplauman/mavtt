@@ -9,23 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Collections on scenes and maps**
-  - Outcome: scenes and maps support the same multi-tag `collections` as
-    tokens, letting you tag them in `AssetRail` and filter/search across all
-    assets in `FocusMenu` and `AssetSearch`
-  - Work: add `repeated string collections` to `Scene`, `MapAsset`,
-    `StoredScene`, and `StoredMap` (`proto/mavtt/v1/room.proto`, `store.proto`)
-    and `SetSceneCollections` / `SetMapCollections` (bumping
-    `PROTOCOL_VERSION_CURRENT`); reuse tag normalization in `backend/src/room.rs`
-    and broadcast updates via `ws.rs`; extend `frontend/app/room/room.ts`,
-    `focus.ts`, `search.ts`, and `AssetRail` (per-tile `Collections` `Popover`
-    with `CollectionPicker` on expanded scene/map tiles, plus `FocusMenu`
-    filtering scenes and maps alongside tokens); add Rust + frontend tests and
-    update `docs/architecture.md` and
-    `docs/decisions/2026-12-13-asset-library.md`
-  - Decisions: reuse the exact token `CollectionPicker` and normalization rules
-    (`<= 64` chars, case-insensitive deduplicated and sorted); collection
-    focus filters scenes and maps alongside tokens
 - [x] **Local views (`player` / `gm`)**
   - Outcome: each browser picks a local `View` (`"player"` or `"gm"`, modeled as
     an extensible enum/union rather than a boolean so future views like
@@ -65,7 +48,7 @@ decisions it needs before the work starts.
     (keeping a crisp HTML overlay button vs. PixiJS graphics, and handling
     small zoomed-out tokens); whether multi-selection or a hotkey (`H`) toggles
     all selected tokens, and whether `hidden` toggles belong in `undo.ts`
-- [ ] **Brush-based fog of war (strokes without baking)**
+- [x] **Brush-based fog of war (strokes without baking)**
   - Outcome: in `"gm"` view, a `Fog` paintbrush tool in `ToolDock` lets you
     scribble and erase freehand fog around fine map details with live,
     low-latency sync across the room and per-stroke undo; `"player"` view

@@ -2,15 +2,16 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene, DeleteToken,
-    Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapCollectionsChanged, MapDeleted, MapRef,
-    MapUploaded, Move, MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined,
-    PlayerLeft, ProtocolVersion, Pull, RemoveToken, RemoveVariant, RenameToken, Ripple, Scene,
-    SceneAdded, SceneChanged, SceneCollectionsChanged, SceneDeleted, ServerMessage,
-    SetCurrentScene, SetGrid, SetMapCollections, SetSceneCollections, SetTokenCollections,
-    SetTokensHidden, SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted,
-    TokenPlaced, TokenRemoved, TokenUploaded, TokensHiddenChanged, TokensMoved, Variant,
-    VariantFit, client_message, server_message::Body,
+    AddFogStroke, AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene,
+    DeleteToken, FogPoint, FogReset, FogStroke, FogStrokeAdded, Grid, GridChanged, Hello, Join,
+    MapAdded, MapAsset, MapCollectionsChanged, MapDeleted, MapRef, MapUploaded, Move, MoveTokens,
+    NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Pull,
+    RemoveToken, RemoveVariant, RenameToken, ResetFog, Ripple, Scene, SceneAdded, SceneChanged,
+    SceneCollectionsChanged, SceneDeleted, ServerMessage, SetCurrentScene, SetGrid,
+    SetMapCollections, SetSceneCollections, SetTokenCollections, SetTokensHidden, SizeToken,
+    Snapshot, Token, TokenAdded, TokenChanged, TokenDeleted, TokenPlaced, TokenRemoved,
+    TokenUploaded, TokensHiddenChanged, TokensMoved, Variant, VariantFit, client_message,
+    server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
@@ -431,6 +432,8 @@ fn scene_with(id: u64, map: &[u8], grid: Grid) -> Scene {
         placed: Vec::new(),
         grid_override: false,
         collections: Vec::new(),
+        fog_filled: false,
+        fog_strokes: Vec::new(),
     }
 }
 
@@ -2317,4 +2320,53 @@ fn hiding_and_showing_placed_tokens_broadcasts_and_persists_across_snapshots() {
     }));
     assert_eq!(editor.next(), expected_shown);
     assert_eq!(observer.next(), expected_shown);
+}
+
+#[test]
+fn fog_strokes_and_reset_broadcast_and_persist_across_snapshots() {
+    let server = room_with_a_token();
+    let mut editor = server.connect();
+    let mut observer = server.connect();
+    let _ = editor.next(); // Snapshot
+    let _ = observer.next(); // Snapshot
+
+    editor.ask(client_message::Body::AddFogStroke(AddFogStroke {
+        scene_id: 2,
+        reveal: false,
+        radius: 32.0,
+        points: vec![FogPoint { x: 10.0, y: 20.0 }, FogPoint { x: 40.0, y: 50.0 }],
+        request_id: 42,
+        restore_id: 0,
+    }));
+    let expected_add = body(Body::FogStrokeAdded(FogStrokeAdded {
+        scene_id: 2,
+        stroke: Some(FogStroke {
+            id: 1,
+            reveal: false,
+            radius: 32.0,
+            points: vec![FogPoint { x: 10.0, y: 20.0 }, FogPoint { x: 40.0, y: 50.0 }],
+        }),
+        request_id: 42,
+    }));
+    assert_eq!(editor.next(), expected_add);
+    assert_eq!(observer.next(), expected_add);
+
+    let Some(Body::Snapshot(snap)) = server.connect().next().body else {
+        panic!("expected snapshot");
+    };
+    assert_eq!(snap.scenes[1].fog_strokes.len(), 1);
+    assert!(!snap.scenes[1].fog_filled);
+
+    editor.ask(client_message::Body::ResetFog(ResetFog {
+        scene_id: 2,
+        fog_filled: true,
+        restore_strokes: Vec::new(),
+    }));
+    let expected_reset = body(Body::FogReset(FogReset {
+        scene_id: 2,
+        fog_filled: true,
+        strokes: Vec::new(),
+    }));
+    assert_eq!(editor.next(), expected_reset);
+    assert_eq!(observer.next(), expected_reset);
 }

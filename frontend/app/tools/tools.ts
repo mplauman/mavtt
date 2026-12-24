@@ -1,12 +1,18 @@
 import { useEffect, useState } from "react";
 
-export type Tool = "move" | "ruler" | "ping";
+export type Tool = "move" | "ruler" | "ping" | "fog";
 
 export const DEFAULT_TOOL: Tool = "move";
 
 export const RULER_KEY = "r";
 
 export const PING_KEY = "p";
+
+export const FOG_KEY = "f";
+
+export const FOG_SHRINK_KEY = "[";
+
+export const FOG_GROW_KEY = "]";
 
 export const DEFAULT_TOOL_KEY = "Escape";
 
@@ -16,7 +22,10 @@ export const typing = (event: KeyboardEvent) =>
 
 const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || event.altKey;
 
-export function useTool(enabled: boolean = true): { chosen: Tool; active: Tool; choose: (tool: Tool) => void } {
+export function useTool(
+  enabled: boolean = true,
+  fogEnabled: boolean = false,
+): { chosen: Tool; active: Tool; choose: (tool: Tool) => void } {
   const [chosen, choose] = useState<Tool>(DEFAULT_TOOL);
   const [held, setHeld] = useState(false);
 
@@ -26,6 +35,7 @@ export function useTool(enabled: boolean = true): { chosen: Tool; active: Tool; 
       if (typing(event) || modified(event)) return;
       if (event.key.toLowerCase() === RULER_KEY) setHeld(true);
       else if (event.key.toLowerCase() === PING_KEY && !event.repeat) choose("ping");
+      else if (fogEnabled && event.key.toLowerCase() === FOG_KEY && !event.repeat) choose("fog");
       else if (event.key === DEFAULT_TOOL_KEY) choose(DEFAULT_TOOL);
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -41,7 +51,8 @@ export function useTool(enabled: boolean = true): { chosen: Tool; active: Tool; 
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [enabled]);
+  }, [enabled, fogEnabled]);
 
-  return { chosen, active: enabled && held ? "ruler" : chosen, choose };
+  const effectiveChosen = chosen === "fog" && !fogEnabled ? DEFAULT_TOOL : chosen;
+  return { chosen: effectiveChosen, active: enabled && held ? "ruler" : effectiveChosen, choose };
 }

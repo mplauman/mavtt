@@ -88,7 +88,10 @@ class FakeSocket {
       message.body.case === "deleteToken" ||
       message.body.case === "deleteScene" ||
       message.body.case === "deleteMap" ||
-      message.body.case === "setTokensHidden"
+      message.body.case === "setTokensHidden" ||
+      message.body.case === "addFogStroke" ||
+      message.body.case === "removeFogStroke" ||
+      message.body.case === "resetFog"
     ) {
       const value: Record<string, unknown> = { ...message.body.value };
       delete value.$typeName;
@@ -144,6 +147,8 @@ const scene = (
   placed,
   gridOverride,
   collections,
+  fogFilled: false,
+  fogStrokes: [],
 });
 const placedToken = (id: bigint, tokenId: bigint, x: number, y: number, variantId = tokenId, hidden = false): PlacedToken => ({
   $typeName: "mavtt.v1.PlacedToken",
@@ -272,6 +277,7 @@ beforeEach(() => {
     onTokens: vi.fn<RoomEvents["onTokens"]>(),
     onMaps: vi.fn<RoomEvents["onMaps"]>(),
     onPlaced: vi.fn<RoomEvents["onPlaced"]>(),
+    onFog: vi.fn<RoomEvents["onFog"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
     onHistory: vi.fn<RoomEvents["onHistory"]>(),
     onRipple: vi.fn<RoomEvents["onRipple"]>(),
@@ -1368,4 +1374,60 @@ test("toggles hidden on placed tokens, broadcasts, and undoes/redoes", () => {
     value: { $typeName: "mavtt.v1.TokensHiddenChanged", sceneId: BigInt(1), placedIds: [BigInt(1)], hidden: false },
   });
   expect(events.onPlaced).toHaveBeenLastCalledWith([{ id: "1", tokenId: "7", variantId: "7", x: 10, y: 20, hidden: false }]);
+});
+
+test("adds fog strokes, resets fog, and undoes/redoes both", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  latest().receive(placedSnapshot());
+
+  room.addFogStroke({ reveal: false, radius: 40, points: [{ x: 10, y: 20 }, { x: 30, y: 40 }] });
+  const sentAdd = (latest().library as Record<string, unknown>[]).find((m) => m.case === "addFogStroke");
+  expect(sentAdd).toBeDefined();
+  const reqId = sentAdd!.requestId as bigint;
+
+  const stroke = {
+    $typeName: "mavtt.v1.FogStroke" as const,
+    id: BigInt(1),
+    reveal: false,
+    radius: 40,
+    points: [
+      { $typeName: "mavtt.v1.FogPoint" as const, x: 10, y: 20 },
+      { $typeName: "mavtt.v1.FogPoint" as const, x: 30, y: 40 },
+    ],
+  };
+  latest().receive({
+    case: "fogStrokeAdded",
+    value: {
+      $typeName: "mavtt.v1.FogStrokeAdded",
+      sceneId: BigInt(1),
+      stroke,
+      requestId: reqId,
+    },
+  });
+  expect(events.onFog).toHaveBeenLastCalledWith({
+    filled: false,
+    strokes: [{ id: "1", reveal: false, radius: 40, points: [{ x: 10, y: 20 }, { x: 30, y: 40 }] }],
+  });
+
+  room.resetFog(true);
+  expect(events.onFog).toHaveBeenLastCalledWith({ filled: true, strokes: [] });
+
+  room.undo();
+  expect(events.onFog).toHaveBeenLastCalledWith({
+    filled: false,
+    strokes: [{ id: "1", reveal: false, radius: 40, points: [{ x: 10, y: 20 }, { x: 30, y: 40 }] }],
+  });
+
+  room.undo();
+  expect(events.onFog).toHaveBeenLastCalledWith({ filled: false, strokes: [] });
+
+  room.redo();
+  expect(events.onFog).toHaveBeenLastCalledWith({
+    filled: false,
+    strokes: [{ id: "1", reveal: false, radius: 40, points: [{ x: 10, y: 20 }, { x: 30, y: 40 }] }],
+  });
+
+  room.redo();
+  expect(events.onFog).toHaveBeenLastCalledWith({ filled: true, strokes: [] });
 });

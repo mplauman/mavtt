@@ -4,6 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { roomUrl } from "../api";
 import { type Camera, type Point } from "../map/camera";
+import {
+  DEFAULT_FOG_RADIUS,
+  EMPTY_FOG,
+  type FogPoint,
+  type FogState,
+  clampFogRadius,
+  stepFogRadius,
+} from "../map/fog";
 import { type Grid } from "../map/grid";
 import { MapView, type NewScene } from "../map/map-view";
 import { Notice } from "../map/notice";
@@ -12,7 +20,7 @@ import { NamePrompt } from "../name/name-prompt";
 import { PartyPill } from "../party/party-pill";
 import { AssetRail } from "../rail/asset-rail";
 import { ToolDock } from "../tools/tool-dock";
-import { typing, useTool } from "../tools/tools";
+import { FOG_GROW_KEY, FOG_SHRINK_KEY, typing, useTool } from "../tools/tools";
 import {
   type Player,
   type NewToken,
@@ -27,7 +35,7 @@ import {
   type TokenSummary,
   connectRoom,
 } from "./room";
-import { canSeeHidden, DEFAULT_VIEW, type View } from "./view";
+import { canEditFog, canSeeHidden, DEFAULT_VIEW, type View } from "./view";
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 
@@ -65,6 +73,9 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [tokens, setTokens] = useState<TokenSummary[]>([]);
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
+  const [fog, setFog] = useState<FogState>(EMPTY_FOG);
+  const [fogReveal, setFogReveal] = useState(false);
+  const [fogRadius, setFogRadius] = useState(DEFAULT_FOG_RADIUS);
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [pull, setPull] = useState<(Camera & { id: number }) | null>(null);
@@ -75,7 +86,8 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [joined, setJoined] = useState(false);
   const [view, setView] = useState<View>(DEFAULT_VIEW);
-  const tool = useTool(joined);
+  const fogEnabled = canEditFog(view);
+  const tool = useTool(joined, fogEnabled);
 
   const addRipple = useCallback((point: Point) => {
     const now = performance.now();
@@ -102,6 +114,7 @@ export function RoomView({ reload = reloadPage }: Props) {
       onTokens: setTokens,
       onMaps: setMaps,
       onPlaced: setPlaced,
+      onFog: setFog,
       onPlayers: setPlayers,
       onHistory: (canUndo, canRedo) => setHistory({ canUndo, canRedo }),
       onRipple: addRipple,
@@ -162,9 +175,29 @@ export function RoomView({ reload = reloadPage }: Props) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [joined]);
 
+  useEffect(() => {
+    if (!joined || !fogEnabled || tool.active !== "fog") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === FOG_SHRINK_KEY) {
+        event.preventDefault();
+        setFogRadius((r) => stepFogRadius(r, -1));
+      } else if (event.key === FOG_GROW_KEY) {
+        event.preventDefault();
+        setFogRadius((r) => stepFogRadius(r, 1));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [joined, fogEnabled, tool.active]);
+
   const removeTokens = useCallback((placedIds: string[]) => room.current?.removeTokens(placedIds), []);
   const setTokensHidden = useCallback(
     (placedIds: string[], hidden: boolean) => room.current?.setTokensHidden(placedIds, hidden),
+    [],
+  );
+  const addFogStroke = useCallback(
+    (stroke: { reveal: boolean; radius: number; points: FogPoint[] }) => room.current?.addFogStroke(stroke),
     [],
   );
 
@@ -292,6 +325,11 @@ export function RoomView({ reload = reloadPage }: Props) {
           onRemoveTokens={removeTokens}
           onSetTokensHidden={setTokensHidden}
           canSeeHidden={canSeeHidden(view)}
+          fog={fog}
+          fogReveal={fogReveal}
+          fogRadius={fogRadius}
+          canEditFog={fogEnabled}
+          onAddFogStroke={addFogStroke}
           tool={tool.active}
           locked={!joined}
         />
@@ -316,6 +354,13 @@ export function RoomView({ reload = reloadPage }: Props) {
                 tool.choose("ping");
                 setPullHere(true);
               }}
+              fogEnabled={fogEnabled}
+              fogReveal={fogReveal}
+              onFogRevealChange={setFogReveal}
+              fogRadius={fogRadius}
+              onFogRadiusChange={(r) => setFogRadius(clampFogRadius(r))}
+              onFogCoverAll={() => room.current?.resetFog(true)}
+              onFogRevealAll={() => room.current?.resetFog(false)}
             />
           </div>
           <AssetRail

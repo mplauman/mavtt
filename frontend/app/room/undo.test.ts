@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 
-import { EMPTY, type Spot, type Step, record, redo, undo } from "./undo";
+import { EMPTY, type Spot, type TokenStep, record, recordFogReset, recordFogStroke, redo, undo } from "./undo";
+import type { FogState, FogStroke } from "../map/fog";
 
 const A = { x: 0, y: 0 };
 const B = { x: 10, y: 0 };
 const C = { x: 20, y: 0 };
 
-const move = (before: Spot, after: Spot, placedId = "1"): Step => [{ placedId, tokenId: "7", variantId: "1", before, after }];
+const move = (before: Spot, after: Spot, placedId = "1"): TokenStep => [{ placedId, tokenId: "7", variantId: "1", before, after }];
 const first = move(A, B);
 const second = move(B, C);
 
@@ -100,4 +101,27 @@ test("toggling hidden on a token undoes and redoes, stopping if changed since", 
 
   expect(undo(step, at({ "1": visible })).changes).toEqual([]);
   expect(undo(step, at({ "1": { ...B, hidden: true } })).changes).toEqual([]);
+});
+
+test("fog strokes and fog resets undo and redo, stopping if fog changed since", () => {
+  const stroke: FogStroke = { id: "1", reveal: false, radius: 32, points: [{ x: 0, y: 0 }] };
+  const s1 = recordFogStroke(EMPTY, stroke);
+  const current1: FogState = { filled: false, strokes: [stroke] };
+
+  const undoneStroke = undo(s1, at({}), () => current1);
+  expect(undoneStroke.fog).toEqual({ kind: "fog-stroke", stroke, present: false });
+
+  const redoneStroke = redo(undoneStroke.history, at({}), () => ({ filled: false, strokes: [] }));
+  expect(redoneStroke.fog).toEqual({ kind: "fog-stroke", stroke, present: true });
+
+  // Stale stroke (already removed by someone else) stops undo.
+  expect(undo(s1, at({}), () => ({ filled: false, strokes: [] })).fog).toBeUndefined();
+
+  const afterReset: FogState = { filled: true, strokes: [] };
+  const s2 = recordFogReset(s1, current1, afterReset);
+  const undoneReset = undo(s2, at({}), () => afterReset);
+  expect(undoneReset.fog).toEqual({ kind: "fog-reset", from: afterReset, to: current1 });
+
+  const redoneReset = redo(undoneReset.history, at({}), () => current1);
+  expect(redoneReset.fog).toEqual({ kind: "fog-reset", from: current1, to: afterReset });
 });
