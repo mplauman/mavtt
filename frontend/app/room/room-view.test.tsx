@@ -184,14 +184,16 @@ test("shows the room's map", () => {
   expect(screen.getByTestId("map")).toHaveAttribute("data-id", "ab12");
 });
 
-test("joins with the name from the prompt", () => {
+test("joins with the name from the prompt and tracks the chosen view", () => {
   render(<RoomView />);
   expect(room.join).not.toHaveBeenCalled();
 
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Pike" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
   fireEvent.submit(screen.getByLabelText("Name"));
 
   expect(room.join).toHaveBeenCalledWith("Pike");
+  expect(screen.getByTestId("map").closest("[data-view]")).toHaveAttribute("data-view", "gm");
 });
 
 test("the Party Pill counts the room's players", () => {

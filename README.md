@@ -66,7 +66,8 @@ be supporting:
 - Character sheets
 - Dice rollers
 - Persistent accounts (maybe in the future)
-- Participant roles (everybody is an equal player)
+- Participant roles (browsers can pick a local `player` or `gm` view on the
+  honour system, with no server-enforced permissions)
 - Rule automation
 - Chat
 - Fog of war (maybe in the future)

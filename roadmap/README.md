@@ -9,27 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Ping mode and Pull view (`Pull here` + per-player pull)**
-  - Outcome: a `Ping` mode in `ToolDock` makes double-click pings discoverable
-    with brief instructions and click-to-ping, plus a `Pull here` flyout that
-    smoothly flies everyone's camera (zoom out, pan, zoom in) to a spot on the
-    map—and `PartyPill` lets you yoink a single player directly to your view
-  - Work: add transient `Pull` message (`x`, `y`, `scale`, optional
-    `target_player_id`) in `proto/mavtt/v1/room.proto` (no `Store` or
-    `PROTOCOL_VERSION_CURRENT` bump); generalize `Event` targeting in
-    `backend/src/room.rs` (`All`, `Except`, `Only`) and wire `ws.rs` to route
-    all-player pulls (`Except` sender) and single-player pulls (`Only` target's
-    `connection_id`); add zoom-out/pan/zoom-in camera flight animation in
-    `frontend/app/map/camera.ts` and `MapCanvas` (canceling on user drag or
-    wheel); add `ping` tool + `Pull here` flyout (`Popover`) in
-    `frontend/app/tools/tools.ts` and `tool-dock.tsx`, and per-player pull
-    button in `frontend/app/party/party-pill.tsx`; wire `RoomView`, `MapView`,
-    and `room.ts`; add Rust + frontend tests and update `docs/architecture.md`
-    and `docs/design-language.md`
-  - Decisions: transient broadcast like `Ripple`; `Pull here` targets a clicked
-    map spot while `PartyPill` per-player pull immediately targets the sender's
-    current viewport center; camera animation cancels if the recipient pans or
-    zooms manually
 - [x] **Scene-specific grids and custom scale units**
   - Outcome: each scene can override its map's grid (alignment, visibility,
     distance, and custom units like `10 '` or `1 m`) without affecting other
@@ -66,6 +45,71 @@ decisions it needs before the work starts.
   - Decisions: reuse the exact token `CollectionPicker` and normalization rules
     (`<= 64` chars, case-insensitive deduplicated and sorted); collection
     focus filters scenes and maps alongside tokens
+- [x] **Local views (`player` / `gm`)**
+  - Outcome: each browser picks a local `View` (`"player"` or `"gm"`, modeled as
+    an extensible enum/union rather than a boolean so future views like
+    `"observer"` or `"trusted"` fit cleanly) via a `GM` checkbox in
+    `NamePrompt` (unchecked / `"player"` by default, saved in `localStorage`
+    alongside the name)—laying the groundwork for hidden tokens and fog of war
+    without server-side roles, auth, or extra HUD chrome
+  - Work: add `View` type, `localStorage` persistence, and capability helpers in
+    `frontend/app/room/view.ts`; add a `GM` checkbox beside the name input in
+    `frontend/app/name/name-prompt.tsx` and wire the selected `View` into
+    `RoomView`; add frontend tests and update `README.md` (rewording the
+    "Participant roles" non-goal to note local views without server-enforced
+    permissions), `docs/architecture.md`, and `docs/design-language.md`
+  - Decisions: local honour-system view only (no passwords or server-side
+    permissions); `View` is an enum/union (`"player" | "gm"`), not a boolean;
+    chosen via a `GM` checkbox in `NamePrompt` (default `"player"`, saved in
+    `localStorage`, no mid-session HUD switcher)
+- [ ] **Hidden placed tokens**
+  - Outcome: placed tokens on a scene can be toggled `hidden` from an
+    overlay hide/show icon (`Eye`/`EyeOff`) over the token in `"gm"` view (like
+    the hover/focus actions on tiles in `AssetRail`); `"player"` view omits
+    hidden tokens and ignores them for hit-testing, while `"gm"` view renders
+    them faded
+  - Work: add `bool hidden` to `PlacedToken` and `SetTokensHidden` /
+    `TokensHiddenChanged` (bumping `PROTOCOL_VERSION_CURRENT`) in
+    `proto/mavtt/v1/room.proto` (reused by `StoredScene` in `store.proto`);
+    validate, persist, and broadcast in `backend/src/room.rs` and `ws.rs`;
+    update `MapView`, `MapCanvas`, and `room.ts` so `"player"` view omits
+    `hidden` tokens from `DrawnToken[]` and hit-testing/marquee selection,
+    while `"gm"` view draws them faded and shows a screen-space `Eye`/`EyeOff`
+    overlay `Button` on hover/selection (anchored via `mapToScreen` so it stays
+    crisp at any zoom); add Rust + frontend tests and update
+    `docs/architecture.md` and `docs/design-language.md`
+  - Decisions: local honour-system hiding (scene state still sent to everyone);
+    placed tokens drop visible by default (toggle hidden afterward or place
+    under fog); show the `Eye`/`EyeOff` action on hover and/or selection
+    (keeping a crisp HTML overlay button vs. PixiJS graphics, and handling
+    small zoomed-out tokens); whether multi-selection or a hotkey (`H`) toggles
+    all selected tokens, and whether `hidden` toggles belong in `undo.ts`
+- [ ] **Brush-based fog of war (strokes without baking)**
+  - Outcome: in `"gm"` view, a `Fog` paintbrush tool in `ToolDock` lets you
+    scribble and erase freehand fog around fine map details with live,
+    low-latency sync across the room and per-stroke undo; `"player"` view
+    renders fog opaque (and hides tokens under fog), while `"gm"` view renders
+    fog translucent
+  - Work: add `FogStroke` (`id`, `add` vs. `reveal`, map-space `radius`,
+    simplified polyline points) and `fog_filled` base state to `Scene` /
+    `StoredScene`, plus `AddFogStroke` / `FogStrokeAdded`, `RemoveFogStroke` /
+    `FogStrokeRemoved`, and `ResetFog` / `FogReset` (for Cover all / Reveal all,
+    bumping `PROTOCOL_VERSION_CURRENT`) in `proto/mavtt/v1/room.proto` and
+    `store.proto`; implement server-assigned stroke IDs (`request_id` +
+    `restore_id`, matching `PlaceToken`) and validation in `backend/src/room.rs`
+    and `ws.rs`; add `fog` tool (`f`/`F` or modifier to invert add/reveal,
+    `[`/`]` for brush size, `Popover` flyout for mode, size, and Cover all /
+    Reveal all) in `frontend/app/tools/tools.ts` and `tool-dock.tsx`; render
+    scene fog into a PixiJS `RenderTexture` mask in `MapCanvas` (sampling the
+    mask to hide covered tokens in `"player"` view), simplify pointer-move paths,
+    and wire `room.ts` + `undo.ts` for stroke undo/redo; add Rust + frontend
+    tests and update `README.md`, `docs/architecture.md`, and
+    `docs/design-language.md` (leaving periodic raster baking for high
+    multi-session stroke counts in `roadmap/proposals/fog-of-war.md`)
+  - Decisions: shared scene fog only (no per-player fog); strokes stored and
+    synced directly without baking for now (clearing stroke history on Cover all
+    / Reveal all); brush radius representation (map pixels vs. grid-relative
+    units) and whether new scenes start clear or fully covered by default
 
 ## Inbox
 
@@ -79,14 +123,6 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - A pop-out asset manager for upkeep the Asset Rail shouldn't carry: bulk
   editing, detailed variant and metadata editing, cleanup. The rail only
   needs entry points into it
-- GM view: a local mode for the GM's tools and view of the screen (e.g. see
-  hidden tokens faded, edit fog), not a permission. No password or server-side
-  role; anyone can switch to it. Enables invisible tokens and maybe fog of war
-  - Hidden on screen only: hidden tokens and fog are scene data sent to
-    everyone, and player view just doesn't draw them
-  - Keep that in mind when designing tokens and persistence: `hidden` and fog
-    belong to the scene, GM/player view is local state like the camera
-  - Would soften the "Participant roles" non-goal; reword it when this lands
 - Auto-alignment flywheel follow-ups:
   - Read-only training manifest HTTP API on `backend/` exporting stored maps
     (`grid`, `estimated_transform`, `grid_edited`, image hash) for `ml/`

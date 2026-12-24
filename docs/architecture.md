@@ -286,8 +286,11 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   history once a token or variant in it is removed), and
   reports the scenes, maps (by name), tokens, the current map id and grid, the current
   scene's placed tokens, players, ripples and connection status
-- [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection and
-  lays out the map, the surfaces over it, and the name prompt. `G` shows or
+- [`RoomView`](../frontend/app/room/room-view.tsx) holds that connection, the
+  browser's chosen local `View` (`"player"` or `"gm"`, with capability helpers
+  in [`view.ts`](../frontend/app/room/view.ts), no server-enforced roles or
+  mid-session HUD switcher), and lays out the map, the surfaces over it, and
+  the name prompt. `G` shows or
   hides the grid on this page only, starting from the map's show flag and
   going back to it when the map or that flag changes
   ([decision](decisions/2026-12-18-local-grid-toggle.md)). `Ctrl`/`Cmd`+`Z` undoes this page's last token
@@ -300,7 +303,9 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   changed since
 - [`NamePrompt`](../frontend/app/name/name-prompt.tsx) asks for a name on
   every visit, filled in from `localStorage`
-  ([decision](decisions/2026-12-12-player-names.md))
+  ([decision](decisions/2026-12-12-player-names.md)), alongside a `GM` checkbox
+  that picks the browser's local `View` (`"player"` by default, saved in
+  `localStorage` via [`view.ts`](../frontend/app/room/view.ts))
 - [`AssetRail`](../frontend/app/rail/asset-rail.tsx), full height on the
   right over the map, lists the room's scenes by their map thumbnails, the current
   one outlined, then its maps, then its tokens by their first variant's thumbnail, with

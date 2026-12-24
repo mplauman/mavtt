@@ -27,6 +27,7 @@ import {
   type TokenSummary,
   connectRoom,
 } from "./room";
+import { DEFAULT_VIEW, type View } from "./view";
 
 const RELOADED_KEY = "mavtt:reloaded-for-protocol";
 
@@ -73,6 +74,7 @@ export function RoomView({ reload = reloadPage }: Props) {
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const [searchOpen, setSearchOpen] = useState(false);
   const [joined, setJoined] = useState(false);
+  const [view, setView] = useState<View>(DEFAULT_VIEW);
   const tool = useTool(joined);
 
   const addRipple = useCallback((point: Point) => {
@@ -165,7 +167,8 @@ export function RoomView({ reload = reloadPage }: Props) {
   const undo = useCallback(() => room.current?.undo(), []);
   const redo = useCallback(() => room.current?.redo(), []);
 
-  const join = useCallback((name: string) => {
+  const join = useCallback((name: string, nextView: View) => {
+    setView(nextView);
     setJoined(true);
     room.current?.join(name);
   }, []);
@@ -264,7 +267,7 @@ export function RoomView({ reload = reloadPage }: Props) {
 
   return (
     <>
-      <div inert={!joined}>
+      <div inert={!joined} data-view={view}>
         <MapView
           mapId={mapId}
           grid={shownGrid}

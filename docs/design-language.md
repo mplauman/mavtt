@@ -13,7 +13,8 @@ follows from that.
   space.
 - **No chrome creep.** No permanent sidebars, inspector windows or open
   drawers. Surfaces rest collapsed, open briefly, and collapse again when the
-  interaction ends.
+  interaction ends. A browser's local view (`player` or `gm`) is chosen once in
+  the join prompt, with no mid-session HUD switcher.
 - **Nothing jumps.** Opening a surface never moves the map or the controls
   around it.
 
