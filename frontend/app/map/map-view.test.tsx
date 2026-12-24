@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 import { type Camera, type Point } from "./camera";
+import { type FogState } from "./fog";
 import { type Grid } from "./grid";
 import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "../rail/assets";
 import { type DrawnToken } from "./map-canvas";
@@ -38,6 +39,8 @@ vi.mock("./map-canvas", () => ({
     crosshair,
     outlines,
     marquee,
+    fog,
+    fogBrush,
   }: {
     image: Blob | null;
     grid?: Grid | null;
@@ -52,6 +55,8 @@ vi.mock("./map-canvas", () => ({
     marquee?: { from: Point; to: Point } | null;
     ruler?: { label: string } | null;
     crosshair?: boolean;
+    fog?: FogState;
+    fogBrush?: { radius: number; reveal: boolean; at: Point | null } | null;
   }) => {
     const main = tokens !== undefined;
     if (main)
@@ -76,6 +81,8 @@ vi.mock("./map-canvas", () => ({
         data-crosshair={String(!!crosshair)}
         data-outlines={JSON.stringify(outlines ?? [])}
         data-marquee={JSON.stringify(marquee ?? null)}
+        data-fog={JSON.stringify(fog ?? null)}
+        data-fog-brush={JSON.stringify(fogBrush ?? null)}
       />
     );
   },
@@ -924,4 +931,68 @@ test("player view omits tokens covered by fog, and fog tool paints strokes in gm
       { x: 260, y: 60 },
     ],
   });
+});
+
+test("Shift+drag in fog mode inverts fogReveal for the draft stroke and clears it on release", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const onAddFogStroke = vi.fn();
+  render(
+    <MapView
+      mapId="ab12"
+      grid={ALIGNED}
+      canSeeHidden
+      canEditFog
+      tool="fog"
+      fogReveal={false}
+      fogRadius={32}
+      onAddFogStroke={onAddFogStroke}
+    />,
+  );
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+
+  act(() => {
+    grabs.onGrab!({ x: 200, y: 60 }, SHIFT);
+  });
+  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toMatchObject({ reveal: true, radius: 32 });
+  expect(JSON.parse(canvas.getAttribute("data-fog")!).strokes).toHaveLength(1);
+
+  act(() => {
+    grabs.onGrabMove!({ x: 260, y: 60 });
+  });
+  act(() => {
+    grabs.onGrabEnd!();
+  });
+
+  expect(JSON.parse(canvas.getAttribute("data-fog")!).strokes).toEqual([]);
+  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toMatchObject({ reveal: false });
+  expect(onAddFogStroke).toHaveBeenCalledWith({
+    reveal: true,
+    radius: 32,
+    points: [
+      { x: 200, y: 60 },
+      { x: 260, y: 60 },
+    ],
+  });
+});
+
+test("selecting a token that becomes fog-covered in player view drops it from selection", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const placed = [
+    { id: "7", tokenId: "1", variantId: "1", x: 144, y: 48, hidden: false },
+    { id: "8", tokenId: "1", variantId: "1", x: 336, y: 48, hidden: false },
+  ];
+  const { rerender } = render(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} canSeeHidden={false} />);
+  await vi.waitFor(() => expect(screen.getByTestId("canvas")).toHaveAttribute("data-size", "5"));
+
+  click({ x: 150, y: 60 });
+  click({ x: 340, y: 60 }, SHIFT);
+  expect(outlinedLefts()).toEqual([96, 288]);
+
+  const fog = {
+    filled: false,
+    strokes: [{ id: "1", reveal: false, radius: 80, points: [{ x: 144, y: 48 }] }],
+  };
+  rerender(<MapView mapId="ab12" grid={ALIGNED} tokens={[GOBLIN]} placed={placed} fog={fog} canSeeHidden={false} />);
+  expect(outlinedLefts()).toEqual([288]);
 });
