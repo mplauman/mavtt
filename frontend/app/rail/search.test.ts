@@ -1,34 +1,14 @@
 import { expect, test } from "vitest";
 
-import type { Grid } from "../map/grid";
-import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
+import { makeMap, makeScene, makeToken } from "@/test/fixtures";
 import { collectSearchItems, searchAssets } from "./search";
 
-const GRID: Grid = { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" };
-const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
+const token = (id: string, name: string, collections: string[] = []) => makeToken({ id, name, collections });
 
-const token = (id: string, name: string, collections: string[] = []): TokenSummary => ({
-  id,
-  name,
-  width: 1,
-  height: 1,
-  variants: [{ id: `v-${id}`, imageId: `img-${id}`, transform: [...IDENTITY] }],
-  collections,
-});
+const scene = (id: string, name: string, mapId = "map-1", collections: string[] = []) =>
+  makeScene({ id, name, mapId, collections });
 
-const scene = (id: string, name: string, mapId = "map-1", collections: string[] = []): SceneSummary => ({
-  id,
-  name,
-  mapId,
-  collections,
-});
-
-const map = (id: string, name: string, collections: string[] = []): MapSummary => ({
-  id,
-  name,
-  grid: GRID,
-  collections,
-});
+const map = (id: string, name: string, collections: string[] = []) => makeMap({ id, name, collections });
 
 test("collectSearchItems normalizes tokens, scenes, and maps with untitled fallbacks", () => {
   const items = collectSearchItems({

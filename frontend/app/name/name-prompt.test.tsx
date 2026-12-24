@@ -1,11 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { loadView, saveView } from "../room/view";
 import { loadName, saveName } from "./name";
 import { NamePrompt } from "./name-prompt";
-
-beforeEach(() => localStorage.clear());
 
 const nameInput = () => screen.getByLabelText("Name");
 const gmCheckbox = () => screen.getByRole("checkbox", { name: "GM" });

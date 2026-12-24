@@ -184,8 +184,6 @@ beforeEach(() => {
   map.placed = [];
   map.onPlaceToken = null;
   map.onMoveTokens = null;
-  localStorage.clear();
-  sessionStorage.clear();
 });
 
 test("shows the room's map", () => {

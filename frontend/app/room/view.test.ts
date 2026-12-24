@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
 import {
   DEFAULT_VIEW,
@@ -9,8 +9,6 @@ import {
   parseView,
   saveView,
 } from "./view";
-
-beforeEach(() => localStorage.clear());
 
 test("defaults to player view and remembers the saved view", () => {
   expect(loadView()).toBe(DEFAULT_VIEW);

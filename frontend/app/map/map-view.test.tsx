@@ -1,9 +1,8 @@
-import { create, toBinary } from "@bufbuild/protobuf";
 import { act, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
-import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
+import { makeFileDropTransfer, makePng, mapUploadedResponse } from "@/test/fixtures";
 import { type Camera, type Point } from "./camera";
 import { type FogState } from "./fog";
 import { type Grid } from "./grid";
@@ -90,17 +89,11 @@ vi.mock("./map-canvas", () => ({
 
 const ALIGNED: Grid = { transform: [96, 0, 0, 0, 96, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" };
 
-const uploaded = (byte: number, hasScene = false) =>
-  new Response(
-    toBinary(MapUploadedSchema, create(MapUploadedSchema, { map: { id: new Uint8Array([byte]) }, hasScene })).slice(),
-    { status: 200 },
-  );
+const uploaded = mapUploadedResponse;
 
-const png = (contents: string, name = "map.png") => new File([contents], name, { type: "image/png" });
+const png = (contents: string, name = "map.png") => makePng(name, contents);
 
-function dataTransfer(files: File[]) {
-  return { types: ["Files"], files };
-}
+const dataTransfer = makeFileDropTransfer;
 
 function drop(files: File[]) {
   fireEvent.dragEnter(window, { dataTransfer: dataTransfer(files) });
@@ -114,10 +107,6 @@ beforeEach(() => {
   preview.loads = true;
   fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 test("invites a drop and still mounts the void canvas when the room has no map", () => {

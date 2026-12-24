@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
 
+import { TEST_SQUARES } from "@/test/fixtures";
 import { IDENTITY, type Matrix, apply } from "./grid";
 import { affineParts, footprintCorners, onFootprint, placedMatrix, touchesRect } from "./placed";
 
-const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
+const SQUARES = TEST_SQUARES;
 
 const GOBLIN = { width: 1, height: 1, transform: [120, 0, 40, 0, 120, 40, 0, 0, 1] as Matrix };
 

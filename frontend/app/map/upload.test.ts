@@ -1,13 +1,10 @@
 import { create, toBinary } from "@bufbuild/protobuf";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
+import { mapUploadedResponse } from "@/test/fixtures";
 import { MapUploadedSchema } from "../../gen/mavtt/v1/room_pb";
 
 import { MAX_MAP_BYTES, fetchMap, uploadMap } from "./upload";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 const image = new Blob(["png bytes"], { type: "image/png" });
 
@@ -22,8 +19,7 @@ test("uploadMap sends the image as the body of a PUT and returns its id", async 
 });
 
 test("uploadMap names the map in the query", async () => {
-  const body = toBinary(MapUploadedSchema, create(MapUploadedSchema, { map: { id: new Uint8Array([1]) } }));
-  const fetch = vi.fn().mockResolvedValue(new Response(body.slice(), { status: 200 }));
+  const fetch = vi.fn().mockResolvedValue(mapUploadedResponse(1));
   vi.stubGlobal("fetch", fetch);
 
   await uploadMap(image, "Goblin Caves & Co");

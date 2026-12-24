@@ -1,9 +1,8 @@
-import { create, toBinary } from "@bufbuild/protobuf";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, act, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
-import { type Camera } from "../map/camera";
+import { makeFileDropTransfer, makePng, tokenUploadedResponse } from "@/test/fixtures";
+import { DEFAULT_PREVIEW_CAMERA } from "@/test/map-canvas-stub";
 import { alignedTransform } from "../map/align";
 import { DEFAULT_GRID } from "../map/grid";
 import { AssetRail } from "./asset-rail";
@@ -11,34 +10,21 @@ import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
 import { fittedTransform, footprintRect } from "./token-size";
 
 const SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
-
-const PREVIEW_CAMERA: Camera = { x: 100, y: 120, scale: 0.25 };
+const PREVIEW_CAMERA = DEFAULT_PREVIEW_CAMERA;
 
 const preview = vi.hoisted(() => ({ loads: true }));
 
 vi.mock("../map/map-canvas", async () => {
-  const { useEffect } = await import("react");
+  const { PreviewMapCanvas: Stub } = await import("@/test/map-canvas-stub");
   return {
-    MapCanvas: ({
-      fitInside,
-      startCamera,
-      onCameraChange,
-    }: {
-      fitInside?: { width: number };
-      startCamera?: Camera | null;
-      onCameraChange?: (camera: Camera) => void;
-    }) => {
-      useEffect(() => {
-        if (preview.loads) onCameraChange?.(PREVIEW_CAMERA);
-      }, [onCameraChange]);
-      return <div data-testid="preview" data-fit={fitInside?.width} data-start={JSON.stringify(startCamera ?? null)} />;
-    },
+    MapCanvas: (props: { fitInside?: { width: number }; startCamera?: import("../map/camera").Camera | null; onCameraChange?: (camera: import("../map/camera").Camera) => void }) => (
+      <Stub {...props} loads={preview.loads} />
+    ),
   };
 });
 
 beforeEach(() => {
   preview.loads = true;
-  localStorage.clear();
 });
 
 const openSection = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -61,18 +47,7 @@ test("lists the scenes with their maps, marking the current one", () => {
   expect(untitled).toHaveAttribute("aria-current", "true");
 });
 
-const stubResizeObserver = () =>
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-
 test("expanded rail shows a grid of thumbnails, with names only on mouseover", async () => {
-  stubResizeObserver();
   render(<AssetRail scenes={SCENES} current={null} />);
   openSection("Scenes");
   const list = screen.getByRole("list", { name: "Scenes" });
@@ -88,7 +63,6 @@ test("expanded rail shows a grid of thumbnails, with names only on mouseover", a
 
   fireEvent.click(screen.getByRole("button", { name: "Collapse Asset Rail" }));
   expect(list).not.toHaveClass("grid");
-  vi.unstubAllGlobals();
 });
 
 test("dragging a scene carries its id, and collapses the rail once it ends", () => {
@@ -108,7 +82,6 @@ test("dragging a scene carries its id, and collapses the rail once it ends", () 
 });
 
 test("lists the tokens with their images, and shows name on mouseover", async () => {
-  stubResizeObserver();
   render(<AssetRail scenes={[]} current={null} tokens={[{ id: "1", name: "", width: 2, height: 2, variants: [{ id: "1", imageId: "cc", transform: SQUARES }], collections: [] }]} />);
   const token = within(screen.getByRole("list", { name: "Tokens" })).getByRole("listitem");
   expect(token).toHaveAccessibleName("Untitled token");
@@ -116,7 +89,6 @@ test("lists the tokens with their images, and shows name on mouseover", async ()
   expect(within(token).queryByText("2×2")).not.toBeInTheDocument();
   fireEvent.focus(token);
   expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Untitled token$/);
-  vi.unstubAllGlobals();
 });
 
 test("dragging a token carries its id as a copy, and collapses the rail once it ends", () => {
@@ -134,7 +106,7 @@ test("dragging a token carries its id as a copy, and collapses the rail once it 
   expect(screen.getByRole("button", { name: "Expand Asset Rail" })).toBeInTheDocument();
 });
 
-const files = (list: File[]) => ({ types: ["Files"], files: list, dropEffect: "none" });
+const files = makeFileDropTransfer;
 
 test("expands while files are dragged in, inviting them as tokens", () => {
   render(<AssetRail scenes={SCENES} current={null} />);
@@ -149,13 +121,9 @@ test("expands while files are dragged in, inviting them as tokens", () => {
   expect(screen.getByRole("list", { name: "Scenes" })).not.toHaveClass("grid");
 });
 
-const uploaded = (byte: number, hasToken = false) =>
-  new Response(
-    toBinary(TokenUploadedSchema, create(TokenUploadedSchema, { imageId: new Uint8Array([byte]), hasToken })).slice(),
-    { status: 200 },
-  );
+const uploaded = tokenUploadedResponse;
 
-const png = (name: string) => new File(["png"], name, { type: "image/png" });
+const png = makePng;
 
 async function dropOnRail(list: File[]) {
   const rail = screen.getByRole("complementary", { name: "Asset Rail" });
@@ -193,7 +161,6 @@ test("images dropped on the rail are claimed, sized, then made tokens", async ()
     transform: fittedTransform(PREVIEW_CAMERA, 1),
   });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  vi.unstubAllGlobals();
 });
 
 test("a token's size can be picked from a list", async () => {
@@ -212,7 +179,6 @@ test("a token's size can be picked from a list", async () => {
   expect(onCreateToken).toHaveBeenCalledWith(
     expect.objectContaining({ width: 2, height: 2, transform: fittedTransform(PREVIEW_CAMERA, 2) }),
   );
-  vi.unstubAllGlobals();
 });
 
 test("steps through several new images, leaving skipped and known ones out", async () => {
@@ -232,7 +198,6 @@ test("steps through several new images, leaving skipped and known ones out", asy
   expect(onCreateToken).toHaveBeenCalledWith(
     expect.objectContaining({ imageId: new Uint8Array([3]), name: "C", estimatedName: "C" }),
   );
-  vi.unstubAllGlobals();
 });
 
 test("a token can't be confirmed until its preview has loaded", async () => {
@@ -248,7 +213,6 @@ test("a token can't be confirmed until its preview has loaded", async () => {
 
   expect(onCreateToken).not.toHaveBeenCalled();
   preview.loads = true;
-  vi.unstubAllGlobals();
 });
 
 test("cancelling sizing makes no tokens, and the next drop works again", async () => {
@@ -263,7 +227,6 @@ test("cancelling sizing makes no tokens, and the next drop works again", async (
   expect(onCreateToken).not.toHaveBeenCalled();
   await dropOnRail([png("b.png")]);
   expect(screen.getByRole("dialog")).toBeInTheDocument();
-  vi.unstubAllGlobals();
 });
 
 test("explains a failed token upload", async () => {
@@ -276,7 +239,6 @@ test("explains a failed token upload", async () => {
   );
 
   expect(screen.getByRole("alert")).toHaveTextContent(/larger than 10 mib/i);
-  vi.unstubAllGlobals();
 });
 
 const image = () => new Response(new Blob(["img"]), { status: 200 });
@@ -299,7 +261,6 @@ test("editing a scene realigns its map from where its grid was", async () => {
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSetGrid).toHaveBeenCalledWith("1", { ...grid, transform: alignedTransform(PREVIEW_CAMERA) });
   expect(within(dialog).queryByRole("button", { name: "Reset to map grid" })).not.toBeInTheDocument();
-  vi.unstubAllGlobals();
 });
 
 test("editing a scene with a grid override lets you reset it to the map grid", async () => {
@@ -324,7 +285,6 @@ test("editing a scene with a grid override lets you reset it to the map grid", a
 
   expect(onResetGrid).toHaveBeenCalledWith("1");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  vi.unstubAllGlobals();
 });
 
 test("editing a token resizes it", async () => {
@@ -354,7 +314,6 @@ test("editing a token resizes it", async () => {
     height: 2,
     fits: [{ variantId: "4", transform: fittedTransform(PREVIEW_CAMERA, 2) }],
   });
-  vi.unstubAllGlobals();
 });
 
 test("explains an asset image that won't load", async () => {
@@ -366,7 +325,6 @@ test("explains an asset image that won't load", async () => {
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Town" })));
   expect(screen.getByText("Could not load the image.")).toBeInTheDocument();
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  vi.unstubAllGlobals();
 });
 
 test("a token with no placements is deleted without counting them", () => {
@@ -425,11 +383,9 @@ test("images dropped on a token are fitted at its size, then added as its varian
     { imageId: new Uint8Array([1]), transform: fittedTransform(PREVIEW_CAMERA, 2) },
     { imageId: new Uint8Array([2]), transform: fittedTransform(PREVIEW_CAMERA, 2) },
   ]);
-  vi.unstubAllGlobals();
 });
 
 test("a token's variants are listed in a flyout, and removing one asks first", () => {
-  stubResizeObserver();
   const onRemoveVariant = vi.fn();
   const tokenUsage = vi.fn().mockReturnValue({ placements: 2, scenes: 1 });
   render(
@@ -449,7 +405,6 @@ test("a token's variants are listed in a flyout, and removing one asks first", (
   expect(dialog).toHaveTextContent("placed 2 times on 1 scene");
   fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
   expect(onRemoveVariant).toHaveBeenCalledWith("4", "2");
-  vi.unstubAllGlobals();
 });
 
 test("a token with one variant has no variants flyout", () => {
@@ -483,7 +438,6 @@ test("editing a token steps through every variant at one size", async () => {
       { variantId: "2", transform: fittedTransform(PREVIEW_CAMERA, 2) },
     ],
   });
-  vi.unstubAllGlobals();
 });
 
 const MAPS = [
@@ -579,7 +533,6 @@ test("editing a map realigns it from its grid", async () => {
 
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSetMapGrid).toHaveBeenCalledWith("aa", { ...grid, transform: alignedTransform(PREVIEW_CAMERA) });
-  vi.unstubAllGlobals();
 });
 
 test("deleting a map says how many scenes go with it", () => {
@@ -691,7 +644,6 @@ test("new token drop pre-fills active collection focus and sends collections on 
       collections: ["Monsters"],
     }),
   );
-  vi.unstubAllGlobals();
 });
 
 test("editing a token sends onSetTokenCollections only when collections change", async () => {
@@ -726,11 +678,9 @@ test("editing a token sends onSetTokenCollections only when collections change",
 
   expect(onSizeToken).toHaveBeenCalledTimes(2);
   expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["NPCs"]);
-  vi.unstubAllGlobals();
 });
 
 test("expanded token tile collections popover updates collections without fetching images", () => {
-  stubResizeObserver();
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   const onSetTokenCollections = vi.fn();
@@ -754,11 +704,9 @@ test("expanded token tile collections popover updates collections without fetchi
 
   expect(onSetTokenCollections).toHaveBeenCalledWith(["t1"], ["Monsters", "NPCs"]);
   expect(fetch).not.toHaveBeenCalled();
-  vi.unstubAllGlobals();
 });
 
 test("expanded scene and map tiles expose collections popovers", () => {
-  stubResizeObserver();
   const onSetSceneCollections = vi.fn();
   const onSetMapCollections = vi.fn();
   render(
@@ -787,7 +735,6 @@ test("expanded scene and map tiles expose collections popovers", () => {
 });
 
 test("editing a token sends onRenameToken only when the name changes", async () => {
-  stubResizeObserver();
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(new Blob(["token"], { type: "image/png" }), { status: 200 })),
@@ -818,5 +765,4 @@ test("editing a token sends onRenameToken only when the name changes", async () 
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSizeToken).toHaveBeenCalledTimes(2);
   expect(onRenameToken).toHaveBeenCalledWith("t1", "Goblin Boss");
-  vi.unstubAllGlobals();
 });

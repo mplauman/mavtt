@@ -1,6 +1,6 @@
-import { beforeEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
-import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
+import { makeMap, makeScene, makeToken } from "@/test/fixtures";
 import {
   DEFAULT_FOCUS,
   FOCUS_KEY,
@@ -13,32 +13,11 @@ import {
   saveFocus,
 } from "./focus";
 
-const token = (id: string, collections: string[] = []): TokenSummary => ({
-  id,
-  name: `Token ${id}`,
-  width: 1,
-  height: 1,
-  variants: [{ id: `v-${id}`, imageId: `img-${id}`, transform: [1, 0, 0, 0, 1, 0, 0, 0, 1] }],
-  collections,
-});
+const token = (id: string, collections: string[] = []) => makeToken({ id, collections });
 
-const scene = (id: string, collections: string[] = []): SceneSummary => ({
-  id,
-  name: `Scene ${id}`,
-  mapId: `map-${id}`,
-  collections,
-});
+const scene = (id: string, collections: string[] = []) => makeScene({ id, collections });
 
-const map = (id: string, collections: string[] = []): MapSummary => ({
-  id,
-  name: `Map ${id}`,
-  grid: { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" },
-  collections,
-});
-
-beforeEach(() => {
-  localStorage.clear();
-});
+const map = (id: string, collections: string[] = []) => makeMap({ id, collections });
 
 test("focus defaults to all and persists across saves", () => {
   expect(loadFocus()).toEqual(DEFAULT_FOCUS);

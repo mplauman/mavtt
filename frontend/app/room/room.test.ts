@@ -1,8 +1,6 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { type Mock, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import {
-  ClientMessageSchema,
   type Grid as ProtoGrid,
   type MapAsset,
   type PlacedToken,
@@ -12,106 +10,14 @@ import {
   type Token,
   type Variant,
   ProtocolVersion,
-  ServerMessageSchema,
 } from "../../gen/mavtt/v1/room_pb";
 
-import { DEFAULT_GRID, type Matrix } from "../map/grid";
+import { TEST_SQUARES } from "@/test/fixtures";
+import { FakeSocket, makeRoomEvents } from "@/test/room-socket";
+import { DEFAULT_GRID } from "../map/grid";
 import { type RoomEvents, connectRoom, reconnectDelay, toHex } from "./room";
 
-class FakeSocket {
-  static all: FakeSocket[] = [];
-  binaryType = "blob";
-  onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  closed = false;
-  joins: string[] = [];
-  sessions: Uint8Array[] = [];
-  ripples: { x: number; y: number }[] = [];
-  pulls: { x: number; y: number; scale: number; targetPlayerId?: bigint }[] = [];
-  grids: { mapId: Uint8Array; sceneId?: bigint; grid?: ProtoGrid }[] = [];
-  scenes: { mapId: Uint8Array; grid?: ProtoGrid; current: boolean; name: string }[] = [];
-  shown: bigint[] = [];
-  placements: { sceneId: bigint; tokenId: bigint; variantId: bigint; x: number; y: number; restoreId: bigint }[] = [];
-  requests: bigint[] = [];
-  removals: { sceneId: bigint; placedId: bigint }[] = [];
-  moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
-  batches: number[] = [];
-  tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[]; collections: string[] }[] = [];
-  library: unknown[] = [];
-
-  constructor(readonly url: string) {
-    FakeSocket.all.push(this);
-  }
-
-  close() {
-    this.closed = true;
-  }
-
-  send(bytes: Uint8Array) {
-    const message = fromBinary(ClientMessageSchema, bytes);
-    if (message.body.case === "join") {
-      this.joins.push(message.body.value.name);
-      this.sessions.push(message.body.value.sessionId);
-    } else if (message.body.case === "ripple") {
-      this.ripples.push({ x: message.body.value.x, y: message.body.value.y });
-    } else if (message.body.case === "pull") {
-      const { x, y, scale, targetPlayerId } = message.body.value;
-      this.pulls.push({ x, y, scale, ...(targetPlayerId !== undefined ? { targetPlayerId } : {}) });
-    } else if (message.body.case === "setGrid") {
-      const { mapId, sceneId, grid } = message.body.value;
-      this.grids.push({ mapId, ...(sceneId !== undefined ? { sceneId } : {}), grid });
-    } else if (message.body.case === "createScene") {
-      const { mapId, grid, current, name } = message.body.value;
-      this.scenes.push({ mapId, grid, current, name });
-    } else if (message.body.case === "placeToken") {
-      const { sceneId, tokenId, variantId, x, y, restoreId, requestId } = message.body.value;
-      this.placements.push({ sceneId, tokenId, variantId, x, y, restoreId });
-      this.requests.push(requestId);
-    } else if (message.body.case === "removeToken") {
-      const { sceneId, placedId } = message.body.value;
-      this.removals.push({ sceneId, placedId });
-    } else if (message.body.case === "moveTokens") {
-      const { sceneId, moves } = message.body.value;
-      this.batches.push(moves.length);
-      for (const { placedId, x, y } of moves) this.moves.push({ sceneId, placedId, x, y });
-    } else if (message.body.case === "createToken") {
-      const { imageId, name, width, height, transform, collections } = message.body.value;
-      this.tokens.push({ imageId, name, width, height, transform, collections });
-    } else if (
-      message.body.case === "sizeToken" ||
-      message.body.case === "renameToken" ||
-      message.body.case === "setTokenCollections" ||
-      message.body.case === "setSceneCollections" ||
-      message.body.case === "setMapCollections" ||
-      message.body.case === "addVariants" ||
-      message.body.case === "removeVariant" ||
-      message.body.case === "deleteToken" ||
-      message.body.case === "deleteScene" ||
-      message.body.case === "deleteMap" ||
-      message.body.case === "setTokensHidden" ||
-      message.body.case === "addFogStroke" ||
-      message.body.case === "removeFogStroke" ||
-      message.body.case === "resetFog"
-    ) {
-      const value: Record<string, unknown> = { ...message.body.value };
-      delete value.$typeName;
-      this.library.push({ case: message.body.case, ...value });
-    } else if (message.body.case === "setCurrentScene") {
-      this.shown.push(message.body.value.sceneId);
-    }
-  }
-
-  receive(body: ServerMessage["body"], seq = BigInt(0)) {
-    const bytes = toBinary(ServerMessageSchema, create(ServerMessageSchema, { body, seq }));
-    this.onmessage?.({ data: bytes.slice().buffer });
-  }
-
-  drop() {
-    this.onclose?.();
-  }
-}
-
-const latest = () => FakeSocket.all[FakeSocket.all.length - 1];
+const latest = FakeSocket.latest;
 
 const ID = new Uint8Array(32).fill(0xab);
 const HEX = "ab".repeat(32);
@@ -120,7 +26,7 @@ const hello = (protocolVersion = ProtocolVersion.CURRENT): ServerMessage["body"]
   case: "hello",
   value: { $typeName: "mavtt.v1.Hello", protocolVersion },
 });
-const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
+const SQUARES = TEST_SQUARES;
 const OTHER_ID = new Uint8Array(32).fill(0xcd);
 
 const protoGrid = (transform: readonly number[], show: boolean): ProtoGrid => ({
@@ -267,29 +173,14 @@ const pullMsg = (x: number, y: number, scale: number): ServerMessage["body"] => 
 let events: { [K in keyof RoomEvents]: Mock<RoomEvents[K]> };
 
 beforeEach(() => {
-  FakeSocket.all = [];
+  FakeSocket.reset();
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.useFakeTimers();
-  events = {
-    onMap: vi.fn<RoomEvents["onMap"]>(),
-    onGrid: vi.fn<RoomEvents["onGrid"]>(),
-    onScenes: vi.fn<RoomEvents["onScenes"]>(),
-    onTokens: vi.fn<RoomEvents["onTokens"]>(),
-    onMaps: vi.fn<RoomEvents["onMaps"]>(),
-    onPlaced: vi.fn<RoomEvents["onPlaced"]>(),
-    onFog: vi.fn<RoomEvents["onFog"]>(),
-    onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
-    onHistory: vi.fn<RoomEvents["onHistory"]>(),
-    onRipple: vi.fn<RoomEvents["onRipple"]>(),
-    onPull: vi.fn<RoomEvents["onPull"]>(),
-    onStatus: vi.fn<RoomEvents["onStatus"]>(),
-    onIncompatible: vi.fn<RoomEvents["onIncompatible"]>(),
-  };
+  events = makeRoomEvents();
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
 });
 
 test("reports the snapshot's map once connected", () => {

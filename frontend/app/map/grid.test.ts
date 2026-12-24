@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 
+import { TEST_SQUARES } from "@/test/fixtures";
 import {
   FULL_SPACING_PX,
   IDENTITY,
@@ -14,7 +15,7 @@ import {
   toMatrix,
 } from "./grid";
 
-const SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
+const SQUARES = TEST_SQUARES;
 const camera = { x: 100, y: 200, scale: 2 };
 
 const close = (actual: readonly number[], expected: readonly number[]) =>

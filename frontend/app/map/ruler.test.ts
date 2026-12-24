@@ -1,9 +1,10 @@
 import { expect, test } from "vitest";
 
+import { TEST_SQUARES, makeGrid } from "@/test/fixtures";
 import { type Grid } from "./grid";
 import { rulerLabel, squaresBetween } from "./ruler";
 
-const SQUARES: Grid = { transform: [50, 0, 10, 0, 50, 20, 0, 0, 1], show: false, distance: 5, unit: "ft" };
+const SQUARES: Grid = makeGrid({ transform: TEST_SQUARES });
 
 test("measures straight lines in grid squares", () => {
   expect(squaresBetween(SQUARES, { x: 10, y: 20 }, { x: 160, y: 20 })).toBe(3);

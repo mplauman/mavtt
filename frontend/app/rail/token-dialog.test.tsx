@@ -1,25 +1,16 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { type Camera } from "../map/camera";
+import { makePng } from "@/test/fixtures";
 import { TokenDialog } from "./token-dialog";
 import { PREVIEW_PX, PREVIEW_SQUARE_PX } from "./token-size";
 
-const PREVIEW_CAMERA: Camera = { x: 100, y: 120, scale: 0.25 };
-
 vi.mock("../map/map-canvas", async () => {
-  const { useEffect } = await import("react");
-  return {
-    MapCanvas: ({ onCameraChange }: { onCameraChange?: (camera: Camera) => void }) => {
-      useEffect(() => {
-        onCameraChange?.(PREVIEW_CAMERA);
-      }, [onCameraChange]);
-      return <div data-testid="preview" />;
-    },
-  };
+  const { PreviewMapCanvas } = await import("@/test/map-canvas-stub");
+  return { MapCanvas: PreviewMapCanvas };
 });
 
-const img = (name: string) => new File(["x"], name, { type: "image/png" });
+const img = makePng;
 
 test("shares selected collections across a dropped batch, keeps per-token names, and hides pickers for fixed-size variants", () => {
   const onConfirm = vi.fn();

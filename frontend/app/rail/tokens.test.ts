@@ -1,26 +1,17 @@
-import { create, toBinary } from "@bufbuild/protobuf";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
-import { TokenUploadedSchema } from "../../gen/mavtt/v1/room_pb";
+import { makePng, tokenUploadedResponse } from "@/test/fixtures";
 import { MAX_TOKEN_BYTES, uploadToken, uploadTokens } from "./tokens";
 
-const uploaded = (byte: number, hasToken = false) =>
-  new Response(
-    toBinary(TokenUploadedSchema, create(TokenUploadedSchema, { imageId: new Uint8Array([byte]), hasToken })).slice(),
-    { status: 200 },
-  );
+const uploaded = tokenUploadedResponse;
 
-const png = (name: string) => new File(["png"], name, { type: "image/png" });
+const png = makePng;
 
 let fetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
 });
 
 test("uploadToken PUTs the image and returns its id", async () => {

@@ -1,6 +1,7 @@
-import { type MessageInitShape, create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { FakeSocket, makeRoomEvents, serverMessage } from "@/test/room-socket";
 import {
   ClientMessageSchema,
   FogStrokeSchema,
@@ -8,28 +9,10 @@ import {
   ProtocolVersion,
   SceneSchema,
   type ServerMessage,
-  ServerMessageSchema,
 } from "../../gen/mavtt/v1/room_pb";
 import { applyServerMessage, createInitialState, replayOutcome } from "./state";
 import { createTransport } from "./transport";
-import type { RoomEvents } from "./types";
 import { EMPTY, record, recordFogStroke, undo } from "./undo";
-
-const makeEvents = (): RoomEvents => ({
-  onMap: vi.fn<RoomEvents["onMap"]>(),
-  onGrid: vi.fn<RoomEvents["onGrid"]>(),
-  onScenes: vi.fn<RoomEvents["onScenes"]>(),
-  onMaps: vi.fn<RoomEvents["onMaps"]>(),
-  onTokens: vi.fn<RoomEvents["onTokens"]>(),
-  onPlaced: vi.fn<RoomEvents["onPlaced"]>(),
-  onFog: vi.fn<RoomEvents["onFog"]>(),
-  onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
-  onHistory: vi.fn<RoomEvents["onHistory"]>(),
-  onRipple: vi.fn<RoomEvents["onRipple"]>(),
-  onPull: vi.fn<RoomEvents["onPull"]>(),
-  onStatus: vi.fn<RoomEvents["onStatus"]>(),
-  onIncompatible: vi.fn<RoomEvents["onIncompatible"]>(),
-});
 
 const sceneWithPlaced = (id = BigInt(1)) =>
   create(SceneSchema, {
@@ -56,41 +39,13 @@ const sceneWithPlaced = (id = BigInt(1)) =>
     ],
   });
 
-type ServerBody = MessageInitShape<typeof ServerMessageSchema>["body"];
-
-const msg = (body: ServerBody, seq = BigInt(0)) => create(ServerMessageSchema, { body, seq });
-
-class FakeWebSocket {
-  static all: FakeWebSocket[] = [];
-  binaryType = "blob";
-  onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
-  onclose: (() => void) | null = null;
-  closed = false;
-
-  constructor(readonly url: string) {
-    FakeWebSocket.all.push(this);
-  }
-
-  close() {
-    this.closed = true;
-  }
-
-  send() {}
-
-  emit(body: ServerBody, seq = BigInt(0)) {
-    const bytes = toBinary(ServerMessageSchema, msg(body, seq));
-    this.onmessage?.({ data: bytes.slice().buffer });
-  }
-}
-
 beforeEach(() => {
-  FakeWebSocket.all = [];
+  FakeSocket.reset();
   vi.useFakeTimers();
-  vi.stubGlobal("WebSocket", FakeWebSocket);
+  vi.stubGlobal("WebSocket", FakeSocket);
 });
 
 afterEach(() => {
-  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -101,27 +56,27 @@ test("transport deduplicates by seq, resets lastSeq on snapshot, and passes seq 
   const onIncompatible = vi.fn();
 
   const transport = createTransport("ws://example/ws", { onGreeted, onMessage, onStatus, onIncompatible });
-  const first = FakeWebSocket.all[0];
+  const first = FakeSocket.all[0];
   expect(onStatus).toHaveBeenCalledWith("connecting");
 
-  first.emit({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT } });
+  first.receive({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT } });
   expect(onGreeted).toHaveBeenCalledTimes(1);
 
-  first.emit({ case: "snapshot", value: { players: [], scenes: [], currentScene: BigInt(0), tokens: [], maps: [] } }, BigInt(10));
-  first.emit({ case: "ripple", value: { x: 1, y: 2 } }, BigInt(10));
-  first.emit({ case: "ripple", value: { x: 3, y: 4 } }, BigInt(9));
-  first.emit({ case: "ripple", value: { x: 5, y: 6 } }, BigInt(11));
-  first.emit({ case: "ripple", value: { x: 7, y: 8 } }, BigInt(0));
+  first.receive({ case: "snapshot", value: { players: [], scenes: [], currentScene: BigInt(0), tokens: [], maps: [] } }, BigInt(10));
+  first.receive({ case: "ripple", value: { x: 1, y: 2 } }, BigInt(10));
+  first.receive({ case: "ripple", value: { x: 3, y: 4 } }, BigInt(9));
+  first.receive({ case: "ripple", value: { x: 5, y: 6 } }, BigInt(11));
+  first.receive({ case: "ripple", value: { x: 7, y: 8 } }, BigInt(0));
   expect(onMessage).toHaveBeenCalledTimes(3);
 
   // Drop and reconnect: a new snapshot resets lastSeq down to 2.
   first.onclose?.();
   expect(onStatus).toHaveBeenCalledWith("reconnecting");
   vi.runOnlyPendingTimers();
-  const second = FakeWebSocket.all[1];
-  second.emit({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT } });
-  second.emit({ case: "snapshot", value: { players: [], scenes: [], currentScene: BigInt(0), tokens: [], maps: [] } }, BigInt(2));
-  second.emit({ case: "ripple", value: { x: 9, y: 9 } }, BigInt(3));
+  const second = FakeSocket.all[1];
+  second.receive({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT } });
+  second.receive({ case: "snapshot", value: { players: [], scenes: [], currentScene: BigInt(0), tokens: [], maps: [] } }, BigInt(2));
+  second.receive({ case: "ripple", value: { x: 9, y: 9 } }, BigInt(3));
   expect(onMessage).toHaveBeenCalledTimes(5);
 
   transport.stop();
@@ -138,8 +93,8 @@ test("transport stops and reports incompatible protocol version", () => {
     onIncompatible,
   });
 
-  const socket = FakeWebSocket.all[0];
-  socket.emit({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT + 1 } });
+  const socket = FakeSocket.all[0];
+  socket.receive({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT + 1 } });
 
   expect(socket.closed).toBe(true);
   expect(onGreeted).not.toHaveBeenCalled();
@@ -148,14 +103,14 @@ test("transport stops and reports incompatible protocol version", () => {
 
 test("applyServerMessage suppresses server moves for held tokens", () => {
   const state = createInitialState();
-  const events = makeEvents();
+  const events = makeRoomEvents();
   state.scenes = [sceneWithPlaced()];
   state.currentScene = BigInt(1);
   state.held.set(BigInt(10), { x: 5, y: 6, hidden: false });
 
   applyServerMessage(
     state,
-    msg({
+    serverMessage({
       case: "tokensMoved",
       value: {
         sceneId: BigInt(1),
@@ -176,7 +131,7 @@ test("applyServerMessage suppresses server moves for held tokens", () => {
 
 test("applyServerMessage tracks undo history only for matching requestId in current scene", () => {
   const state = createInitialState();
-  const events = makeEvents();
+  const events = makeRoomEvents();
   state.scenes = [sceneWithPlaced(BigInt(1)), sceneWithPlaced(BigInt(2))];
   state.currentScene = BigInt(1);
   state.requests.add(BigInt(77));
@@ -194,7 +149,7 @@ test("applyServerMessage tracks undo history only for matching requestId in curr
   // Unknown requestId does not record history.
   applyServerMessage(
     state,
-    msg({ case: "tokenPlaced", value: { sceneId: BigInt(1), placed, requestId: BigInt(999) } }),
+    serverMessage({ case: "tokenPlaced", value: { sceneId: BigInt(1), placed, requestId: BigInt(999) } }),
     events,
   );
   expect(state.history).toEqual(EMPTY);
@@ -202,7 +157,7 @@ test("applyServerMessage tracks undo history only for matching requestId in curr
   // Matching requestId in current scene records and consumes the requestId.
   applyServerMessage(
     state,
-    msg({ case: "tokenPlaced", value: { sceneId: BigInt(1), placed, requestId: BigInt(77) } }),
+    serverMessage({ case: "tokenPlaced", value: { sceneId: BigInt(1), placed, requestId: BigInt(77) } }),
     events,
   );
   expect(state.requests.has(BigInt(77))).toBe(false);
@@ -218,7 +173,7 @@ test("applyServerMessage tracks undo history only for matching requestId in curr
   });
   applyServerMessage(
     state,
-    msg({ case: "fogStrokeAdded", value: { sceneId: BigInt(1), stroke, requestId: BigInt(88) } }),
+    serverMessage({ case: "fogStrokeAdded", value: { sceneId: BigInt(1), stroke, requestId: BigInt(88) } }),
     events,
   );
   expect(state.requests.has(BigInt(88))).toBe(false);
@@ -227,7 +182,7 @@ test("applyServerMessage tracks undo history only for matching requestId in curr
 
 test("replayOutcome applies optimistic state and sends undo/redo commands", () => {
   const state = createInitialState();
-  const events = makeEvents();
+  const events = makeRoomEvents();
   state.scenes = [sceneWithPlaced()];
   state.currentScene = BigInt(1);
 

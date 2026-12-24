@@ -1,9 +1,9 @@
 import { expect, test } from "vitest";
 
+import { makeAssetDataTransfer } from "@/test/fixtures";
 import { SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE, assetName, droppedId, guessTokenName, isDrag } from "./assets";
 
-const transfer = (types: string[], data: Record<string, string> = {}) =>
-  ({ types, getData: (type: string) => data[type] ?? "" }) as unknown as DataTransfer;
+const transfer = makeAssetDataTransfer;
 
 test("asset names come from file names, without the extension", () => {
   expect(assetName("Goblin Caves.png")).toBe("Goblin Caves");

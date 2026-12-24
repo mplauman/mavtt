@@ -2,28 +2,23 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { expect, test, vi } from "vitest";
 
-import type { Grid } from "../map/grid";
+import { makeMap, makeScene, makeToken } from "@/test/fixtures";
 import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
 import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
 import { AssetSearch } from "./asset-search";
 
-const GRID: Grid = { transform: [1, 0, 0, 0, 1, 0, 0, 0, 1], show: false, distance: 5, unit: "ft" };
-const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
-
 const TOKENS: TokenSummary[] = [
-  {
+  makeToken({
     id: "1",
     name: "Goblin Scout",
-    width: 1,
-    height: 1,
-    variants: [{ id: "v1", imageId: "a".repeat(64), transform: [...IDENTITY] }],
+    variants: [{ id: "v1", imageId: "a".repeat(64), transform: [1, 0, 0, 0, 1, 0, 0, 0, 1] }],
     collections: ["Monsters", "Forest"],
-  },
+  }),
 ];
 
-const SCENES: SceneSummary[] = [{ id: "10", name: "Tavern", mapId: "b".repeat(64), collections: [] }];
+const SCENES: SceneSummary[] = [makeScene({ id: "10", name: "Tavern", mapId: "b".repeat(64) })];
 
-const MAPS: MapSummary[] = [{ id: "b".repeat(64), name: "Cave", grid: GRID, collections: [] }];
+const MAPS: MapSummary[] = [makeMap({ id: "b".repeat(64), name: "Cave" })];
 
 function Harness({
   initialOpen = true,
@@ -72,8 +67,8 @@ test("displays and matches scene and map collections", () => {
   render(
     <Harness
       tokens={[]}
-      scenes={[{ id: "10", name: "Tavern", mapId: "b".repeat(64), collections: ["Towns"] }]}
-      maps={[{ id: "b".repeat(64), name: "Cave", grid: GRID, collections: ["Dungeons"] }]}
+      scenes={[makeScene({ id: "10", name: "Tavern", mapId: "b".repeat(64), collections: ["Towns"] })]}
+      maps={[makeMap({ id: "b".repeat(64), name: "Cave", collections: ["Dungeons"] })]}
     />,
   );
 

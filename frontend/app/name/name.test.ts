@@ -1,8 +1,6 @@
-import { beforeEach, expect, test } from "vitest";
+import { expect, test } from "vitest";
 
 import { cleanName, loadName, saveName } from "./name";
-
-beforeEach(() => localStorage.clear());
 
 test("remembers the saved name", () => {
   expect(loadName()).toBe("");
