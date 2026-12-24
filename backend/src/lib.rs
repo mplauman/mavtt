@@ -249,40 +249,35 @@ async fn store_map(
     state: &AppState,
     bytes: Bytes,
 ) -> Result<([u8; 32], Option<GridEstimate>), StatusCode> {
-    image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
-    state
-        .metrics
-        .record_image_upload(Kind::Map.label(), bytes.len());
-    let room = state.room.clone();
     let estimator = state.estimator.clone();
     let metrics = state.metrics.clone();
-    tokio::task::spawn_blocking(move || {
-        let id: [u8; 32] = Sha256::digest(&bytes).into();
-        room.store_image(Kind::Map, &id, &bytes)?;
-        let started = Instant::now();
-        let (estimate, outcome) = match estimator.as_deref() {
-            Some(est) => match est.estimate(&bytes) {
-                Some(estimate) => (Some(estimate), "estimated"),
-                None => (None, "skipped"),
-            },
-            None => (None, "disabled"),
-        };
-        metrics.record_grid_estimate(outcome, started.elapsed());
-        Ok((id, estimate))
-    })
+    store_uploaded_image(
+        &state.room,
+        &state.metrics,
+        Kind::Map,
+        bytes,
+        move |bytes| {
+            let started = Instant::now();
+            let (estimate, outcome) = match estimator.as_deref() {
+                Some(est) => match est.estimate(bytes) {
+                    Some(estimate) => (Some(estimate), "estimated"),
+                    None => (None, "skipped"),
+                },
+                None => (None, "disabled"),
+            };
+            metrics.record_grid_estimate(outcome, started.elapsed());
+            estimate
+        },
+    )
     .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .map_err(|e: std::io::Error| {
-        eprintln!("storing an image failed: {e}");
-        StatusCode::INTERNAL_SERVER_ERROR
-    })
 }
 
 async fn put_token(State(state): State<AppState>, bytes: Bytes) -> Response {
-    let id = match store_image(&state.room, &state.metrics, Kind::Token, bytes).await {
-        Ok(id) => id,
-        Err(status) => return status.into_response(),
-    };
+    let (id, ()) =
+        match store_uploaded_image(&state.room, &state.metrics, Kind::Token, bytes, |_| ()).await {
+            Ok(res) => res,
+            Err(status) => return status.into_response(),
+        };
     let has_token = state.room.add_token_image(id);
     protobuf(proto::TokenUploaded {
         image_id: id.to_vec(),
@@ -290,22 +285,24 @@ async fn put_token(State(state): State<AppState>, bytes: Bytes) -> Response {
     })
 }
 
-async fn store_image(
+async fn store_uploaded_image<T: Send + 'static>(
     room: &Arc<Room>,
     metrics: &Metrics,
     kind: Kind,
     bytes: Bytes,
-) -> Result<[u8; 32], StatusCode> {
+    after_store: impl FnOnce(&Bytes) -> T + Send + 'static,
+) -> Result<([u8; 32], T), StatusCode> {
     image_type(&bytes).ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
     metrics.record_image_upload(kind.label(), bytes.len());
     let room = room.clone();
     tokio::task::spawn_blocking(move || {
         let id: [u8; 32] = Sha256::digest(&bytes).into();
-        room.store_image(kind, &id, &bytes).map(|()| id)
+        room.store_image(kind, &id, &bytes)?;
+        Ok((id, after_store(&bytes)))
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .map_err(|e| {
+    .map_err(|e: std::io::Error| {
         eprintln!("storing an image failed: {e}");
         StatusCode::INTERNAL_SERVER_ERROR
     })
@@ -365,7 +362,7 @@ pub(crate) fn parse_hex(text: &str) -> Option<[u8; 32]> {
         _ => None,
     };
     let mut id = [0; 32];
-    for (byte, pair) in id.iter_mut().zip(digits.chunks_exact(2)) {
+    for (byte, pair) in id.iter_mut().zip(digits.as_chunks::<2>().0) {
         *byte = nibble(pair[0])? << 4 | nibble(pair[1])?;
     }
     Some(id)
