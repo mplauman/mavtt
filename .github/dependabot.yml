@@ -11,6 +11,12 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # eslint-config-next / typescript-eslint do not support TypeScript 7 yet
+      # (https://github.com/typescript-eslint/typescript-eslint/issues/10940).
+      - dependency-name: "typescript"
+        versions:
+          - ">=7.0.0"
 
   - package-ecosystem: "cargo"
     directory: "/backend"
