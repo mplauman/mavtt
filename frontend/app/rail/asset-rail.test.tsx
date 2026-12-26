@@ -37,7 +37,7 @@ const SCENES = [
 test("provides a link to open the asset manager in a new tab on a single header row", () => {
   render(<AssetRail scenes={SCENES} current={null} />);
   const rail = screen.getByRole("complementary", { name: "Asset Rail" });
-  expect(rail).toHaveClass("w-28");
+  expect(rail).toHaveClass("w-32");
   const link = screen.getByRole("link", { name: "Open Asset Manager" });
   expect(link).toHaveAttribute("href", "/assets/");
   expect(link).toHaveAttribute("target", "_blank");
@@ -58,22 +58,22 @@ test("lists the scenes with their maps, marking the current one", () => {
   expect(untitled).toHaveAttribute("aria-current", "true");
 });
 
-test("expanded rail shows a grid of thumbnails, with names only on mouseover", async () => {
+test("expanded rail shows a four-column grid of thumbnails, with names only on mouseover", async () => {
   render(<AssetRail scenes={SCENES} current={null} />);
   openSection("Scenes");
   const list = screen.getByRole("list", { name: "Scenes" });
-  expect(list).not.toHaveClass("grid");
+  expect(list).toHaveClass("grid-cols-2");
   expect(screen.queryByText("Town")).not.toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
-  expect(list).toHaveClass("grid");
+  expect(list).toHaveClass("grid-cols-4");
   expect(screen.queryByText("Town")).not.toBeInTheDocument();
 
   fireEvent.focus(screen.getByRole("listitem", { name: "Town" }));
   expect(await screen.findByRole("tooltip")).toHaveTextContent("Town");
 
   fireEvent.click(screen.getByRole("button", { name: "Collapse Asset Rail" }));
-  expect(list).not.toHaveClass("grid");
+  expect(list).toHaveClass("grid-cols-2");
 });
 
 test("dragging a scene carries its id, and collapses the rail once it ends", () => {
@@ -125,11 +125,11 @@ test("expands while files are dragged in, inviting them as tokens", () => {
 
   fireEvent.dragEnter(window, { dataTransfer: files([]) });
   expect(screen.getByText("Drop images here to add tokens")).toBeInTheDocument();
-  expect(screen.getByRole("list", { name: "Scenes" })).toHaveClass("grid");
+  expect(screen.getByRole("list", { name: "Scenes" })).toHaveClass("grid-cols-4");
 
   fireEvent.dragLeave(window, { dataTransfer: files([]) });
   expect(screen.queryByText("Drop images here to add tokens")).not.toBeInTheDocument();
-  expect(screen.getByRole("list", { name: "Scenes" })).not.toHaveClass("grid");
+  expect(screen.getByRole("list", { name: "Scenes" })).toHaveClass("grid-cols-2");
 });
 
 const uploaded = tokenUploadedResponse;

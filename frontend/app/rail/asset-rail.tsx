@@ -118,7 +118,7 @@ export function AssetRail({
   });
 
   const open = expanded || importing;
-  const listClass = open ? "grid grid-cols-4 gap-2" : "flex flex-col items-end gap-2";
+  const listClass = open ? "grid grid-cols-4 gap-2" : "grid grid-cols-2 gap-2";
   const effectiveFocus = resolveFocus(focus, tokens, scenes, maps);
   const collections = availableCollections(tokens, scenes, maps);
   const collectionNames = collections.map((c) => c.name);
@@ -146,7 +146,7 @@ export function AssetRail({
         aria-label="Asset Rail"
         className={cn(
           "pointer-events-auto absolute top-0 right-0 bottom-0 flex flex-col items-end gap-2 bg-background/80 p-2 shadow-md ring-1 ring-foreground/10 backdrop-blur-sm",
-          open ? "w-64" : "w-28",
+          open ? "w-64" : "w-32",
           actions.over && "ring-2 ring-primary",
         )}
         onDragOver={actions.onDragOver}
