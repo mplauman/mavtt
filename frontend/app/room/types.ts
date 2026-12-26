@@ -6,7 +6,14 @@ export type RoomStatus = "connecting" | "connected" | "reconnecting";
 
 export type Player = { id: string; name: string };
 
-export type SceneSummary = { id: string; name: string; mapId: string; gridOverride?: boolean; collections: string[] };
+export type SceneSummary = {
+  id: string;
+  name: string;
+  mapId: string;
+  gridOverride?: boolean;
+  collections: string[];
+  placedCount?: number;
+};
 
 export type MapSummary = { id: string; name: string; grid: Grid; collections: string[] };
 

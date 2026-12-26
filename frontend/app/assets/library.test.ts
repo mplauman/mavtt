@@ -1,0 +1,167 @@
+import { describe, expect, test } from "vitest";
+
+import { makeGrid, makeMap, makeScene, makeToken } from "@/test/fixtures";
+import { IDENTITY } from "../map/grid";
+import {
+  autoFitTokenTransform,
+  buildLibraryItems,
+  bulkCollectionChanges,
+  bulkDeleteSummary,
+  filterLibraryItems,
+  rangeSelectKeys,
+  resizedTokenFit,
+  selectionCollections,
+} from "./library";
+
+const TOKENS = [
+  makeToken({
+    id: "1",
+    name: "Goblin",
+    width: 1,
+    height: 1,
+    variants: [
+      { id: "10", imageId: "aa", transform: [100, 0, 0, 0, 100, 0, 0, 0, 1] },
+      { id: "11", imageId: "bb", transform: [80, 0, 10, 0, 80, 10, 0, 0, 1] },
+    ],
+    collections: ["Monsters", "Forest"],
+  }),
+  makeToken({
+    id: "2",
+    name: "Dragon",
+    width: 2,
+    height: 2,
+    collections: [],
+  }),
+];
+
+const MAPS = [
+  makeMap({ id: "m1", name: "Tavern", grid: makeGrid(), collections: ["Town"] }),
+  makeMap({ id: "m2", name: "Cave", grid: makeGrid(), collections: [] }),
+];
+
+const SCENES = [
+  makeScene({ id: "s1", name: "Tavern Night", mapId: "m1", collections: ["Town"], placedCount: 3 }),
+  makeScene({ id: "s2", name: "Empty Room", mapId: "m1", collections: [], placedCount: 0 }),
+];
+
+const usage = (tokenId: string) =>
+  tokenId === "1" ? { placements: 2, scenes: 1 } : { placements: 0, scenes: 0 };
+
+describe("buildLibraryItems & filterLibraryItems", () => {
+  const items = buildLibraryItems({ tokens: TOKENS, maps: MAPS, scenes: SCENES, tokenUsage: usage });
+
+  test("builds unified items with usage and variant subtitles", () => {
+    expect(items.map((i) => [i.kind, i.name, i.subtitle, i.unused])).toEqual([
+      ["token", "Goblin", "1×1 · 2 variants", false],
+      ["token", "Dragon", "2×2", true],
+      ["map", "Tavern", "2 scenes", false],
+      ["map", "Cave", "No scenes", true],
+      ["scene", "Tavern Night", "3 tokens", false],
+      ["scene", "Empty Room", "Empty", true],
+    ]);
+  });
+
+  test("filters by kind, status, collection, query, and sort", () => {
+    expect(filterLibraryItems(items, { kind: "token" }).map((i) => i.name)).toEqual(["Goblin", "Dragon"]);
+    expect(filterLibraryItems(items, { status: "untagged" }).map((i) => i.name)).toEqual([
+      "Dragon",
+      "Cave",
+      "Empty Room",
+    ]);
+    expect(filterLibraryItems(items, { status: "unused" }).map((i) => i.name)).toEqual([
+      "Dragon",
+      "Cave",
+      "Empty Room",
+    ]);
+    expect(filterLibraryItems(items, { collection: "town" }).map((i) => i.name)).toEqual([
+      "Tavern",
+      "Tavern Night",
+    ]);
+    expect(filterLibraryItems(items, { query: "gob", sort: "name-asc" }).map((i) => i.name)).toEqual(["Goblin"]);
+    expect(filterLibraryItems(items, { kind: "token", sort: "name-asc" }).map((i) => i.name)).toEqual([
+      "Dragon",
+      "Goblin",
+    ]);
+    expect(filterLibraryItems(items, { kind: "token", sort: "name-desc" }).map((i) => i.name)).toEqual([
+      "Goblin",
+      "Dragon",
+    ]);
+  });
+});
+
+describe("bulkCollectionChanges", () => {
+  const items = buildLibraryItems({ tokens: TOKENS, maps: MAPS, scenes: SCENES, tokenUsage: usage });
+
+  test("adds a tag non-destructively while preserving existing tags", () => {
+    const delta = bulkCollectionChanges(items.slice(0, 3), { add: "Session 4" });
+    expect(delta.tokenUpdates).toEqual([
+      { id: "1", collections: ["Monsters", "Forest", "Session 4"] },
+      { id: "2", collections: ["Session 4"] },
+    ]);
+    expect(delta.mapUpdates).toEqual([{ id: "m1", collections: ["Town", "Session 4"] }]);
+    expect(delta.sceneUpdates).toEqual([]);
+  });
+
+  test("skips items that already have the tag case-insensitively", () => {
+    const delta = bulkCollectionChanges([items[0]], { add: "monsters" });
+    expect(delta.tokenUpdates).toEqual([]);
+  });
+
+  test("removes a tag case-insensitively only from items that have it", () => {
+    const delta = bulkCollectionChanges(items, { remove: "town" });
+    expect(delta.tokenUpdates).toEqual([]);
+    expect(delta.mapUpdates).toEqual([{ id: "m1", collections: [] }]);
+    expect(delta.sceneUpdates).toEqual([{ id: "s1", collections: [] }]);
+  });
+
+  test("selectionCollections lists sorted unique tags across selection", () => {
+    expect(selectionCollections([items[0], items[2], items[4]])).toEqual(["Forest", "Monsters", "Town"]);
+  });
+});
+
+describe("resizedTokenFit", () => {
+  test("scales variant transforms proportionally to preserve framing across sizes", () => {
+    const fit = resizedTokenFit(TOKENS[0], 2);
+    expect(fit.width).toBe(2);
+    expect(fit.height).toBe(2);
+    expect(fit.fits).toEqual([
+      { variantId: "10", transform: [50, 0, 0, 0, 50, 0, 0, 0, 1] },
+      { variantId: "11", transform: [40, 0, 10, 0, 40, 10, 0, 0, 1] },
+    ]);
+  });
+});
+
+describe("bulkDeleteSummary", () => {
+  const items = buildLibraryItems({ tokens: TOKENS, maps: MAPS, scenes: SCENES, tokenUsage: usage });
+
+  test("summarizes counts across tokens, maps, and scenes", () => {
+    expect(bulkDeleteSummary([items[0], items[2], items[5]], usage)).toEqual({
+      tokens: 1,
+      maps: 1,
+      scenes: 1,
+      placements: 2,
+      affectedScenes: 3,
+    });
+  });
+});
+
+describe("rangeSelectKeys", () => {
+  test("selects contiguous range regardless of direction", () => {
+    const keys = ["a", "b", "c", "d", "e"];
+    expect([...rangeSelectKeys(keys, "b", "d", new Set(["b"]))]).toEqual(["b", "c", "d"]);
+    expect([...rangeSelectKeys(keys, "d", "b", new Set(["d"]))]).toEqual(["d", "b", "c"]);
+  });
+});
+
+describe("autoFitTokenTransform", () => {
+  test("falls back to identity when size is null", () => {
+    expect(autoFitTokenTransform(null, 1)).toEqual(IDENTITY);
+  });
+
+  test("produces an invertible transform for valid image dimensions", () => {
+    const matrix = autoFitTokenTransform({ width: 200, height: 100 }, 1);
+    expect(matrix[0]).toBeGreaterThan(0);
+    expect(matrix[4]).toBe(matrix[0]);
+    expect(matrix[8]).toBe(1);
+  });
+});

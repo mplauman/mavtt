@@ -115,6 +115,7 @@ const toSummary = (scene: Scene): SceneSummary => ({
   mapId: scene.map ? toHex(scene.map.id) : "",
   gridOverride: scene.gridOverride,
   collections: [...scene.collections],
+  placedCount: scene.placed.length,
 });
 
 const toMapSummary = (map: MapAsset): MapSummary => ({

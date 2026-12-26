@@ -290,8 +290,12 @@ closes every connection.
 
 ## Frontend
 
-The [frontend](../frontend/app/page.tsx) is a single page showing the
-[room](../frontend/app/room/room-view.tsx), rendered in the browser only. UI is built from shadcn/ui components in
+The frontend is built as a Next.js static export (`output: 'export'`,
+`trailingSlash: true`) with two pages: the live-play table at
+[`/`](../frontend/app/page.tsx) ([`RoomView`](../frontend/app/room/room-view.tsx))
+and the standalone asset manager at [`/assets/`](../frontend/app/assets/page.tsx)
+([`AssetManager`](../frontend/app/assets/asset-manager.tsx)), both rendered in the
+browser only. UI is built from shadcn/ui components in
 [`components/ui/`](../frontend/components/ui), styled with Tailwind
 ([decision](decisions/2026-12-12-ui-components.md)).
 
@@ -351,10 +355,24 @@ The [frontend](../frontend/app/page.tsx) is a single page showing the
   collections immediately without fetching full-resolution images. A token with
   several variants also shows their count, which opens a flyout listing them;
   removing one asks to confirm the same way.
+  A small header link opens `/assets/` in a new tab.
   [`assets.ts`](../frontend/app/rail/assets.ts) holds the scene, map and
   token drag types, kept apart from desktop file drops, names assets after
   their files, and guesses capitalized English token names from filenames;
   [`tokens.ts`](../frontend/app/rail/tokens.ts) uploads dropped images
+- [`AssetManager`](../frontend/app/assets/asset-manager.tsx), served at
+  `/assets/` ([decision](decisions/2026-12-26-asset-manager.md)), connects to
+  `/api/ws` via [`useAssetSession`](../frontend/app/assets/use-asset-session.ts)
+  without calling `Join` (no name prompt or Party Pill presence). It presents
+  tokens, maps, and scenes in a filterable photo-style gallery (`All`,
+  `Tokens`, `Maps`, `Scenes`, `Untagged`, `Unused`, collection chips, sort, and
+  search via [`search.ts`](../frontend/app/rail/search.ts)), supports
+  non-blocking bulk map/token uploads (auto-fitting tokens at `1×1` via
+  [`library.ts`](../frontend/app/assets/library.ts)), Google Photos-style
+  click-to-inspect vs. checkbox/Shift-click multi-selection, bulk collection
+  updates, bulk token resizing, bulk deletion, and per-item editing in
+  [`AssetDetailDialog`](../frontend/app/assets/asset-detail-dialog.tsx),
+  `AlignDialog`, and `TokenDialog`
 - [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
   token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
   Confirm wait for the preview to load): edit each token's guessed name, pick a

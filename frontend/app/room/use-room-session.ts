@@ -16,6 +16,7 @@ import { type Grid } from "../map/grid";
 import { type NewScene } from "../map/map-view";
 import { type Ripple, activeRipples } from "../map/ripple";
 import { FOG_GROW_KEY, FOG_SHRINK_KEY, typing, useTool } from "../tools/tools";
+import { reloadForProtocol } from "./protocol";
 import {
   type MapSummary,
   type NewToken,
@@ -30,24 +31,13 @@ import {
   type TokenSummary,
   connectRoom,
 } from "./room";
-import { canEditFog, DEFAULT_VIEW, type View } from "./view";
-
-const RELOADED_KEY = "mavtt:reloaded-for-protocol";
+import { DEFAULT_VIEW, type View, canEditFog } from "./view";
 
 export const TOGGLE_GRID_KEY = "g";
 
 export const UNDO_KEY = "z";
 
 export const SEARCH_KEY = "/";
-
-function reloadForProtocol(serverVersion: number, reload: () => void): boolean {
-  if (sessionStorage.getItem(RELOADED_KEY) === String(serverVersion)) {
-    return false;
-  }
-  sessionStorage.setItem(RELOADED_KEY, String(serverVersion));
-  reload();
-  return true;
-}
 
 /**
  * Manages the WebSocket room connection, authoritative room state, global room

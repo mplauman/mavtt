@@ -1,12 +1,12 @@
 "use client";
 
 import { cn } from "cn";
-import { PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
+import { ImagesIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { mapThumbUrl, tokenThumbUrl } from "../api";
 import { useFileDrag } from "../drop/file-drag";
@@ -153,7 +153,7 @@ export function AssetRail({
         onDragLeave={actions.onDragLeave}
         onDrop={actions.onDrop}
       >
-        <div className={cn("flex w-full items-center gap-1", open ? "justify-between" : "justify-end")}>
+        <div className={cn("flex w-full flex-wrap items-center gap-1", open ? "justify-between" : "justify-end")}>
           <FocusMenu
             focus={effectiveFocus}
             open={open}
@@ -169,16 +169,32 @@ export function AssetRail({
             collections={collections}
             onSelect={chooseFocus}
           />
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={expanded ? "Collapse Asset Rail" : "Expand Asset Rail"}
-            aria-expanded={expanded}
-            className="shrink-0"
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
-          </Button>
+          <div className="flex items-center gap-1">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <a
+                  href="/assets/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open Asset Manager"
+                  className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                >
+                  <ImagesIcon />
+                </a>
+              </TooltipTrigger>
+              <TooltipContent side="left">Manage assets</TooltipContent>
+            </Tooltip>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={expanded ? "Collapse Asset Rail" : "Expand Asset Rail"}
+              aria-expanded={expanded}
+              className="shrink-0"
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
+            </Button>
+          </div>
         </div>
         {importing && (
           <p

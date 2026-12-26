@@ -34,6 +34,14 @@ const SCENES = [
   { id: "2", name: "", mapId: "bb", collections: [] },
 ];
 
+test("provides a link to open the asset manager in a new tab", () => {
+  render(<AssetRail scenes={SCENES} current={null} />);
+  const link = screen.getByRole("link", { name: "Open Asset Manager" });
+  expect(link).toHaveAttribute("href", "/assets/");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
 test("lists the scenes with their maps, marking the current one", () => {
   render(<AssetRail scenes={SCENES} current="2" />);
   openSection("Scenes");

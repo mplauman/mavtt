@@ -15,6 +15,19 @@ async fn root_serves_index_html() {
 }
 
 #[tokio::test]
+async fn assets_serves_index_html_and_redirects_trailing_slash() {
+    let (router, _, _data) = app();
+    let reply = send(&router, get("/assets/")).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let body = String::from_utf8(reply.body).unwrap();
+    assert!(body.contains("fixture assets"), "unexpected body: {body}");
+
+    let redirect = send(&router, get("/assets")).await;
+    assert_eq!(redirect.status, StatusCode::TEMPORARY_REDIRECT);
+    assert_eq!(redirect.headers["location"], "/assets/");
+}
+
+#[tokio::test]
 async fn unknown_path_is_not_found() {
     let reply = send(&app().0, get("/does-not-exist")).await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND);

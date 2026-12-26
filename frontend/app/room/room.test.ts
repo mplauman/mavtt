@@ -510,8 +510,8 @@ test("reports the snapshot's scenes and which is current", () => {
 
   expect(events.onScenes).toHaveBeenLastCalledWith(
     [
-      { id: "1", name: "Town", mapId: HEX, gridOverride: false, collections: [] },
-      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false, collections: [] },
+      { id: "1", name: "Town", mapId: HEX, gridOverride: false, collections: [], placedCount: 0 },
+      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false, collections: [], placedCount: 0 },
     ],
     "2",
   );
@@ -530,8 +530,8 @@ test("adds new scenes without changing the map", () => {
   expect(events.onScenes).toHaveBeenCalledTimes(2);
   expect(events.onScenes).toHaveBeenLastCalledWith(
     [
-      { id: "1", name: "", mapId: HEX, gridOverride: false, collections: [] },
-      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false, collections: [] },
+      { id: "1", name: "", mapId: HEX, gridOverride: false, collections: [], placedCount: 0 },
+      { id: "2", name: "Caves", mapId: "cd".repeat(32), gridOverride: false, collections: [], placedCount: 0 },
     ],
     "1",
   );
@@ -1157,7 +1157,10 @@ test("deletes scenes, leaving no scene when the current one goes", () => {
   expect(latest().library).toEqual([{ case: "deleteScene", sceneId: BigInt(2) }]);
 
   latest().receive(sceneDeleted(BigInt(2)));
-  expect(events.onScenes).toHaveBeenLastCalledWith([{ id: "1", name: "", mapId: toHex(ID), gridOverride: false, collections: [] }], "1");
+  expect(events.onScenes).toHaveBeenLastCalledWith(
+    [{ id: "1", name: "", mapId: toHex(ID), gridOverride: false, collections: [], placedCount: 1 }],
+    "1",
+  );
 
   events.onMap.mockClear();
   latest().receive(sceneDeleted(BigInt(1)));

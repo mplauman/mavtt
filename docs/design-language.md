@@ -45,7 +45,13 @@ follows from that.
   Tokens each sit under a **section heading** that opens or closes them;
   Tokens starts open, the others closed
   ([decision](decisions/2026-12-18-maps-as-assets.md)). Drag an asset onto the
-  canvas to use it.
+  canvas to use it. A small header link opens the Asset Manager in a new tab.
+- **Asset Manager (`/assets/`)**: a separate full-page photo-library gallery
+  for bulk upkeep outside live play
+  ([decision](decisions/2026-12-26-asset-manager.md)). Uses standard scrollable
+  HTML controls for filtering (`All`, `Tokens`, `Maps`, `Scenes`, `Untagged`,
+  `Unused`, collections, search), non-blocking bulk uploads, multi-select bulk
+  actions (collections, resize, delete), and item detail editing.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
 - **Alignment dialog**: opens after dropping new maps, to line each one's grid

@@ -9,23 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Local views (`player` / `gm`)**
-  - Outcome: each browser picks a local `View` (`"player"` or `"gm"`, modeled as
-    an extensible enum/union rather than a boolean so future views like
-    `"observer"` or `"trusted"` fit cleanly) via a `GM` checkbox in
-    `NamePrompt` (unchecked / `"player"` by default, saved in `localStorage`
-    alongside the name)—laying the groundwork for hidden tokens and fog of war
-    without server-side roles, auth, or extra HUD chrome
-  - Work: add `View` type, `localStorage` persistence, and capability helpers in
-    `frontend/app/room/view.ts`; add a `GM` checkbox beside the name input in
-    `frontend/app/name/name-prompt.tsx` and wire the selected `View` into
-    `RoomView`; add frontend tests and update `README.md` (rewording the
-    "Participant roles" non-goal to note local views without server-enforced
-    permissions), `docs/architecture.md`, and `docs/design-language.md`
-  - Decisions: local honour-system view only (no passwords or server-side
-    permissions); `View` is an enum/union (`"player" | "gm"`), not a boolean;
-    chosen via a `GM` checkbox in `NamePrompt` (default `"player"`, saved in
-    `localStorage`, no mid-session HUD switcher)
 - [x] **Hidden placed tokens**
   - Outcome: placed tokens on a scene can be toggled `hidden` from an
     overlay hide/show icon (`Eye`/`EyeOff`) over the token in `"gm"` view (like
@@ -74,6 +57,23 @@ decisions it needs before the work starts.
     synced directly without baking for now (clearing stroke history on Cover all
     / Reveal all); brush radius representation (map pixels vs. grid-relative
     units) and whether new scenes start clear or fully covered by default
+- [x] **Dedicated asset manager (`/assets/`)**
+  - Outcome: a separate photo-library page at `/assets/` (opened in a new tab
+    from `AssetRail`) for bulk import and long-term upkeep outside live play,
+    connecting to `/api/ws` without `Join`; supports type/status/collection
+    filtering, search, non-blocking bulk uploads, Google Photos-style click vs.
+    checkbox/Shift-click selection, bulk collection tagging, bulk token
+    resizing, bulk deletion, and item detail/framing/grid editing
+  - Work: enable `trailingSlash: true` in `frontend/next.config.ts`; add
+    `/assets/` entry link in `frontend/app/rail/asset-rail.tsx`; build
+    `frontend/app/assets/` (`page.tsx`, `client-assets.tsx`,
+    `asset-manager.tsx`, `asset-detail-dialog.tsx`, `use-asset-session.ts`,
+    `library.ts`); add unit, component, and backend static-routing tests;
+    record decision in `docs/decisions/2026-12-26-asset-manager.md` and update
+    `docs/architecture.md` and `docs/design-language.md`
+  - Decisions: separate `/assets/` URL keeping `AssetRail` intact on `/`;
+    photo-library gallery with Google Photos click-to-edit vs. selection mode;
+    non-blocking bulk uploads (`1×1` auto-fit tokens, ML-estimated maps)
 
 ## Inbox
 
@@ -84,9 +84,6 @@ simple placeholders. Fuller designs live in [proposals](proposals/).
 - Maybe in the future: sign in with web credentials (Google, etc.). Probably
   never; it's just friends for now, and likely a lot of backend work (OAuth,
   sessions)
-- A pop-out asset manager for upkeep the Asset Rail shouldn't carry: bulk
-  editing, detailed variant and metadata editing, cleanup. The rail only
-  needs entry points into it
 - Auto-alignment flywheel follow-ups:
   - Read-only training manifest HTTP API on `backend/` exporting stored maps
     (`grid`, `estimated_transform`, `grid_edited`, image hash) for `ml/`
