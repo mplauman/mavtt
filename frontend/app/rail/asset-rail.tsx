@@ -146,14 +146,14 @@ export function AssetRail({
         aria-label="Asset Rail"
         className={cn(
           "pointer-events-auto absolute top-0 right-0 bottom-0 flex flex-col items-end gap-2 bg-background/80 p-2 shadow-md ring-1 ring-foreground/10 backdrop-blur-sm",
-          open ? "w-64" : "w-20",
+          open ? "w-64" : "w-28",
           actions.over && "ring-2 ring-primary",
         )}
         onDragOver={actions.onDragOver}
         onDragLeave={actions.onDragLeave}
         onDrop={actions.onDrop}
       >
-        <div className={cn("flex w-full flex-wrap items-center gap-1", open ? "justify-between" : "justify-end")}>
+        <div className="flex w-full items-center justify-between gap-1">
           <FocusMenu
             focus={effectiveFocus}
             open={open}

@@ -73,7 +73,7 @@ export function FocusMenu({
           variant={active ? "secondary" : "ghost"}
           size={open ? "sm" : "icon-sm"}
           aria-label={`Focus tokens: ${label}`}
-          className={cn("min-w-0", open && "max-w-44 justify-start")}
+          className={cn("min-w-0", open && "max-w-40 justify-start")}
         >
           <ListFilterIcon />
           {open && <span className="truncate">{label}</span>}
