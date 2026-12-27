@@ -85,6 +85,7 @@ export function createFogMistFilter(): FogMistFilter | null {
     vertex: defaultFilterVert,
     fragment: FOG_MIST_FRAGMENT,
     name: "fog-mist-filter",
+    preferredFragmentPrecision: "highp",
   });
   const fogMistUniforms = new UniformGroup({
     uCamera: { value: new Float32Array([0, 0, 1, 0]), type: "vec4<f32>" },

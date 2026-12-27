@@ -51,6 +51,7 @@ test("useFogMistFilter creates a world-space Perlin filter, updates camera/alpha
 
   expect(result.current).toHaveLength(1);
   expect(state.created).toHaveLength(1);
+  expect(state.created[0].glProgram).toMatchObject({ preferredFragmentPrecision: "highp" });
   expect(FOG_MIST_FRAGMENT).toContain("perlin");
   expect(state.created[0].resources.fogMistUniforms.uniforms.uCamera).toEqual(new Float32Array([120, 80, 1.5, 0]));
   expect(state.created[0].resources.fogMistUniforms.uniforms.uAlpha).toBe(0.55);
