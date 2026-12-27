@@ -11,7 +11,7 @@ import { type TokenShape, footprintCorners, onFootprint, placedMatrix, touchesRe
 import { type Ruler, rulerLabel } from "./ruler";
 
 export const DELETE_KEYS = ["Delete", "Backspace"];
-export const TOGGLE_HIDDEN_KEY = "h";
+export const TOGGLE_HIDDEN_KEY = "v";
 
 type HeldToken = {
   id: string;
@@ -28,19 +28,17 @@ type UseMapInteractionOptions = {
   grid: Grid | null;
   tokens: TokenSummary[];
   placed: Placed[];
-  getCameraScale: () => number;
+  viewportCenter?: Point | null;
   cameraState: Camera | null;
   tool: Tool;
   locked: boolean;
   dragging: boolean;
-  pullHere: boolean;
   canSeeHidden: boolean;
   canEditFog: boolean;
   fog: FogState;
   fogReveal: boolean;
   fogRadius: number;
-  onRipple?: (point: Point) => void;
-  onPullHere?: (at: Point, scale: number) => void;
+  fogPreview?: boolean;
   onMoveTokens?: (moves: TokenMove[], done: boolean) => void;
   onRemoveTokens?: (placedIds: string[]) => void;
   onSetTokensHidden?: (placedIds: string[], hidden: boolean) => void;
@@ -54,19 +52,17 @@ export function useMapInteraction({
   grid,
   tokens,
   placed,
-  getCameraScale,
+  viewportCenter = null,
   cameraState,
   tool,
   locked,
   dragging,
-  pullHere,
   canSeeHidden,
   canEditFog,
   fog,
   fogReveal,
   fogRadius,
-  onRipple,
-  onPullHere,
+  fogPreview = false,
   onMoveTokens,
   onRemoveTokens,
   onSetTokensHidden,
@@ -122,12 +118,11 @@ export function useMapInteraction({
 
   const grab = (at: Point, keys: Keys) => {
     if (!shown || !grid) return false;
-    if (tool === "ping" || pullHere) return false;
     if (tool === "fog" && canEditFog) {
       setBrushAt(at);
       setDraftStroke({
         id: "draft",
-        reveal: keys.shift ? !fogReveal : fogReveal,
+        reveal: fogReveal,
         radius: fogRadius,
         points: [at],
       });
@@ -209,11 +204,7 @@ export function useMapInteraction({
 
   const hover = useCallback(
     (at: Point | null) => {
-      if (tool === "fog" && canEditFog && shown && !locked && !dragging) {
-        setBrushAt(at);
-      } else {
-        setBrushAt(null);
-      }
+      setBrushAt(canEditFog && shown && !locked && !dragging ? at : null);
       if (!at || !canSeeHidden || !shown || !grid || locked || dragging || tool !== "move") {
         setHoveredId(null);
         return;
@@ -250,15 +241,7 @@ export function useMapInteraction({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [locked, selected, canSeeHidden, visiblePlaced, onRemoveTokens, onSetTokensHidden]);
 
-  const tap = (at: Point, keys: Keys) => {
-    if (pullHere) {
-      onPullHere?.(at, getCameraScale());
-      return;
-    }
-    if (tool === "ping") {
-      onRipple?.(at);
-      return;
-    }
+  const tap = (_at: Point, keys: Keys) => {
     if (tool === "fog") return;
     if (!keys.shift) select([]);
   };
@@ -312,10 +295,15 @@ export function useMapInteraction({
     [fog, draftStroke],
   );
 
+  const previewAt = brushAt ?? viewportCenter;
   const fogBrush =
-    tool === "fog" && canEditFog && shown
-      ? { radius: fogRadius, reveal: draftStroke?.reveal ?? fogReveal, at: brushAt }
-      : null;
+    !canEditFog || !shown || locked || dragging
+      ? null
+      : tool === "fog"
+        ? { radius: fogRadius, reveal: draftStroke?.reveal ?? fogReveal, at: brushAt }
+        : fogPreview && previewAt
+          ? { radius: fogRadius, reveal: true, at: previewAt }
+          : null;
 
   const clearHovered = (id: string) => {
     if (hoveredId === id) setHoveredId(null);

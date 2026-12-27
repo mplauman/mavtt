@@ -831,7 +831,7 @@ test("player view omits hidden tokens from drawing, hit-testing, and marquee sel
   expect(screen.queryByRole("button", { name: /token/ })).toBeNull();
 });
 
-test("gm view draws hidden tokens and toggles them via overlay button and H hotkey", async () => {
+test("gm view draws hidden tokens and toggles them via overlay button and V hotkey", async () => {
   fetch.mockResolvedValue(new Response("12345"));
   const onSetTokensHidden = vi.fn();
   const placed = [
@@ -866,7 +866,7 @@ test("gm view draws hidden tokens and toggles them via overlay button and H hotk
 
   click({ x: 144, y: 48 });
   click({ x: 336, y: 48 }, SHIFT);
-  fireEvent.keyDown(window, { key: "h" });
+  fireEvent.keyDown(window, { key: "v" });
   expect(onSetTokensHidden).toHaveBeenLastCalledWith(["7", "8"], true);
 });
 
@@ -899,6 +899,7 @@ test("player view omits tokens covered by fog, and fog tool paints strokes in gm
       canSeeHidden
       canEditFog
       tool="fog"
+      fogReveal={false}
       fogRadius={32}
       onAddFogStroke={onAddFogStroke}
     />,
@@ -922,7 +923,7 @@ test("player view omits tokens covered by fog, and fog tool paints strokes in gm
   });
 });
 
-test("Shift+drag in fog mode inverts fogReveal for the draft stroke and clears it on release", async () => {
+test("fogReveal controls cover vs reveal strokes even while Shift is held", async () => {
   fetch.mockResolvedValue(new Response("12345"));
   const onAddFogStroke = vi.fn();
   render(
@@ -943,7 +944,7 @@ test("Shift+drag in fog mode inverts fogReveal for the draft stroke and clears i
   act(() => {
     grabs.onGrab!({ x: 200, y: 60 }, SHIFT);
   });
-  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toMatchObject({ reveal: true, radius: 32 });
+  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toMatchObject({ reveal: false, radius: 32 });
   expect(JSON.parse(canvas.getAttribute("data-fog")!).strokes).toHaveLength(1);
 
   act(() => {
@@ -954,15 +955,35 @@ test("Shift+drag in fog mode inverts fogReveal for the draft stroke and clears i
   });
 
   expect(JSON.parse(canvas.getAttribute("data-fog")!).strokes).toEqual([]);
-  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toMatchObject({ reveal: false });
   expect(onAddFogStroke).toHaveBeenCalledWith({
-    reveal: true,
+    reveal: false,
     radius: 32,
     points: [
       { x: 200, y: 60 },
       { x: 260, y: 60 },
     ],
   });
+});
+
+test("fogPreview displays the fog brush ring at the cursor outside fog mode", async () => {
+  fetch.mockResolvedValue(new Response("12345"));
+  const { rerender } = render(
+    <MapView mapId="ab12" grid={ALIGNED} canSeeHidden canEditFog fogRadius={48} fogPreview={false} />,
+  );
+  const canvas = await screen.findByTestId("canvas");
+  await vi.waitFor(() => expect(canvas).toHaveAttribute("data-size", "5"));
+  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toBeNull();
+
+  act(() => grabs.onHover!({ x: 210, y: 90 }));
+  rerender(<MapView mapId="ab12" grid={ALIGNED} canSeeHidden canEditFog fogRadius={60} fogPreview />);
+  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toEqual({
+    radius: 60,
+    reveal: true,
+    at: { x: 210, y: 90 },
+  });
+
+  rerender(<MapView mapId="ab12" grid={ALIGNED} canSeeHidden canEditFog fogRadius={60} fogPreview={false} />);
+  expect(JSON.parse(canvas.getAttribute("data-fog-brush")!)).toBeNull();
 });
 
 test("selecting a token that becomes fog-covered in player view drops it from selection", async () => {

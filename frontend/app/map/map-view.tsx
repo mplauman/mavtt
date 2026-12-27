@@ -1,7 +1,7 @@
 "use client";
 
 import { EyeIcon, EyeOffIcon } from "lucide-react";
-import { type DragEvent as ReactDragEvent, useCallback, useRef, useState } from "react";
+import { type DragEvent as ReactDragEvent, useCallback, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useFileDrag } from "../drop/file-drag";
@@ -28,8 +28,6 @@ type Props = {
   onRipple?: (point: Point) => void;
   onExpireRipples?: (now: number) => void;
   pull?: (Camera & { id: number }) | null;
-  pullHere?: boolean;
-  onPullHere?: (at: Point, scale: number) => void;
   onViewChange?: (view: Camera) => void;
   onCreateScenes?: (scenes: NewScene[]) => void;
   onShowScene?: (id: string) => void;
@@ -44,6 +42,7 @@ type Props = {
   fog?: FogState;
   fogReveal?: boolean;
   fogRadius?: number;
+  fogPreview?: boolean;
   canEditFog?: boolean;
   onAddFogStroke?: (stroke: { reveal: boolean; radius: number; points: FogPoint[] }) => void;
   tool?: Tool;
@@ -57,8 +56,6 @@ export function MapView({
   onRipple,
   onExpireRipples,
   pull = null,
-  pullHere = false,
-  onPullHere,
   onViewChange,
   onCreateScenes,
   onShowScene,
@@ -71,8 +68,9 @@ export function MapView({
   onSetTokensHidden,
   canSeeHidden = false,
   fog = EMPTY_FOG,
-  fogReveal = false,
+  fogReveal = true,
   fogRadius = DEFAULT_FOG_RADIUS,
+  fogPreview = false,
   canEditFog = false,
   onAddFogStroke,
   tool = DEFAULT_TOOL,
@@ -88,6 +86,7 @@ export function MapView({
   const camera = useRef<Camera | null>(null);
   const [cameraState, setCameraState] = useState<Camera | null>(null);
   const viewSize = useRef<Size>({ width: 0, height: 0 });
+  const [viewSizeState, setViewSizeState] = useState<Size | null>(null);
   const reportView = useCallback(() => {
     if (camera.current && viewSize.current.width > 0 && viewSize.current.height > 0) {
       onViewChange?.(cameraCenter(camera.current, viewSize.current));
@@ -104,11 +103,18 @@ export function MapView({
   const onViewSize = useCallback(
     (size: Size) => {
       viewSize.current = size;
+      setViewSizeState(size);
       reportView();
     },
     [reportView],
   );
-  const getCameraScale = useCallback(() => camera.current?.scale ?? 1, []);
+  const viewportCenter = useMemo(() => {
+    if (!cameraState || !viewSizeState || viewSizeState.width <= 0 || viewSizeState.height <= 0) return null;
+    return screenToMap(cameraState, {
+      x: viewSizeState.width / 2,
+      y: viewSizeState.height / 2,
+    });
+  }, [cameraState, viewSizeState]);
 
   const {
     grab,
@@ -131,19 +137,17 @@ export function MapView({
     grid,
     tokens,
     placed,
-    getCameraScale,
+    viewportCenter,
     cameraState,
     tool,
     locked,
     dragging,
-    pullHere,
     canSeeHidden,
     canEditFog,
     fog,
     fogReveal,
     fogRadius,
-    onRipple,
-    onPullHere,
+    fogPreview,
     onMoveTokens,
     onRemoveTokens,
     onSetTokensHidden,
@@ -200,7 +204,7 @@ export function MapView({
           onTap={tap}
           onHover={hover}
           ruler={measured}
-          crosshair={tool === "ruler" || tool === "ping" || tool === "fog" || pullHere}
+          crosshair={tool === "ruler" || tool === "fog"}
           outlines={outlines}
           marquee={marquee}
           fog={renderedFog}

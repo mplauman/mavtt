@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 
-export type Tool = "move" | "ruler" | "ping" | "fog";
+export type Tool = "move" | "ruler" | "fog";
 
 export const DEFAULT_TOOL: Tool = "move";
 
 export const RULER_KEY = "r";
 
-export const PING_KEY = "p";
-
 export const FOG_KEY = "f";
 
-export const FOG_SHRINK_KEY = "[";
+export const FOG_SHRINK_KEY = "a";
 
-export const FOG_GROW_KEY = "]";
+export const FOG_GROW_KEY = "q";
+
+export const FOG_PREVIEW_MS = 900;
 
 export const DEFAULT_TOOL_KEY = "Escape";
 
@@ -22,31 +22,44 @@ export const typing = (event: KeyboardEvent) =>
 
 const modified = (event: KeyboardEvent) => event.ctrlKey || event.metaKey || event.altKey;
 
+type HeldTool = { tool: "ruler" } | { tool: "fog"; reveal: boolean };
+
 export function useTool(
   enabled: boolean = true,
   fogEnabled: boolean = false,
-): { chosen: Tool; active: Tool; choose: (tool: Tool) => void } {
+): { chosen: Tool; active: Tool; fogReveal: boolean; choose: (tool: Tool) => void } {
   const [chosen, choose] = useState<Tool>(DEFAULT_TOOL);
-  const [held, setHeld] = useState(false);
+  const [held, setHeld] = useState<HeldTool | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (typing(event) || modified(event)) return;
-      if (event.key.toLowerCase() === RULER_KEY) setHeld(true);
-      else if (event.key.toLowerCase() === PING_KEY && !event.repeat) choose("ping");
-      else if (fogEnabled && event.key.toLowerCase() === FOG_KEY && !event.repeat) choose("fog");
-      else if (event.key === DEFAULT_TOOL_KEY) choose(DEFAULT_TOOL);
+      const key = event.key.toLowerCase();
+      if (event.key === DEFAULT_TOOL_KEY) {
+        setHeld(null);
+        choose(DEFAULT_TOOL);
+      } else if (key === RULER_KEY) {
+        setHeld((curr) => curr ?? { tool: "ruler" });
+      } else if (fogEnabled && key === FOG_KEY) {
+        const reveal = !event.shiftKey;
+        setHeld((curr) => curr ?? { tool: "fog", reveal });
+      }
     };
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() === RULER_KEY) setHeld(false);
+      const key = event.key.toLowerCase();
+      if (key === RULER_KEY) {
+        setHeld((curr) => (curr?.tool === "ruler" ? null : curr));
+      } else if (key === FOG_KEY) {
+        setHeld((curr) => (curr?.tool === "fog" ? null : curr));
+      }
     };
-    const onBlur = () => setHeld(false);
+    const onBlur = () => setHeld(null);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
-      setHeld(false);
+      setHeld(null);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -54,5 +67,8 @@ export function useTool(
   }, [enabled, fogEnabled]);
 
   const effectiveChosen = chosen === "fog" && !fogEnabled ? DEFAULT_TOOL : chosen;
-  return { chosen: effectiveChosen, active: enabled && held ? "ruler" : effectiveChosen, choose };
+  const effectiveHeld = held?.tool === "fog" && !fogEnabled ? null : held;
+  const active = enabled && effectiveHeld ? effectiveHeld.tool : effectiveChosen;
+  const fogReveal = effectiveHeld?.tool === "fog" ? effectiveHeld.reveal : true;
+  return { chosen: effectiveChosen, active, fogReveal, choose };
 }

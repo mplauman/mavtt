@@ -3,7 +3,6 @@
 import {
   CloudFogIcon,
   HandIcon,
-  RadioIcon,
   Redo2Icon,
   RulerIcon,
   SearchIcon,
@@ -19,20 +18,13 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { DEFAULT_FOG_RADIUS } from "../map/fog";
 import { AssetSearch } from "../rail/asset-search";
 import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
-import { FogPopover, PingPopover } from "./tool-popovers";
+import { FogPopover } from "./tool-popovers";
 import { type Tool } from "./tools";
-
-type PopoverTool = "ping" | "fog";
 
 const TOOLS: { tool: Tool; name: string; hotkey: string; Icon: typeof HandIcon }[] = [
   { tool: "move", name: "Move", hotkey: "Esc", Icon: HandIcon },
   { tool: "ruler", name: "Ruler", hotkey: "Hold R", Icon: RulerIcon },
-  { tool: "ping", name: "Ping", hotkey: "P", Icon: RadioIcon },
-  { tool: "fog", name: "Fog", hotkey: "F", Icon: CloudFogIcon },
 ];
-
-const popoverFor = (tool: Tool): PopoverTool | null =>
-  tool === "ping" || tool === "fog" ? tool : null;
 
 const undoKeys = () =>
   typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent)
@@ -52,11 +44,7 @@ type Props = {
   currentSceneId?: string | null;
   searchOpen?: boolean;
   onSearchOpenChange?: (open: boolean) => void;
-  pullHere?: boolean;
-  onPullHere?: () => void;
   fogEnabled?: boolean;
-  fogReveal?: boolean;
-  onFogRevealChange?: (reveal: boolean) => void;
   fogRadius?: number;
   onFogRadiusChange?: (radius: number) => void;
   onFogCoverAll?: () => void;
@@ -76,29 +64,17 @@ export function ToolDock({
   currentSceneId = null,
   searchOpen,
   onSearchOpenChange,
-  pullHere = false,
-  onPullHere,
   fogEnabled = false,
-  fogReveal = false,
-  onFogRevealChange,
   fogRadius = DEFAULT_FOG_RADIUS,
   onFogRadiusChange,
   onFogCoverAll,
   onFogRevealAll,
 }: Props) {
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
+  const [fogOpen, setFogOpen] = useState(false);
   const isSearchOpen = searchOpen ?? localSearchOpen;
   const setSearchOpen = onSearchOpenChange ?? setLocalSearchOpen;
-  const [openTool, setOpenTool] = useState<PopoverTool | null>(() => popoverFor(active));
-  const [prevActive, setPrevActive] = useState(active);
-  if (prevActive !== active) {
-    setPrevActive(active);
-    setOpenTool(popoverFor(active));
-  }
   const keys = undoKeys();
-  const visibleTools = TOOLS.filter(({ tool }) => tool !== "fog" || fogEnabled);
-  const setPopoverOpen = (tool: PopoverTool, open: boolean) =>
-    setOpenTool(open ? tool : null);
 
   return (
     <TooltipProvider>
@@ -111,65 +87,40 @@ export function ToolDock({
           value={active}
           onValueChange={(value) => value && onChoose(value as Tool)}
         >
-          {visibleTools.map(({ tool, name, hotkey, Icon }) => {
-            const hasPopover = popoverFor(tool);
-            const trigger = (
+          {TOOLS.map(({ tool, name, hotkey, Icon }) => (
+            <Tooltip key={tool}>
               <TooltipTrigger asChild>
-                <ToggleGroupItem
-                  value={tool}
-                  aria-label={name}
-                  onClick={() => {
-                    if (hasPopover && active === tool) {
-                      setOpenTool((curr) => (curr === hasPopover ? null : hasPopover));
-                    }
-                  }}
-                >
+                <ToggleGroupItem value={tool} aria-label={name}>
                   <Icon />
                 </ToggleGroupItem>
               </TooltipTrigger>
-            );
-            if (tool === "ping") {
-              return (
-                <PingPopover
-                  key={tool}
-                  open={openTool === "ping"}
-                  onOpenChange={(open) => setPopoverOpen("ping", open)}
-                  name={name}
-                  hotkey={hotkey}
-                  trigger={trigger}
-                  pullHere={pullHere}
-                  onPullHere={onPullHere}
-                />
-              );
-            }
-            if (tool === "fog") {
-              return (
-                <FogPopover
-                  key={tool}
-                  open={openTool === "fog"}
-                  onOpenChange={(open) => setPopoverOpen("fog", open)}
-                  name={name}
-                  hotkey={hotkey}
-                  trigger={trigger}
-                  fogReveal={fogReveal}
-                  onFogRevealChange={onFogRevealChange}
-                  fogRadius={fogRadius}
-                  onFogRadiusChange={onFogRadiusChange}
-                  onFogCoverAll={onFogCoverAll}
-                  onFogRevealAll={onFogRevealAll}
-                />
-              );
-            }
-            return (
-              <Tooltip key={tool}>
-                {trigger}
-                <TooltipContent side="right">
-                  {name} · {hotkey}
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
+              <TooltipContent side="right">
+                {name} · {hotkey}
+              </TooltipContent>
+            </Tooltip>
+          ))}
         </ToggleGroup>
+        {fogEnabled && (
+          <>
+            <div role="separator" className="mx-1 h-px bg-foreground/10" />
+            <FogPopover
+              open={fogOpen}
+              onOpenChange={setFogOpen}
+              fogRadius={fogRadius}
+              onFogRadiusChange={onFogRadiusChange}
+              onFogCoverAll={onFogCoverAll}
+              onFogRevealAll={onFogRevealAll}
+            >
+              <Button
+                variant={fogOpen || active === "fog" ? "default" : "ghost"}
+                size="icon"
+                aria-label="Fog"
+              >
+                <CloudFogIcon />
+              </Button>
+            </FogPopover>
+          </>
+        )}
         <div role="separator" className="mx-1 h-px bg-foreground/10" />
         <HoverCard openDelay={150} closeDelay={200}>
           <HoverCardTrigger asChild>

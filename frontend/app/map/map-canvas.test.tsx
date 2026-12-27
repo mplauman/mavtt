@@ -328,7 +328,7 @@ test("draws the selection's outlines and rectangle above the tokens", async () =
   expect(hasGraphics()).toBe(true);
 });
 
-test("0 resets the view unless locked or typing in a field", async () => {
+test("` resets the view unless locked or typing in a field", async () => {
   const onCameraChange = vi.fn();
   const image = new Blob(["a"]);
   const { container, rerender } = await act(async () =>
@@ -358,7 +358,7 @@ test("0 resets the view unless locked or typing in a field", async () => {
   fireEvent.pointerUp(surface, { pointerId: 1 });
   expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
 
-  fireEvent.keyDown(window, { key: "0" });
+  fireEvent.keyDown(window, { key: "`" });
   expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
 
   await act(async () =>
@@ -369,10 +369,10 @@ test("0 resets the view unless locked or typing in a field", async () => {
       </>,
     ),
   );
-  fireEvent.keyDown(screen.getByLabelText("Note"), { key: "0" });
+  fireEvent.keyDown(screen.getByLabelText("Note"), { key: "`" });
   expect(onCameraChange).toHaveBeenLastCalledWith({ x: 470, y: 290, scale: 1 });
 
-  fireEvent.keyDown(window, { key: "0" });
+  fireEvent.keyDown(window, { key: "`" });
   expect(onCameraChange).toHaveBeenLastCalledWith({ x: 450, y: 250, scale: 1 });
 });
 

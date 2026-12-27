@@ -40,85 +40,45 @@ test("search button opens the asset search flyout", () => {
   expect(screen.getByText("Goblin")).toBeInTheDocument();
 });
 
-test("ping tool opens flyout with instructions and Pull here button", () => {
-  const onChoose = vi.fn();
-  const onPullHere = vi.fn();
-  const { rerender } = render(<ToolDock active="move" onChoose={onChoose} onPullHere={onPullHere} />);
-
-  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
-  expect(onChoose).toHaveBeenCalledWith("ping");
-
-  rerender(<ToolDock active="ping" onChoose={onChoose} onPullHere={onPullHere} />);
-  expect(screen.getByText(/Click to ping, or double-click anytime/i)).toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole("button", { name: "Pull here" }));
-  expect(onPullHere).toHaveBeenCalledTimes(1);
-});
-
-test("fog tool is only shown when fogEnabled, and opens brush flyout", () => {
-  const onChoose = vi.fn();
-  const onFogRevealChange = vi.fn();
+test("fog menu is only shown when fogEnabled, and exposes cover all, reveal all, and brush size", () => {
   const onFogRadiusChange = vi.fn();
   const onFogCoverAll = vi.fn();
   const onFogRevealAll = vi.fn();
-  const { rerender } = render(<ToolDock active="move" onChoose={onChoose} />);
-  expect(screen.queryByRole("radio", { name: "Fog" })).toBeNull();
+  const { rerender } = render(<ToolDock active="move" onChoose={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Fog" })).toBeNull();
 
   rerender(
     <ToolDock
       active="move"
-      onChoose={onChoose}
+      onChoose={() => {}}
       fogEnabled
-      fogReveal={false}
-      onFogRevealChange={onFogRevealChange}
       fogRadius={64}
       onFogRadiusChange={onFogRadiusChange}
       onFogCoverAll={onFogCoverAll}
       onFogRevealAll={onFogRevealAll}
     />,
   );
-  fireEvent.click(screen.getByRole("radio", { name: "Fog" }));
-  expect(onChoose).toHaveBeenCalledWith("fog");
-
-  rerender(
-    <ToolDock
-      active="fog"
-      onChoose={onChoose}
-      fogEnabled
-      fogReveal={false}
-      onFogRevealChange={onFogRevealChange}
-      fogRadius={64}
-      onFogRadiusChange={onFogRadiusChange}
-      onFogCoverAll={onFogCoverAll}
-      onFogRevealAll={onFogRevealAll}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
-  expect(onFogRevealChange).toHaveBeenCalledWith(true);
-
+  fireEvent.click(screen.getByRole("button", { name: "Fog" }));
   fireEvent.change(screen.getByRole("slider", { name: "Fog brush size" }), { target: { value: "96" } });
   expect(onFogRadiusChange).toHaveBeenCalledWith(96);
 
   fireEvent.click(screen.getByRole("button", { name: "Cover all" }));
   expect(onFogCoverAll).toHaveBeenCalledTimes(1);
 
-  fireEvent.click(screen.getByRole("radio", { name: "Fog" }));
+  fireEvent.click(screen.getByRole("button", { name: "Fog" }));
   fireEvent.click(screen.getByRole("button", { name: "Reveal all" }));
   expect(onFogRevealAll).toHaveBeenCalledTimes(1);
 });
 
-test("clicking the active ping button toggles its popover, and switching away closes it", () => {
-  const { rerender } = render(<ToolDock active="ping" onChoose={() => {}} />);
-  expect(screen.getByRole("button", { name: "Pull here" })).toBeInTheDocument();
+test("clicking the Fog button toggles its popover", () => {
+  render(<ToolDock active="move" onChoose={() => {}} fogEnabled />);
+  expect(screen.queryByRole("button", { name: "Cover all" })).toBeNull();
 
-  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
-  expect(screen.queryByRole("button", { name: "Pull here" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Fog" }));
+  expect(screen.getByRole("button", { name: "Cover all" })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
-  expect(screen.getByRole("button", { name: "Pull here" })).toBeInTheDocument();
-
-  rerender(<ToolDock active="move" onChoose={() => {}} />);
-  expect(screen.queryByRole("button", { name: "Pull here" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Fog" }));
+  expect(screen.queryByRole("button", { name: "Cover all" })).toBeNull();
 });
 
 function RoomDockHarness() {

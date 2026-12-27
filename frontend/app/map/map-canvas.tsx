@@ -48,7 +48,7 @@ extend({ Container, Graphics, Sprite });
 
 export type DrawnToken = { id: string; src: string; matrix: Matrix; hidden?: boolean };
 
-export const RESET_VIEW_KEY = "0";
+export const RESET_VIEW_KEY = "`";
 
 export type Keys = { shift: boolean };
 

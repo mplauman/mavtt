@@ -14,8 +14,6 @@ const map = vi.hoisted(() => ({
   onRipple: null as ((point: Point) => void) | null,
   ripples: [] as Ripple[],
   pull: null as (Camera & { id: number }) | null,
-  pullHere: false,
-  onPullHere: null as ((at: Point, scale: number) => void) | null,
   onViewChange: null as ((view: Camera) => void) | null,
   grid: null as Grid | null,
   onShowScene: null as ((id: string) => void) | null,
@@ -28,6 +26,8 @@ const map = vi.hoisted(() => ({
   onRemoveTokens: null as ((placedIds: string[]) => void) | null,
   onSetTokensHidden: null as ((placedIds: string[], hidden: boolean) => void) | null,
   canSeeHidden: false,
+  fogReveal: true,
+  fogPreview: false,
   tool: undefined as string | undefined,
 }));
 vi.mock("../map/map-view", () => ({
@@ -37,8 +37,6 @@ vi.mock("../map/map-view", () => ({
     ripples = [],
     onRipple,
     pull = null,
-    pullHere = false,
-    onPullHere,
     onViewChange,
     onShowScene,
     onSceneFromMap,
@@ -50,6 +48,8 @@ vi.mock("../map/map-view", () => ({
     onRemoveTokens,
     onSetTokensHidden,
     canSeeHidden = false,
+    fogReveal = true,
+    fogPreview = false,
     tool,
   }: {
     mapId: string | null | undefined;
@@ -57,8 +57,6 @@ vi.mock("../map/map-view", () => ({
     ripples?: Ripple[];
     onRipple?: (point: Point) => void;
     pull?: (Camera & { id: number }) | null;
-    pullHere?: boolean;
-    onPullHere?: (at: Point, scale: number) => void;
     onViewChange?: (view: Camera) => void;
     onShowScene?: (id: string) => void;
     onSceneFromMap?: (mapId: string) => void;
@@ -70,18 +68,20 @@ vi.mock("../map/map-view", () => ({
     onRemoveTokens?: (placedIds: string[]) => void;
     onSetTokensHidden?: (placedIds: string[], hidden: boolean) => void;
     canSeeHidden?: boolean;
+    fogReveal?: boolean;
+    fogPreview?: boolean;
     tool?: string;
   }) => {
     map.onRemoveTokens = onRemoveTokens ?? null;
     map.onSetTokensHidden = onSetTokensHidden ?? null;
     map.canSeeHidden = canSeeHidden;
+    map.fogReveal = fogReveal;
+    map.fogPreview = fogPreview;
     map.tool = tool;
     map.grid = grid;
     map.ripples = ripples;
     map.onRipple = onRipple ?? null;
     map.pull = pull;
-    map.pullHere = pullHere;
-    map.onPullHere = onPullHere ?? null;
     map.onViewChange = onViewChange ?? null;
     map.onShowScene = onShowScene ?? null;
     map.onSceneFromMap = onSceneFromMap ?? null;
@@ -261,7 +261,7 @@ test("shows remote ripples, sends local ripples, and clears them on map change",
   expect(screen.getByTestId("map")).toHaveAttribute("data-ripples", "0");
 });
 
-test("forwards remote pulls and sends Pull here and per-player pulls", () => {
+test("forwards remote pulls and sends per-player pulls", () => {
   render(<RoomView />);
   fireEvent.change(screen.getByRole("textbox"), { target: { value: "Alice" } });
   fireEvent.submit(screen.getByRole("textbox").closest("form")!);
@@ -277,14 +277,6 @@ test("forwards remote pulls and sends Pull here and per-player pulls", () => {
   // Remote pull is forwarded to MapView.
   roomSays((r) => r.onPull({ x: 100, y: 200, scale: 1.5 }));
   expect(map.pull).toMatchObject({ x: 100, y: 200, scale: 1.5 });
-
-  // Pull here via Ping tool flyout.
-  fireEvent.click(screen.getByRole("radio", { name: "Ping" }));
-  fireEvent.click(screen.getByRole("button", { name: "Pull here" }));
-  expect(map.pullHere).toBe(true);
-  act(() => map.onPullHere?.({ x: 300, y: -50 }, 2));
-  expect(room.pull).toHaveBeenCalledWith({ x: 300, y: -50, scale: 2 });
-  expect(map.pullHere).toBe(false);
 
   // Per-player pull via PartyPill uses current viewport center.
   act(() => map.onViewChange?.({ x: 40, y: 50, scale: 0.75 }));
@@ -660,25 +652,76 @@ test("joining as GM enables hidden token visibility and forwards toggles to the 
   expect(room.setTokensHidden).toHaveBeenCalledWith(["7"], true);
 });
 
-test("pressing [ and ] adjusts the fog brush size only when GM and fog tool is active", () => {
+test("holding F enters temporary fog reveal, Shift+F covers, and first-pressed wins with R", () => {
   render(<RoomView />);
   fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
   joinAs("Ana");
 
+  expect(map.tool).toBe("move");
+
+  // Hold F -> reveal fog until released.
   fireEvent.keyDown(window, { key: "f" });
   expect(map.tool).toBe("fog");
+  expect(map.fogReveal).toBe(true);
+  // Pressing R while F is held is ignored (first-pressed wins).
+  fireEvent.keyDown(window, { key: "r" });
+  expect(map.tool).toBe("fog");
+  fireEvent.keyUp(window, { key: "r" });
+  expect(map.tool).toBe("fog");
+  fireEvent.keyUp(window, { key: "f" });
+  expect(map.tool).toBe("move");
+
+  // Hold Shift+F -> cover fog, even if Shift is released before F.
+  fireEvent.keyDown(window, { key: "F", shiftKey: true });
+  expect(map.tool).toBe("fog");
+  expect(map.fogReveal).toBe(false);
+  fireEvent.keyUp(window, { key: "f" });
+  expect(map.tool).toBe("move");
+
+  // Holding R ignores F until R is released.
+  fireEvent.keyDown(window, { key: "r" });
+  expect(map.tool).toBe("ruler");
+  fireEvent.keyDown(window, { key: "f" });
+  expect(map.tool).toBe("ruler");
+  fireEvent.keyUp(window, { key: "f" });
+  expect(map.tool).toBe("ruler");
+  fireEvent.keyUp(window, { key: "r" });
+  expect(map.tool).toBe("move");
+});
+
+test("pressing Q and A adjusts the fog brush size when GM and flashes preview outside fog mode", () => {
+  vi.useFakeTimers();
+  render(<RoomView />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
+  joinAs("Ana");
+
+  fireEvent.click(screen.getByRole("button", { name: "Fog" }));
   const slider = screen.getByRole("slider", { name: "Fog brush size" }) as HTMLInputElement;
   const initial = Number(slider.value);
+  expect(map.fogPreview).toBe(false);
 
-  fireEvent.keyDown(window, { key: "]" });
+  fireEvent.keyDown(window, { key: "q" });
   expect(Number(slider.value)).toBeGreaterThan(initial);
+  expect(map.fogPreview).toBe(true);
 
-  fireEvent.keyDown(window, { key: "[" });
+  fireEvent.keyDown(window, { key: "a" });
+  expect(Number(slider.value)).toBe(initial);
+  expect(map.fogPreview).toBe(true);
+
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(map.fogPreview).toBe(false);
+
+  fireEvent.keyDown(window, { key: "q", ctrlKey: true });
   expect(Number(slider.value)).toBe(initial);
 
-  fireEvent.keyDown(window, { key: "]", ctrlKey: true });
-  expect(Number(slider.value)).toBe(initial);
-
-  fireEvent.keyDown(window, { key: "Escape" });
+  // Also works while holding F.
+  fireEvent.keyDown(window, { key: "f" });
+  expect(map.tool).toBe("fog");
+  fireEvent.keyDown(window, { key: "Q", shiftKey: true });
+  expect(Number(slider.value)).toBeGreaterThan(initial);
+  fireEvent.keyUp(window, { key: "f" });
   expect(map.tool).toBe("move");
+  vi.useRealTimers();
 });

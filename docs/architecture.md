@@ -163,13 +163,12 @@ same `session_id` within 1 second, the server drops the player and broadcasts
 `PlayerLeft`.
 
 The client also sends `Ripple` with map (or centered void) coordinates when the
-user double-clicks or clicks with the `Ping` tool ([decision](decisions/2026-12-18-look-here-ripple-revised.md)). The
+user double-clicks ([decision](decisions/2026-12-18-look-here-ripple-revised.md)). The
 server ignores non-finite coordinates and broadcasts the `Ripple` to every other
 connection without storing it.
 
 The client sends `Pull` with map coordinates, a positive finite `scale`, and an
-optional `target_player_id` when using `Pull here` in the `Ping` flyout or
-pulling a player from `PartyPill`. The server ignores invalid numbers and
+optional `target_player_id` when pulling a player from `PartyPill`. The server ignores invalid numbers and
 transiently routes `Pull` either to every other connection (when
 `target_player_id` is unset) or only to the named connected player's
 connection. On receipt, `MapCanvas` smoothly flies the camera (zoom out, pan,
@@ -395,6 +394,8 @@ browser only. UI is built from shadcn/ui components in
   flyout
 - [`ToolDock`](../frontend/app/tools/tool-dock.tsx), below the Party Pill,
   picks what dragging the map does: Move (the default, also `Esc`) or Ruler.
+  In `"gm"` view, a Fog button opens a flyout for `Cover all`, `Reveal all`, and
+  the brush size slider.
   Below the tools, undo, dimmed when there's nothing to undo; hovering it
   peeks a redo flyout. Both name their shortcuts. Below undo, a Search button
   (`/` everywhere when not typing) opens
@@ -405,7 +406,8 @@ browser only. UI is built from shadcn/ui components in
   Focus, and lets you drag results directly onto the map while staying open
   across drops until `Esc` or clicking outside.
   [`tools.ts`](../frontend/app/tools/tools.ts) holds the chosen tool, and
-  switches to the ruler while `R` is held
+  temporarily switches to the ruler while `R` is held or fog while `F`
+  (reveal) or `Shift+F` (cover) is held in `"gm"` view (first-pressed wins).
 - [`MapView`](../frontend/app/map/map-view.tsx) fetches the current map by id
   and uploads images dropped onto the page, named after their files, unless
   the Asset Rail took them. A map that already has a scene gets another one
@@ -415,7 +417,7 @@ browser only. UI is built from shadcn/ui components in
   map is placed where it lands. Dragging a placed
   token by its footprint moves it for everyone, with the rest of the
   selection if it's selected, showing only the mover a ruler from where it
-  started; dragging elsewhere pans. With
+  started; dragging elsewhere pans (`` ` `` resets the view). With
   the ruler, dragging measures instead, seen only on this page and gone on
   release. Clicking a token selects it alone, `Shift`+click adds or takes it
   away, `Shift`+dragging on empty map adds the tokens a rectangle touches,
@@ -424,10 +426,10 @@ browser only. UI is built from shadcn/ui components in
   In `"player"` view, `hidden` tokens and tokens completely covered by fog are
   omitted from drawing and hit-testing, and fog renders opaque; in `"gm"` view,
   hidden tokens render faded, fog renders translucent, hovering or selecting a
-  token shows an `Eye`/`EyeOff` overlay button (`H` also toggles selected
-  tokens), and the `Fog` tool (`F`, `[`/`]` for brush size, `Shift` to invert
-  cover/reveal) paints simplified polyline strokes into a `RenderTexture` fog
-  mask
+  token shows an `Eye`/`EyeOff` overlay button (`V` also toggles selected
+  tokens), and holding `F` (reveal) or `Shift+F` (cover) with `Q`/`A` for brush
+  size (briefly previewing the ring outside fog mode) paints simplified
+  polyline strokes into a `RenderTexture` fog mask
 - [`AlignDialog`](../frontend/app/map/align-dialog.tsx) steps through new
   dropped maps (Next, Skip, Confirm on the last, Cancel aborts all), each
   previewed under a fixed screen-space grid to align against, always drawn

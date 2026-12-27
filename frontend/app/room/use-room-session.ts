@@ -15,7 +15,7 @@ import {
 import { type Grid } from "../map/grid";
 import { type NewScene } from "../map/map-view";
 import { type Ripple, activeRipples } from "../map/ripple";
-import { FOG_GROW_KEY, FOG_SHRINK_KEY, typing, useTool } from "../tools/tools";
+import { FOG_GROW_KEY, FOG_PREVIEW_MS, FOG_SHRINK_KEY, typing, useTool } from "../tools/tools";
 import { reloadForProtocol } from "./protocol";
 import {
   type MapSummary,
@@ -57,12 +57,12 @@ export function useRoomSession(reload: () => void) {
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [fog, setFog] = useState<FogState>(EMPTY_FOG);
-  const [fogReveal, setFogReveal] = useState(false);
   const [fogRadius, setFogRadius] = useState(DEFAULT_FOG_RADIUS);
+  const [fogPreview, setFogPreview] = useState(false);
+  const fogPreviewTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [players, setPlayers] = useState<Player[]>([]);
   const [ripples, setRipples] = useState<Ripple[]>([]);
   const [pull, setPull] = useState<(Camera & { id: number }) | null>(null);
-  const [pullHere, setPullHere] = useState(false);
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [outdated, setOutdated] = useState(false);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -89,7 +89,6 @@ export function useRoomSession(reload: () => void) {
           setOwnGrid(null);
           setRipples([]);
           setPull(null);
-          setPullHere(false);
         }
       },
       onGrid: setGrid,
@@ -139,19 +138,30 @@ export function useRoomSession(reload: () => void) {
       } else if (event.key === SEARCH_KEY && !event.repeat) {
         event.preventDefault();
         setSearchOpen(true);
-      } else if (fogEnabled && tool.active === "fog") {
-        if (event.key === FOG_SHRINK_KEY) {
+      } else if (fogEnabled) {
+        const key = event.key.toLowerCase();
+        if (key === FOG_SHRINK_KEY || key === FOG_GROW_KEY) {
           event.preventDefault();
-          setFogRadius((r) => stepFogRadius(r, -1));
-        } else if (event.key === FOG_GROW_KEY) {
-          event.preventDefault();
-          setFogRadius((r) => stepFogRadius(r, 1));
+          setFogRadius((r) => stepFogRadius(r, key === FOG_GROW_KEY ? 1 : -1));
+          setFogPreview(true);
+          if (fogPreviewTimer.current) clearTimeout(fogPreviewTimer.current);
+          fogPreviewTimer.current = setTimeout(() => {
+            fogPreviewTimer.current = null;
+            setFogPreview(false);
+          }, FOG_PREVIEW_MS);
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [joined, grid, shownGrid, fogEnabled, tool.active]);
+  }, [joined, grid, shownGrid, fogEnabled]);
+
+  useEffect(
+    () => () => {
+      if (fogPreviewTimer.current) clearTimeout(fogPreviewTimer.current);
+    },
+    [],
+  );
 
   const removeTokens = useCallback((placedIds: string[]) => room.current?.removeTokens(placedIds), []);
   const setTokensHidden = useCallback(
@@ -178,15 +188,6 @@ export function useRoomSession(reload: () => void) {
       room.current?.ripple(point);
     },
     [mapId, addRipple],
-  );
-
-  const sendPullHere = useCallback(
-    (at: Point, scale: number) => {
-      setPullHere(false);
-      if (mapId === undefined) return;
-      room.current?.pull({ x: at.x, y: at.y, scale });
-    },
-    [mapId],
   );
 
   const pullPlayer = useCallback(
@@ -258,16 +259,9 @@ export function useRoomSession(reload: () => void) {
     });
   }, []);
 
-  const requestPullHere = useCallback(() => {
-    tool.choose("ping");
-    setPullHere(true);
-  }, [tool]);
-
   const setClampedFogRadius = useCallback((r: number) => setFogRadius(clampFogRadius(r)), []);
   const coverAllFog = useCallback(() => room.current?.resetFog(true), []);
   const revealAllFog = useCallback(() => room.current?.resetFog(false), []);
-
-  const isPullHere = pullHere && tool.active === "ping";
 
   return {
     joined,
@@ -278,12 +272,12 @@ export function useRoomSession(reload: () => void) {
     shownGrid,
     ripples,
     pull,
-    isPullHere,
     tokens,
     placed,
     fog,
-    fogReveal,
+    fogReveal: tool.fogReveal,
     fogRadius,
+    fogPreview,
     fogEnabled,
     tool,
     players,
@@ -295,7 +289,6 @@ export function useRoomSession(reload: () => void) {
     join,
     sendRipple,
     pruneRipples,
-    sendPullHere,
     onViewChange,
     createScenes,
     showScene,
@@ -309,8 +302,6 @@ export function useRoomSession(reload: () => void) {
     undo,
     redo,
     setSearchOpen,
-    requestPullHere,
-    setFogReveal,
     setClampedFogRadius,
     coverAllFog,
     revealAllFog,

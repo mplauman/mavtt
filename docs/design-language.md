@@ -28,16 +28,7 @@ follows from that.
   like a system tray icon. Opens a flyout listing them with a per-player pull
   button to fly that player to your current view
   ([decision](decisions/2026-12-13-party-pill.md)).
-- **Tool Dock**: a vertical column of tools (`Move`, `Ruler`, `Ping`, and `Fog`
-  in `gm` view), one active at a time, with undo below them (redo peeks out
-  beside undo on hover) and a Search trigger (`/`), which opens a non-modal
-  flyout beside the dock to search all assets and drag them onto the canvas
-  without closing on drop. Selecting `Ping` (`P`) enables click-to-ping and
-  opens a flyout with brief instructions and a `Pull here` action to fly
-  everyone to a clicked spot. Selecting `Fog` (`F`) opens a flyout to switch
-  between Cover and Reveal, adjust brush size (`[`/`]`), or Cover all / Reveal
-  all. Can collapse into the Party Pill for people who use hotkeys; it then
-  still shows when a tool other than the default is active.
+- **Tool Dock**: a vertical column of tools (`Move` / `Esc` and `Ruler` / hold `R`), one active at a time, with a `Fog` actions button in `gm` view (opening a flyout for `Cover all`, `Reveal all`, and brush size), undo below them (redo peeks out beside undo on hover), and a Search trigger (`/`), which opens a non-modal flyout beside the dock to search all assets and drag them onto the canvas without closing on drop. Double-clicking anywhere on the canvas sends a Look-Here ripple. In `gm` view, holding `F` enters temporary fog reveal mode, holding `Shift+F` enters temporary fog cover mode, and `Q`/`A` adjust brush size anytime (briefly previewing the brush ring when outside fog mode). Can collapse into the Party Pill for people who use hotkeys; it then still shows when a tool other than the default is active.
 - **Asset Rail**: the [asset library](decisions/2026-12-13-asset-library.md)
   of scenes, maps and tokens, full height along the right edge, over the map.
   Rests as a slim strip of thumbnails ready to drag, and expands to browse,
@@ -70,7 +61,7 @@ follows from that.
 - **Hidden**: a placed token marked `hidden` on the scene. In `player` view it
   is omitted from the canvas and ignored for hit-testing; in `gm` view it
   renders faded and hovering or selecting a token shows a crisp screen-space
-  `Eye`/`EyeOff` overlay button above its top-right corner (`H` toggles the
+  `Eye`/`EyeOff` overlay button above its top-right corner (`V` toggles the
   selection).
 - **Active**: the tool currently deciding what the pointer does, or a control
   showing something live (e.g. a ripple in progress).
