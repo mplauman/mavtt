@@ -1,6 +1,7 @@
 # Docs
 
 - [Architecture](architecture.md): data model, real-time flow, storage
+- [Controls](controls.md): keyboard shortcuts and mouse controls for sessions
 - [Deployment](deployment.md): container contract and Kubernetes setup
 - [Design language](design-language.md): UI principles, and names for the
   surfaces and their states
