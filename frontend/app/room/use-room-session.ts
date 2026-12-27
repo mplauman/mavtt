@@ -18,7 +18,9 @@ import { type Ripple, activeRipples } from "../map/ripple";
 import { FOG_GROW_KEY, FOG_PREVIEW_MS, FOG_SHRINK_KEY, typing, useTool } from "../tools/tools";
 import { reloadForProtocol } from "./protocol";
 import {
+  type BorderSummary,
   type MapSummary,
+  type NewBorder,
   type NewToken,
   type NewVariant,
   type Placed,
@@ -29,6 +31,7 @@ import {
   type TokenFit,
   type TokenMove,
   type TokenSummary,
+  type UpdateBorder,
   connectRoom,
 } from "./room";
 import { DEFAULT_VIEW, type View, canEditFog } from "./view";
@@ -56,6 +59,7 @@ export function useRoomSession(reload: () => void) {
   const [ownGrid, setOwnGrid] = useState<{ base: boolean; show: boolean } | null>(null);
   const [scenes, setScenes] = useState<{ all: SceneSummary[]; current: string | null }>({ all: [], current: null });
   const [tokens, setTokens] = useState<TokenSummary[]>([]);
+  const [borders, setBorders] = useState<BorderSummary[]>([]);
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [fog, setFog] = useState<FogState>(EMPTY_FOG);
@@ -97,6 +101,7 @@ export function useRoomSession(reload: () => void) {
       onGrid: setGrid,
       onScenes: (all, current) => setScenes({ all, current }),
       onTokens: setTokens,
+      onBorders: setBorders,
       onMaps: setMaps,
       onPlaced: setPlaced,
       onFog: setFog,
@@ -250,6 +255,9 @@ export function useRoomSession(reload: () => void) {
   );
   const deleteScene = useCallback((sceneId: string) => room.current?.deleteScene(sceneId), []);
   const deleteToken = useCallback((tokenId: string) => room.current?.deleteToken(tokenId), []);
+  const createBorder = useCallback((border: NewBorder) => room.current?.createBorder(border), []);
+  const updateBorder = useCallback((border: UpdateBorder) => room.current?.updateBorder(border), []);
+  const deleteBorder = useCallback((borderId: string) => room.current?.deleteBorder(borderId), []);
   const placeToken = useCallback((tokenId: string, at: Point) => room.current?.placeToken(tokenId, at), []);
   const moveTokens = useCallback(
     (moves: TokenMove[], done: boolean) => room.current?.moveTokens(moves, done),
@@ -279,6 +287,7 @@ export function useRoomSession(reload: () => void) {
     ripples,
     pull,
     tokens,
+    borders,
     placed,
     fog,
     fogReveal: tool.fogReveal,
@@ -327,6 +336,9 @@ export function useRoomSession(reload: () => void) {
     tokenUsage,
     deleteScene,
     deleteToken,
+    createBorder,
+    updateBorder,
+    deleteBorder,
     setMapGrid,
     deleteMap,
   };

@@ -6,7 +6,9 @@ import { roomUrl } from "../api";
 import type { Grid } from "../map/grid";
 import { reloadForProtocol } from "../room/protocol";
 import {
+  type BorderSummary,
   type MapSummary,
+  type NewBorder,
   type NewToken,
   type NewVariant,
   type Room,
@@ -14,6 +16,7 @@ import {
   type SceneSummary,
   type TokenFit,
   type TokenSummary,
+  type UpdateBorder,
   connectRoom,
 } from "../room/room";
 
@@ -25,6 +28,7 @@ export function useAssetSession(reload: () => void) {
   const room = useRef<Room | null>(null);
   const [scenes, setScenes] = useState<SceneSummary[]>([]);
   const [tokens, setTokens] = useState<TokenSummary[]>([]);
+  const [borders, setBorders] = useState<BorderSummary[]>([]);
   const [maps, setMaps] = useState<MapSummary[]>([]);
   const [status, setStatus] = useState<RoomStatus>("connecting");
   const [outdated, setOutdated] = useState(false);
@@ -35,6 +39,7 @@ export function useAssetSession(reload: () => void) {
       onGrid: () => {},
       onScenes: (all) => setScenes(all),
       onTokens: setTokens,
+      onBorders: setBorders,
       onMaps: setMaps,
       onPlaced: () => {},
       onFog: () => {},
@@ -96,6 +101,9 @@ export function useAssetSession(reload: () => void) {
     [],
   );
   const deleteToken = useCallback((tokenId: string) => room.current?.deleteToken(tokenId), []);
+  const createBorder = useCallback((border: NewBorder) => room.current?.createBorder(border), []);
+  const updateBorder = useCallback((border: UpdateBorder) => room.current?.updateBorder(border), []);
+  const deleteBorder = useCallback((borderId: string) => room.current?.deleteBorder(borderId), []);
 
   return {
     status,
@@ -103,6 +111,7 @@ export function useAssetSession(reload: () => void) {
     scenes,
     maps,
     tokens,
+    borders,
     createScene,
     setMapGrid,
     deleteMap,
@@ -120,5 +129,8 @@ export function useAssetSession(reload: () => void) {
     removeVariant,
     tokenUsage,
     deleteToken,
+    createBorder,
+    updateBorder,
+    deleteBorder,
   };
 }

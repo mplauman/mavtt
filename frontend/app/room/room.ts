@@ -23,7 +23,10 @@ import { record, recordFogReset, redo, undo } from "./undo";
 
 export { fromHex, reconnectDelay, toHex };
 export type {
+  BorderMaskMode,
+  BorderSummary,
   MapSummary,
+  NewBorder,
   NewToken,
   NewVariant,
   Placed,
@@ -36,6 +39,7 @@ export type {
   TokenMove,
   TokenSummary,
   TokenUsage,
+  UpdateBorder,
   VariantSummary,
 } from "./types";
 
@@ -134,10 +138,17 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
         body: {
           case: "createToken",
           value: {
-            ...token,
+            imageId: token.imageId,
+            name: token.name,
             estimatedName: token.estimatedName ?? "",
+            width: token.width,
+            height: token.height,
             transform: [...token.transform],
             collections: token.collections ?? [],
+            ...(token.sourceImageId !== undefined ? { sourceImageId: token.sourceImageId } : {}),
+            ...(token.sourceTransform !== undefined ? { sourceTransform: [...token.sourceTransform] } : {}),
+            borderId: token.borderId ? BigInt(token.borderId) : BigInt(0),
+            framingEdited: token.framingEdited ?? false,
           },
         },
       }),
@@ -149,7 +160,21 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
             tokenId: BigInt(tokenId),
             width,
             height,
-            fits: fits.map((fit) => ({ variantId: BigInt(fit.variantId), transform: [...fit.transform] })),
+            fits: fits.map((fit) => ({
+              variantId: BigInt(fit.variantId),
+              transform: [...fit.transform],
+              ...(fit.imageId !== undefined ? { imageId: fit.imageId } : {}),
+              ...(fit.sourceTransform !== undefined ? { sourceTransform: [...fit.sourceTransform] } : {}),
+              ...(fit.borderId !== undefined
+                ? {
+                    borderId:
+                      fit.borderId === null || fit.borderId === "" || fit.borderId === "0"
+                        ? BigInt(0)
+                        : BigInt(fit.borderId),
+                  }
+                : {}),
+              ...(fit.framingEdited !== undefined ? { framingEdited: fit.framingEdited } : {}),
+            })),
           },
         },
       }),
@@ -191,7 +216,14 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
           case: "addVariants",
           value: {
             tokenId: BigInt(tokenId),
-            variants: variants.map((v) => ({ imageId: v.imageId, transform: [...v.transform] })),
+            variants: variants.map((v) => ({
+              imageId: v.imageId,
+              transform: [...v.transform],
+              ...(v.sourceImageId !== undefined ? { sourceImageId: v.sourceImageId } : {}),
+              ...(v.sourceTransform !== undefined ? { sourceTransform: [...v.sourceTransform] } : {}),
+              borderId: v.borderId ? BigInt(v.borderId) : BigInt(0),
+              framingEdited: v.framingEdited ?? false,
+            })),
           },
         },
       }),
@@ -210,6 +242,38 @@ export function connectRoom(url: string, events: RoomEvents, random: () => numbe
       return { placements: counts.reduce((a, b) => a + b, 0), scenes: counts.length };
     },
     deleteToken: (tokenId) => transport.send({ body: { case: "deleteToken", value: { tokenId: BigInt(tokenId) } } }),
+    createBorder: (border) =>
+      transport.send({
+        body: {
+          case: "createBorder",
+          value: {
+            name: border.name,
+            imageId: border.imageId,
+            maskImageId: border.maskImageId,
+            transform: [...border.transform],
+            sourceImageId: border.sourceImageId,
+            sourceTransform: [...border.sourceTransform],
+            maskMode: border.maskMode,
+          },
+        },
+      }),
+    updateBorder: (border) =>
+      transport.send({
+        body: {
+          case: "updateBorder",
+          value: {
+            borderId: BigInt(border.borderId),
+            name: border.name,
+            imageId: border.imageId,
+            maskImageId: border.maskImageId,
+            transform: [...border.transform],
+            sourceTransform: [...border.sourceTransform],
+            maskMode: border.maskMode,
+          },
+        },
+      }),
+    deleteBorder: (borderId) =>
+      transport.send({ body: { case: "deleteBorder", value: { borderId: BigInt(borderId) } } }),
     deleteScene: (sceneId) => transport.send({ body: { case: "deleteScene", value: { sceneId: BigInt(sceneId) } } }),
     placeToken: (tokenId, at) => {
       const token = state.tokens.find((t) => String(t.id) === tokenId);

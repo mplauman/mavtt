@@ -1,6 +1,17 @@
 import { expect, test } from "vitest";
 
-import { mapThumbUrl, mapUploadUrl, mapUrl, roomUrl, tokenImageUrl, tokenThumbUrl, tokenUploadUrl } from "./api";
+import {
+  borderImageUrl,
+  borderThumbUrl,
+  borderUploadUrl,
+  mapThumbUrl,
+  mapUploadUrl,
+  mapUrl,
+  roomUrl,
+  tokenImageUrl,
+  tokenThumbUrl,
+  tokenUploadUrl,
+} from "./api";
 
 test("image URLs sit under /api", () => {
   expect(mapUploadUrl()).toBe("/api/map");
@@ -9,6 +20,9 @@ test("image URLs sit under /api", () => {
   expect(tokenUploadUrl()).toBe("/api/token");
   expect(tokenImageUrl("cc")).toBe("/api/token/cc");
   expect(tokenThumbUrl("cc")).toBe("/api/token/cc/thumb");
+  expect(borderUploadUrl()).toBe("/api/border");
+  expect(borderImageUrl("dd")).toBe("/api/border/dd");
+  expect(borderThumbUrl("dd")).toBe("/api/border/dd/thumb");
 });
 
 test("roomUrl uses wss on https pages", () => {

@@ -175,7 +175,7 @@ const pullMsg = (x: number, y: number, scale: number): ServerMessage["body"] => 
   value: { $typeName: "mavtt.v1.Pull", x, y, scale },
 });
 
-let events: { [K in keyof RoomEvents]: Mock<RoomEvents[K]> };
+let events: { [K in keyof RoomEvents]-?: Mock<NonNullable<RoomEvents[K]>> };
 
 beforeEach(() => {
   FakeSocket.reset();
@@ -1329,4 +1329,101 @@ test("adds fog strokes, resets fog, and undoes/redoes both", () => {
 
   room.redo();
   expect(events.onFog).toHaveBeenLastCalledWith({ filled: true, strokes: [] });
+});
+
+test("sends createBorder, updateBorder, and deleteBorder commands", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+  const img = new Uint8Array(32).fill(0x11);
+  const mask = new Uint8Array(32).fill(0x22);
+  const src = new Uint8Array(32).fill(0x33);
+
+  room.createBorder({
+    name: "Gold",
+    imageId: img,
+    maskImageId: mask,
+    transform: SQUARES,
+    sourceImageId: src,
+    sourceTransform: SQUARES,
+    maskMode: "flood",
+  });
+  room.updateBorder({
+    borderId: "5",
+    name: "Silver",
+    imageId: img,
+    maskImageId: mask,
+    transform: SQUARES,
+    sourceTransform: SQUARES,
+    maskMode: "circle",
+  });
+  room.deleteBorder("5");
+
+  expect(latest().library).toEqual([
+    {
+      case: "createBorder",
+      name: "Gold",
+      imageId: img,
+      maskImageId: mask,
+      transform: [...SQUARES],
+      sourceImageId: src,
+      sourceTransform: [...SQUARES],
+      maskMode: "flood",
+    },
+    {
+      case: "updateBorder",
+      borderId: BigInt(5),
+      name: "Silver",
+      imageId: img,
+      maskImageId: mask,
+      transform: [...SQUARES],
+      sourceTransform: [...SQUARES],
+      maskMode: "circle",
+    },
+    {
+      case: "deleteBorder",
+      borderId: BigInt(5),
+    },
+  ]);
+});
+
+test("sizeToken preserves omitted borderId and maps null/empty/'0' to BigInt(0)", () => {
+  const room = connectRoom("ws://x/api/ws", events);
+  latest().receive(hello());
+
+  room.sizeToken("7", {
+    width: 2,
+    height: 2,
+    fits: [
+      { variantId: "1", transform: SQUARES },
+      { variantId: "2", transform: SQUARES, imageId: ID, sourceTransform: SQUARES, borderId: null, framingEdited: true },
+      { variantId: "3", transform: SQUARES, borderId: "" },
+      { variantId: "4", transform: SQUARES, borderId: "0" },
+      { variantId: "5", transform: SQUARES, borderId: "12" },
+    ],
+  });
+
+  expect(latest().library).toEqual([
+    {
+      case: "sizeToken",
+      tokenId: BigInt(7),
+      width: 2,
+      height: 2,
+      fits: [
+        expect.objectContaining({ variantId: BigInt(1), transform: [...SQUARES] }),
+        expect.objectContaining({
+          variantId: BigInt(2),
+          transform: [...SQUARES],
+          imageId: ID,
+          sourceTransform: [...SQUARES],
+          borderId: BigInt(0),
+          framingEdited: true,
+        }),
+        expect.objectContaining({ variantId: BigInt(3), transform: [...SQUARES], borderId: BigInt(0) }),
+        expect.objectContaining({ variantId: BigInt(4), transform: [...SQUARES], borderId: BigInt(0) }),
+        expect.objectContaining({ variantId: BigInt(5), transform: [...SQUARES], borderId: BigInt(12) }),
+      ],
+    },
+  ]);
+  const sent = latest().library[0] as { fits: Record<string, unknown>[] };
+  expect("borderId" in sent.fits[0]).toBe(false);
 });

@@ -3,12 +3,15 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { FakeSocket, makeRoomEvents, serverMessage } from "@/test/room-socket";
 import {
+  BorderAssetSchema,
   ClientMessageSchema,
   FogStrokeSchema,
   PlacedTokenSchema,
   ProtocolVersion,
   SceneSchema,
   type ServerMessage,
+  TokenSchema,
+  VariantSchema,
 } from "../../gen/mavtt/v1/room_pb";
 import { applyServerMessage, createInitialState, replayOutcome } from "./state";
 import { createTransport } from "./transport";
@@ -217,4 +220,126 @@ test("replayOutcome applies optimistic state and sends undo/redo commands", () =
 
   expect(sent).toEqual(["moveTokens", "removeFogStroke"]);
   expect(events.onFog).toHaveBeenLastCalledWith({ filled: false, strokes: [] });
+});
+
+test("applyServerMessage handles snapshot borders, borderAdded, borderChanged, borderDeleted", () => {
+  const state = createInitialState();
+  const events = makeRoomEvents();
+  const img = new Uint8Array(32).fill(0xaa);
+  const mask = new Uint8Array(32).fill(0xbb);
+  const src = new Uint8Array(32).fill(0xcc);
+  const transform = [10, 0, 1, 0, 10, 2, 0, 0, 1];
+  const sourceTransform = [20, 0, 3, 0, 20, 4, 0, 0, 1];
+
+  const b1 = create(BorderAssetSchema, {
+    id: BigInt(1),
+    name: "Gold",
+    imageId: img,
+    maskImageId: mask,
+    transform,
+    sourceImageId: src,
+    sourceTransform,
+    maskMode: "flood",
+  });
+  const b2 = create(BorderAssetSchema, {
+    id: BigInt(2),
+    name: "Silver",
+    imageId: img,
+    maskImageId: mask,
+    transform,
+    sourceImageId: src,
+    sourceTransform,
+    maskMode: "circle",
+  });
+
+  applyServerMessage(
+    state,
+    serverMessage({
+      case: "snapshot",
+      value: { players: [], scenes: [], currentScene: BigInt(0), tokens: [], maps: [], borders: [b1] },
+    }),
+    events,
+  );
+  expect(events.onBorders).toHaveBeenLastCalledWith([
+    {
+      id: "1",
+      name: "Gold",
+      imageId: "aa".repeat(32),
+      maskImageId: "bb".repeat(32),
+      transform,
+      sourceImageId: "cc".repeat(32),
+      sourceTransform,
+      maskMode: "flood",
+    },
+  ]);
+
+  // Duplicate borderAdded is ignored.
+  applyServerMessage(state, serverMessage({ case: "borderAdded", value: { border: b1 } }), events);
+  expect(events.onBorders).toHaveBeenCalledTimes(1);
+
+  applyServerMessage(state, serverMessage({ case: "borderAdded", value: { border: b2 } }), events);
+  expect(events.onBorders).toHaveBeenCalledTimes(2);
+  expect(events.onBorders).toHaveBeenLastCalledWith([
+    expect.objectContaining({ id: "1", name: "Gold", maskMode: "flood" }),
+    expect.objectContaining({ id: "2", name: "Silver", maskMode: "circle" }),
+  ]);
+
+  const b2Updated = create(BorderAssetSchema, { ...b2, name: "Platinum", maskMode: "flood" });
+  applyServerMessage(state, serverMessage({ case: "borderChanged", value: { border: b2Updated } }), events);
+  expect(events.onBorders).toHaveBeenLastCalledWith([
+    expect.objectContaining({ id: "1", name: "Gold" }),
+    expect.objectContaining({ id: "2", name: "Platinum", maskMode: "flood" }),
+  ]);
+
+  applyServerMessage(state, serverMessage({ case: "borderDeleted", value: { borderId: BigInt(1) } }), events);
+  expect(events.onBorders).toHaveBeenLastCalledWith([expect.objectContaining({ id: "2", name: "Platinum" })]);
+});
+
+test("applyServerMessage populates variant border and source fields when present", () => {
+  const state = createInitialState();
+  const events = makeRoomEvents();
+  const img = new Uint8Array(32).fill(0x11);
+  const src = new Uint8Array(32).fill(0x22);
+  const transform = [10, 0, 0, 0, 10, 0, 0, 0, 1];
+  const sourceTransform = [20, 0, 5, 0, 20, 6, 0, 0, 1];
+
+  const t = create(TokenSchema, {
+    id: BigInt(42),
+    name: "Knight",
+    width: 1,
+    height: 1,
+    variants: [
+      create(VariantSchema, {
+        id: BigInt(7),
+        imageId: img,
+        transform,
+        sourceImageId: src,
+        sourceTransform,
+        borderId: BigInt(9),
+        framingEdited: true,
+      }),
+    ],
+  });
+
+  applyServerMessage(state, serverMessage({ case: "tokenAdded", value: { token: t } }), events);
+  expect(events.onTokens).toHaveBeenLastCalledWith([
+    {
+      id: "42",
+      name: "Knight",
+      width: 1,
+      height: 1,
+      variants: [
+        {
+          id: "7",
+          imageId: "11".repeat(32),
+          transform,
+          sourceImageId: "22".repeat(32),
+          sourceTransform,
+          borderId: "9",
+          framingEdited: true,
+        },
+      ],
+      collections: [],
+    },
+  ]);
 });

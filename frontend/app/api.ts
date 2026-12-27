@@ -13,6 +13,12 @@ export const tokenImageUrl = (imageId: string): string => `${API_BASE}/token/${i
 
 export const tokenThumbUrl = (imageId: string): string => `${API_BASE}/token/${imageId}/thumb`;
 
+export const borderUploadUrl = (): string => `${API_BASE}/border`;
+
+export const borderImageUrl = (id: string): string => `${API_BASE}/border/${id}`;
+
+export const borderThumbUrl = (id: string): string => `${API_BASE}/border/${id}/thumb`;
+
 export function roomUrl(location: Location = window.location): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   return `${scheme}//${location.host}${API_BASE}/ws`;

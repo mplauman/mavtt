@@ -1,6 +1,7 @@
 import { create } from "@bufbuild/protobuf";
 
 import {
+  type BorderAsset,
   type FogStroke as ProtoFogStroke,
   FogStrokeSchema,
   type Grid as ProtoGrid,
@@ -15,7 +16,7 @@ import {
 import { EMPTY_FOG, type FogState, type FogStroke } from "../map/fog";
 import { DEFAULT_GRID, type Grid, toMatrix } from "../map/grid";
 import type { ClientMessageInit } from "./transport";
-import type { MapSummary, Placed, Player, RoomEvents, SceneSummary, TokenSummary } from "./types";
+import type { BorderSummary, MapSummary, Placed, Player, RoomEvents, SceneSummary, TokenSummary } from "./types";
 import { type Change, EMPTY, type FogChange, type History, type Outcome, type Spot, record, recordFogStroke } from "./undo";
 
 export type SendClient = (message: ClientMessageInit) => void;
@@ -26,6 +27,7 @@ export type RoomState = {
   currentScene: bigint;
   tokens: Token[];
   maps: MapAsset[];
+  borders: BorderAsset[];
   held: Map<bigint, Spot>;
   history: History;
   requests: Set<bigint>;
@@ -39,6 +41,7 @@ export function createInitialState(): RoomState {
     currentScene: BigInt(0),
     tokens: [],
     maps: [],
+    borders: [],
     held: new Map<bigint, Spot>(),
     history: EMPTY,
     requests: new Set<bigint>(),
@@ -76,8 +79,27 @@ const toTokenSummary = (token: Token): TokenSummary => ({
   name: token.name,
   width: token.width,
   height: token.height,
-  variants: token.variants.map((v) => ({ id: String(v.id), imageId: toHex(v.imageId), transform: toMatrix(v.transform) })),
+  variants: token.variants.map((v) => ({
+    id: String(v.id),
+    imageId: toHex(v.imageId),
+    transform: toMatrix(v.transform),
+    ...(v.sourceImageId.length > 0 ? { sourceImageId: toHex(v.sourceImageId) } : {}),
+    ...(v.sourceTransform.length === 9 ? { sourceTransform: toMatrix(v.sourceTransform) } : {}),
+    ...(v.borderId !== BigInt(0) ? { borderId: String(v.borderId) } : {}),
+    ...(v.framingEdited ? { framingEdited: true } : {}),
+  })),
   collections: [...token.collections],
+});
+
+const toBorderSummary = (border: BorderAsset): BorderSummary => ({
+  id: String(border.id),
+  name: border.name,
+  imageId: toHex(border.imageId),
+  maskImageId: toHex(border.maskImageId),
+  transform: toMatrix(border.transform),
+  sourceImageId: toHex(border.sourceImageId),
+  sourceTransform: toMatrix(border.sourceTransform),
+  maskMode: border.maskMode === "circle" ? "circle" : "flood",
 });
 
 const toPlaced = (placed: PlacedToken): Placed => ({
@@ -158,6 +180,9 @@ const reportScenes = (state: RoomState, events: RoomEvents) => {
 const reportTokens = (state: RoomState, events: RoomEvents) => events.onTokens(state.tokens.map(toTokenSummary));
 
 const reportMaps = (state: RoomState, events: RoomEvents) => events.onMaps(state.maps.map(toMapSummary));
+
+const reportBorders = (state: RoomState, events: RoomEvents) =>
+  events.onBorders?.(state.borders.map(toBorderSummary));
 
 const reportPlaced = (state: RoomState, events: RoomEvents) =>
   events.onPlaced(currentSceneOf(state)?.placed.map(toPlaced) ?? []);
@@ -277,10 +302,12 @@ export function applyServerMessage(state: RoomState, message: ServerMessage, eve
       enterScene(state, message.body.value.currentScene, events);
       state.tokens = message.body.value.tokens;
       state.maps = [...message.body.value.maps].sort(byName);
+      state.borders = [...message.body.value.borders];
       events.onStatus("connected");
       reportScenes(state, events);
       reportMaps(state, events);
       reportTokens(state, events);
+      reportBorders(state, events);
       showCurrent(state, events);
       events.onPlayers(state.players);
       break;
@@ -351,6 +378,28 @@ export function applyServerMessage(state: RoomState, message: ServerMessage, eve
       }
       reportTokens(state, events);
       reportPlaced(state, events);
+      break;
+    }
+    case "borderAdded": {
+      const added = message.body.value.border;
+      if (added && !state.borders.some((b) => b.id === added.id)) {
+        state.borders = [...state.borders, added];
+        reportBorders(state, events);
+      }
+      break;
+    }
+    case "borderChanged": {
+      const changed = message.body.value.border;
+      if (changed && state.borders.some((b) => b.id === changed.id)) {
+        state.borders = state.borders.map((b) => (b.id === changed.id ? changed : b));
+        reportBorders(state, events);
+      }
+      break;
+    }
+    case "borderDeleted": {
+      const { borderId } = message.body.value;
+      state.borders = state.borders.filter((b) => b.id !== borderId);
+      reportBorders(state, events);
       break;
     }
     case "sceneDeleted": {

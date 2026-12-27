@@ -15,13 +15,14 @@ export function serverMessage(body: ServerMessageBody, seq = BigInt(0)): ServerM
   return create(ServerMessageSchema, { body, seq });
 }
 
-export function makeRoomEvents(): { [K in keyof RoomEvents]: Mock<RoomEvents[K]> } {
+export function makeRoomEvents(): { [K in keyof RoomEvents]-?: Mock<NonNullable<RoomEvents[K]>> } {
   return {
     onMap: vi.fn<RoomEvents["onMap"]>(),
     onGrid: vi.fn<RoomEvents["onGrid"]>(),
     onScenes: vi.fn<RoomEvents["onScenes"]>(),
     onMaps: vi.fn<RoomEvents["onMaps"]>(),
     onTokens: vi.fn<RoomEvents["onTokens"]>(),
+    onBorders: vi.fn<NonNullable<RoomEvents["onBorders"]>>(),
     onPlaced: vi.fn<RoomEvents["onPlaced"]>(),
     onFog: vi.fn<RoomEvents["onFog"]>(),
     onPlayers: vi.fn<RoomEvents["onPlayers"]>(),
@@ -109,6 +110,9 @@ export class FakeSocket {
       message.body.case === "addVariants" ||
       message.body.case === "removeVariant" ||
       message.body.case === "deleteToken" ||
+      message.body.case === "createBorder" ||
+      message.body.case === "updateBorder" ||
+      message.body.case === "deleteBorder" ||
       message.body.case === "deleteScene" ||
       message.body.case === "deleteMap" ||
       message.body.case === "setTokensHidden" ||
