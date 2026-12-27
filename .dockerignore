@@ -1,8 +1,9 @@
 .git
 .github
-docs
+docs/**
 roadmap
 **/*.md
+!docs/controls.md
 Caddyfile
 compose.yaml
 Makefile
