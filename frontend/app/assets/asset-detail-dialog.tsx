@@ -16,12 +16,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-import { mapThumbUrl, tokenThumbUrl } from "../api";
+import { borderImageUrl, mapThumbUrl, tokenThumbUrl } from "../api";
 import { MAX_ASSET_NAME_CHARS } from "../rail/assets";
 import { CollectionPicker } from "../rail/collection-picker";
 import { sizeLabel } from "../rail/token-size";
 import type { Grid } from "../map/grid";
-import type { MapSummary, SceneSummary, TokenSummary, TokenUsage } from "../room/types";
+import type { BorderSummary, MapSummary, SceneSummary, TokenSummary, TokenUsage } from "../room/types";
 import type { LibraryItem } from "./library";
 
 const times = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -317,6 +317,51 @@ function SceneDetail({
   );
 }
 
+function BorderDetail({
+  border,
+  busy,
+  onEditBorder,
+  onDelete,
+}: {
+  border: BorderSummary;
+  busy: boolean;
+  onEditBorder: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start gap-4">
+        <Image
+          src={borderImageUrl(border.imageId)}
+          alt=""
+          width={112}
+          height={112}
+          unoptimized
+          draggable={false}
+          className="size-28 shrink-0 rounded-lg bg-muted/40 object-contain p-1 ring-1 ring-foreground/10"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-2 text-sm">
+          <p className="font-medium">{border.name || "Untitled border"}</p>
+          <p className="text-xs text-muted-foreground">
+            {border.maskMode === "circle" ? "Circle mask" : "Auto mask"}
+          </p>
+        </div>
+      </div>
+
+      <DialogFooter className="sm:justify-between">
+        <Button type="button" variant="destructive" onClick={onDelete}>
+          <Trash2Icon />
+          Delete border
+        </Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={onEditBorder}>
+          <ScalingIcon />
+          Edit alignment &amp; mask
+        </Button>
+      </DialogFooter>
+    </div>
+  );
+}
+
 export function AssetDetailDialog({
   item,
   suggestions,
@@ -331,6 +376,7 @@ export function AssetDetailDialog({
   onEditToken,
   onEditMap,
   onEditScene,
+  onEditBorder,
   onCreateSceneFromMap,
   onUploadVariants,
   onRemoveVariant,
@@ -349,6 +395,7 @@ export function AssetDetailDialog({
   onEditToken: (token: TokenSummary) => void;
   onEditMap: (map: MapSummary) => void;
   onEditScene: (scene: SceneSummary) => void;
+  onEditBorder: (border: BorderSummary) => void;
   onCreateSceneFromMap: (map: MapSummary) => void;
   onUploadVariants: (token: TokenSummary, files: File[]) => void;
   onRemoveVariant: (token: TokenSummary, variantId: string) => void;
@@ -357,7 +404,13 @@ export function AssetDetailDialog({
   if (!item) return null;
 
   const title =
-    item.kind === "token" ? item.name : item.kind === "map" ? `Map: ${item.name}` : `Scene: ${item.name}`;
+    item.kind === "token"
+      ? item.name
+      : item.kind === "map"
+        ? `Map: ${item.name}`
+        : item.kind === "scene"
+          ? `Scene: ${item.name}`
+          : `Border: ${item.name}`;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -369,7 +422,9 @@ export function AssetDetailDialog({
               ? "Rename, tag, manage variants, or adjust size and framing."
               : item.kind === "map"
                 ? "Tag this map, adjust its default grid, or create a scene from it."
-                : "Tag this scene or override its map grid."}
+                : item.kind === "scene"
+                  ? "Tag this scene or override its map grid."
+                  : "Inspect this border, adjust its alignment and mask, or delete it."}
           </DialogDescription>
         </DialogHeader>
         {item.kind === "token" && (
@@ -409,6 +464,15 @@ export function AssetDetailDialog({
             busy={busy}
             onSetCollections={(collections) => onSetSceneCollections(item.id, collections)}
             onAlignGrid={() => onEditScene(item.scene)}
+            onDelete={() => onDeleteItem(item)}
+          />
+        )}
+        {item.kind === "border" && (
+          <BorderDetail
+            key={item.id}
+            border={item.border}
+            busy={busy}
+            onEditBorder={() => onEditBorder(item.border)}
             onDelete={() => onDeleteItem(item)}
           />
         )}

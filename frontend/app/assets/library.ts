@@ -1,11 +1,11 @@
-import { mapThumbUrl, tokenThumbUrl } from "../api";
+import { borderThumbUrl, mapThumbUrl, tokenThumbUrl } from "../api";
 import { type Size, fit } from "../map/camera";
 import { IDENTITY, type Matrix, multiply } from "../map/grid";
 import { searchAssets } from "../rail/search";
 import { DEFAULT_SQUARES, fittedTransform, footprintRect, sizeLabel } from "../rail/token-size";
-import type { MapSummary, SceneSummary, TokenFit, TokenSummary, TokenUsage } from "../room/types";
+import type { BorderSummary, MapSummary, SceneSummary, TokenFit, TokenSummary, TokenUsage } from "../room/types";
 
-export type LibraryKindFilter = "all" | "token" | "map" | "scene";
+export type LibraryKindFilter = "all" | "token" | "map" | "scene" | "border";
 export type LibraryStatusFilter = "all" | "untagged" | "unused";
 export type LibrarySort = "default" | "name-asc" | "name-desc";
 
@@ -46,22 +46,36 @@ export type LibraryItem =
       subtitle: string;
       unused: boolean;
       scene: SceneSummary;
+    }
+  | {
+      key: string;
+      kind: "border";
+      id: string;
+      name: string;
+      thumbId: string;
+      thumbUrl: string;
+      collections: string[];
+      subtitle: string;
+      unused: boolean;
+      border: BorderSummary;
     };
 
 export const itemKey = (kind: LibraryItem["kind"], id: string) => `${kind}:${id}`;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** Builds the unified gallery item list for tokens, maps, and scenes. */
+/** Builds the unified gallery item list for tokens, maps, scenes, and borders. */
 export function buildLibraryItems({
   tokens,
   maps,
   scenes,
+  borders = [],
   tokenUsage,
 }: {
   tokens: readonly TokenSummary[];
   maps: readonly MapSummary[];
   scenes: readonly SceneSummary[];
+  borders?: readonly BorderSummary[];
   tokenUsage: (tokenId: string) => TokenUsage;
 }): LibraryItem[] {
   const scenesByMap = new Map<string, number>();
@@ -121,7 +135,20 @@ export function buildLibraryItems({
     };
   });
 
-  return [...tokenItems, ...mapItems, ...sceneItems];
+  const borderItems: LibraryItem[] = borders.map((border) => ({
+    key: itemKey("border", border.id),
+    kind: "border",
+    id: border.id,
+    name: border.name || "Untitled border",
+    thumbId: border.imageId,
+    thumbUrl: borderThumbUrl(border.imageId),
+    collections: [],
+    subtitle: border.maskMode === "circle" ? "Circle mask" : "Auto mask",
+    unused: false,
+    border,
+  }));
+
+  return [...tokenItems, ...mapItems, ...sceneItems, ...borderItems];
 }
 
 /** Filters and sorts library items by type, status, collection, query, and sort order. */
@@ -226,6 +253,7 @@ export function bulkCollectionChanges(
   const sceneUpdates: { id: string; collections: string[] }[] = [];
 
   for (const item of items) {
+    if (item.kind === "border") continue;
     const next = mergeCollectionTag(item.collections, add, remove);
     if (!next) continue;
     if (item.kind === "token") tokenUpdates.push({ id: item.id, collections: next });
@@ -254,6 +282,7 @@ export type DeleteSummary = {
   tokens: number;
   maps: number;
   scenes: number;
+  borders: number;
   placements: number;
   affectedScenes: number;
 };
@@ -266,6 +295,7 @@ export function bulkDeleteSummary(
   let tokens = 0;
   let maps = 0;
   let scenes = 0;
+  let borders = 0;
   let placements = 0;
   let affectedScenes = 0;
   const selectedSceneIds = new Set(items.filter((i) => i.kind === "scene").map((i) => i.id));
@@ -279,13 +309,15 @@ export function bulkDeleteSummary(
     } else if (item.kind === "map") {
       maps += 1;
       affectedScenes += item.sceneCount;
+    } else if (item.kind === "border") {
+      borders += 1;
     } else {
       scenes += 1;
       if (!selectedSceneIds.has(item.id)) continue;
       placements += item.scene.placedCount ?? 0;
     }
   }
-  return { tokens, maps, scenes, placements, affectedScenes };
+  return { tokens, maps, scenes, borders, placements, affectedScenes };
 }
 
 /** Selects the contiguous range between anchorKey and targetKey within orderedKeys. */

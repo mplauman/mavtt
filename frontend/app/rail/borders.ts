@@ -5,7 +5,7 @@ import { borderImageUrl, borderUploadUrl } from "../api";
 import type { Size } from "../map/camera";
 import { type Matrix, apply, invert, multiply } from "../map/grid";
 import { type UploadError, putImage } from "../map/upload";
-import type { BorderMaskMode } from "../room/types";
+import type { BorderMaskMode, BorderSummary } from "../room/types";
 import { MAX_TOKEN_BYTES } from "./tokens";
 
 export const DEFAULT_BAKE_MAX_DIM = 1024;
@@ -69,6 +69,17 @@ export function setMruBorderId(id: string | null): void {
   } catch {
     // Ignore storage errors (e.g. private browsing or restricted environments).
   }
+}
+
+/**
+ * Resolves the default border ID using the MRU preference in `localStorage`,
+ * falling back to the first available border when unset or missing.
+ */
+export function resolveDefaultBorderId(borders: readonly BorderSummary[]): string | null {
+  const mru = getMruBorderId();
+  if (mru === null) return null;
+  if (mru !== undefined && borders.some((b) => b.id === mru)) return mru;
+  return borders[0]?.id ?? null;
 }
 
 /**

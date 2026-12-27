@@ -2,12 +2,29 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { ProtocolVersion } from "@/gen/mavtt/v1/room_pb";
-import { makeFileDropTransfer, makePng, mapUploadedResponse, tokenUploadedResponse } from "@/test/fixtures";
+import {
+  borderUploadedResponse,
+  makeFileDropTransfer,
+  makePng,
+  mapUploadedResponse,
+  tokenUploadedResponse,
+} from "@/test/fixtures";
 import { DEFAULT_PREVIEW_CAMERA } from "@/test/map-canvas-stub";
 import { FakeSocket } from "@/test/room-socket";
+import * as borders from "../rail/borders";
 import { AssetManager } from "./asset-manager";
 
 const PREVIEW_CAMERA = DEFAULT_PREVIEW_CAMERA;
+
+vi.mock("../rail/borders", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../rail/borders")>();
+  return {
+    ...actual,
+    bakeToken: vi.fn(actual.bakeToken),
+    bakeBorder: vi.fn(actual.bakeBorder),
+    fetchBorderImage: vi.fn(actual.fetchBorderImage),
+  };
+});
 
 vi.mock("../map/map-canvas", async () => {
   const { PreviewMapCanvas: Stub } = await import("@/test/map-canvas-stub");
@@ -22,14 +39,36 @@ vi.mock("../map/map-canvas", async () => {
 
 beforeEach(() => {
   FakeSocket.reset();
+  localStorage.clear();
+  vi.restoreAllMocks();
   vi.stubGlobal("WebSocket", FakeSocket);
 });
 
 const MAP_BYTES = new Uint8Array(32).fill(0xaa);
 const TOKEN_BYTES_A = new Uint8Array(32).fill(0xbb);
 const TOKEN_BYTES_B = new Uint8Array(32).fill(0xcc);
+const BORDER_IMG_BYTES = new Uint8Array(32).fill(0x11);
+const BORDER_MASK_BYTES = new Uint8Array(32).fill(0x22);
+const BORDER_SRC_BYTES = new Uint8Array(32).fill(0x33);
 
-function connectSnapshot() {
+const DEFAULT_BORDERS = [
+  {
+    id: BigInt(7),
+    name: "Gold Ring",
+    imageId: BORDER_IMG_BYTES,
+    maskImageId: BORDER_MASK_BYTES,
+    transform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+    sourceImageId: BORDER_SRC_BYTES,
+    sourceTransform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+    maskMode: "flood" as const,
+  },
+];
+
+function connectSnapshot({
+  borders: snapshotBorders = [],
+}: {
+  borders?: typeof DEFAULT_BORDERS;
+} = {}) {
   const socket = FakeSocket.latest();
   act(() => {
     socket.receive({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT } });
@@ -47,6 +86,7 @@ function connectSnapshot() {
               collections: ["Crypt"],
             },
           ],
+          borders: snapshotBorders,
           scenes: [
             {
               id: BigInt(1),
@@ -302,4 +342,135 @@ test("detail dialog renames token and opens framing editor", async () => {
   });
 
   expect(screen.getByRole("heading", { name: "Size token" })).toBeInTheDocument();
+});
+
+test("bulk token upload auto-bakes with MRU/default border and records source metadata", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(tokenUploadedResponse(0xdd, false))
+    .mockResolvedValueOnce(tokenUploadedResponse(0xee, false));
+  vi.stubGlobal("fetch", fetchMock);
+
+  vi.mocked(borders.fetchBorderImage)
+    .mockResolvedValueOnce(new Blob(["overlay"], { type: "image/png" }))
+    .mockResolvedValueOnce(new Blob(["mask"], { type: "image/png" }));
+  const bakedTransform: import("../map/grid").Matrix = [200, 0, 5, 0, 200, 5, 0, 0, 1];
+  vi.mocked(borders.bakeToken).mockResolvedValueOnce({
+    image: new Blob(["baked"], { type: "image/png" }),
+    transform: bakedTransform,
+    width: 100,
+    height: 100,
+  });
+
+  render(<AssetManager />);
+  const socket = connectSnapshot({ borders: DEFAULT_BORDERS });
+
+  fireEvent.click(screen.getByRole("tab", { name: /Tokens/ }));
+  await act(async () => {
+    fireEvent.drop(screen.getByRole("list", { name: "Asset gallery" }), {
+      dataTransfer: makeFileDropTransfer([makePng("owlbear.png")]),
+    });
+  });
+
+  expect(borders.fetchBorderImage).toHaveBeenCalledTimes(2);
+  expect(borders.bakeToken).toHaveBeenCalledTimes(1);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(socket.tokens).toHaveLength(1);
+  expect(socket.tokens[0]).toMatchObject({
+    name: "Owlbear",
+    imageId: new Uint8Array([0xee]),
+    transform: bakedTransform,
+    sourceImageId: new Uint8Array([0xdd]),
+    sourceTransform: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    borderId: BigInt(7),
+    framingEdited: false,
+  });
+});
+
+test("filters Borders tab and uploads, edits, and deletes a border", async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url.startsWith("/api/border/") && !url.endsWith("/thumb")) {
+      return new Response(new Blob(["border-src"], { type: "image/png" }), { status: 200 });
+    }
+    return borderUploadedResponse(0x44, false);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  vi.mocked(borders.bakeBorder).mockResolvedValue({
+    overlay: new Blob(["overlay"], { type: "image/png" }),
+    mask: new Blob(["mask"], { type: "image/png" }),
+    transform: [150, 0, -10, 0, 150, -10, 0, 0, 1],
+    width: 120,
+    height: 120,
+  });
+
+  render(<AssetManager />);
+  const socket = connectSnapshot({ borders: DEFAULT_BORDERS });
+
+  // Filter to Borders tab
+  fireEvent.click(screen.getByRole("tab", { name: /Borders/ }));
+  const gallery = screen.getByRole("list", { name: "Asset gallery" });
+  expect(within(gallery).getAllByRole("listitem")).toHaveLength(1);
+  expect(within(gallery).getByRole("listitem", { name: "Gold Ring" })).toBeInTheDocument();
+
+  // Upload a new border via BorderDialog
+  await act(async () => {
+    fireEvent.drop(gallery, {
+      dataTransfer: makeFileDropTransfer([makePng("iron-frame.png")]),
+    });
+  });
+
+  const uploadDialog = screen.getByRole("dialog");
+  expect(within(uploadDialog).getByRole("heading", { name: "Align border" })).toBeInTheDocument();
+  expect(within(uploadDialog).getByLabelText("Border name")).toHaveValue("Iron Frame");
+
+  await act(async () => {
+    fireEvent.click(within(uploadDialog).getByRole("button", { name: "Import" }));
+  });
+
+  expect(socket.library).toContainEqual(
+    expect.objectContaining({
+      case: "createBorder",
+      name: "Iron Frame",
+      maskMode: "flood",
+    }),
+  );
+
+  // Open existing border detail, then edit alignment & mask
+  fireEvent.click(screen.getByRole("button", { name: /Gold Ring/i }));
+  const detailDialog = screen.getByRole("dialog");
+  expect(within(detailDialog).getByText("Auto mask")).toBeInTheDocument();
+
+  await act(async () => {
+    fireEvent.click(within(detailDialog).getByRole("button", { name: /Edit alignment & mask/i }));
+  });
+
+  const editDialog = screen.getByRole("dialog");
+  expect(within(editDialog).getByRole("heading", { name: "Edit border" })).toBeInTheDocument();
+  fireEvent.change(within(editDialog).getByLabelText("Border name"), { target: { value: "Ornate Gold" } });
+
+  await act(async () => {
+    fireEvent.click(within(editDialog).getByRole("button", { name: "Save" }));
+  });
+
+  expect(socket.library).toContainEqual(
+    expect.objectContaining({
+      case: "updateBorder",
+      borderId: BigInt(7),
+      name: "Ornate Gold",
+    }),
+  );
+
+  // Delete border from detail dialog
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete border" }));
+  const confirmDialog = screen.getByRole("dialog");
+  expect(confirmDialog).toHaveTextContent("Delete Gold Ring?");
+  expect(confirmDialog).toHaveTextContent("1 border");
+  fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete" }));
+
+  expect(socket.library).toContainEqual({
+    case: "deleteBorder",
+    borderId: BigInt(7),
+  });
 });

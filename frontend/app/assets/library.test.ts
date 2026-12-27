@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { makeGrid, makeMap, makeScene, makeToken } from "@/test/fixtures";
+import { makeBorder, makeGrid, makeMap, makeScene, makeToken } from "@/test/fixtures";
 import { IDENTITY } from "../map/grid";
 import {
   autoFitTokenTransform,
@@ -44,11 +44,16 @@ const SCENES = [
   makeScene({ id: "s2", name: "Empty Room", mapId: "m1", collections: [], placedCount: 0 }),
 ];
 
+const BORDERS = [
+  makeBorder({ id: "b1", name: "Gold Ring", maskMode: "flood" }),
+  makeBorder({ id: "b2", name: "Silver Circle", maskMode: "circle" }),
+];
+
 const usage = (tokenId: string) =>
   tokenId === "1" ? { placements: 2, scenes: 1 } : { placements: 0, scenes: 0 };
 
 describe("buildLibraryItems & filterLibraryItems", () => {
-  const items = buildLibraryItems({ tokens: TOKENS, maps: MAPS, scenes: SCENES, tokenUsage: usage });
+  const items = buildLibraryItems({ tokens: TOKENS, maps: MAPS, scenes: SCENES, borders: BORDERS, tokenUsage: usage });
 
   test("builds unified items with usage and variant subtitles", () => {
     expect(items.map((i) => [i.kind, i.name, i.subtitle, i.unused])).toEqual([
@@ -58,15 +63,23 @@ describe("buildLibraryItems & filterLibraryItems", () => {
       ["map", "Cave", "No scenes", true],
       ["scene", "Tavern Night", "3 tokens", false],
       ["scene", "Empty Room", "Empty", true],
+      ["border", "Gold Ring", "Auto mask", false],
+      ["border", "Silver Circle", "Circle mask", false],
     ]);
   });
 
   test("filters by kind, status, collection, query, and sort", () => {
     expect(filterLibraryItems(items, { kind: "token" }).map((i) => i.name)).toEqual(["Goblin", "Dragon"]);
+    expect(filterLibraryItems(items, { kind: "border" }).map((i) => i.name)).toEqual([
+      "Gold Ring",
+      "Silver Circle",
+    ]);
     expect(filterLibraryItems(items, { status: "untagged" }).map((i) => i.name)).toEqual([
       "Dragon",
       "Cave",
       "Empty Room",
+      "Gold Ring",
+      "Silver Circle",
     ]);
     expect(filterLibraryItems(items, { status: "unused" }).map((i) => i.name)).toEqual([
       "Dragon",
@@ -78,6 +91,10 @@ describe("buildLibraryItems & filterLibraryItems", () => {
       "Tavern Night",
     ]);
     expect(filterLibraryItems(items, { query: "gob", sort: "name-asc" }).map((i) => i.name)).toEqual(["Goblin"]);
+    expect(filterLibraryItems(items, { query: "border" }).map((i) => i.name)).toEqual([
+      "Gold Ring",
+      "Silver Circle",
+    ]);
     expect(filterLibraryItems(items, { kind: "token", sort: "name-asc" }).map((i) => i.name)).toEqual([
       "Dragon",
       "Goblin",
@@ -132,13 +149,14 @@ describe("resizedTokenFit", () => {
 });
 
 describe("bulkDeleteSummary", () => {
-  const items = buildLibraryItems({ tokens: TOKENS, maps: MAPS, scenes: SCENES, tokenUsage: usage });
+  const items = buildLibraryItems({ tokens: TOKENS, maps: MAPS, scenes: SCENES, borders: BORDERS, tokenUsage: usage });
 
-  test("summarizes counts across tokens, maps, and scenes", () => {
-    expect(bulkDeleteSummary([items[0], items[2], items[5]], usage)).toEqual({
+  test("summarizes counts across tokens, maps, scenes, and borders", () => {
+    expect(bulkDeleteSummary([items[0], items[2], items[5], items[6]], usage)).toEqual({
       tokens: 1,
       maps: 1,
       scenes: 1,
+      borders: 1,
       placements: 2,
       affectedScenes: 3,
     });

@@ -28,7 +28,13 @@ import type { UploadError } from "../map/upload";
 import { type BorderMaskMode, type BorderSummary, type NewBorder, toHex } from "../room/room";
 import { MAX_ASSET_NAME_CHARS, guessTokenName } from "./assets";
 import { BorderDialog } from "./border-dialog";
-import { bakeToken, fetchBorderImage, getMruBorderId, setMruBorderId, uploadBorder } from "./borders";
+import {
+  bakeToken,
+  fetchBorderImage,
+  resolveDefaultBorderId,
+  setMruBorderId,
+  uploadBorder,
+} from "./borders";
 import { CollectionPicker } from "./collection-picker";
 import {
   PREVIEW_PX,
@@ -53,13 +59,6 @@ const borderUploadMessages: Record<UploadError, string> = {
   unsupported: "Only PNG, JPEG and WebP images can be used as borders.",
   error: "Could not upload the border.",
 };
-
-function resolveDefaultBorderId(borders: readonly BorderSummary[]): string | null {
-  const mru = getMruBorderId();
-  if (mru === null) return null;
-  if (mru !== undefined && borders.some((b) => b.id === mru)) return mru;
-  return borders[0]?.id ?? null;
-}
 
 function borderOverlayRect(
   transform: Matrix,

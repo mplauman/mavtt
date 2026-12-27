@@ -13,21 +13,24 @@ import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
 import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
 import { type AssetKind, type SearchItem, assetTypeLabel, collectSearchItems, searchAssets } from "./search";
 
-const DRAG_TYPE: Record<AssetKind, string> = {
+const DRAG_TYPE: Partial<Record<AssetKind, string>> = {
   token: TOKEN_DRAG_TYPE,
   scene: SCENE_DRAG_TYPE,
   map: MAP_DRAG_TYPE,
 };
 
-const DRAG_EFFECT: Record<AssetKind, DataTransfer["effectAllowed"]> = {
+const DRAG_EFFECT: Partial<Record<AssetKind, DataTransfer["effectAllowed"]>> = {
   token: "copy",
   scene: "move",
   map: "copy",
 };
 
 function startAssetDrag(event: DragEvent<HTMLElement>, item: SearchItem) {
-  event.dataTransfer.setData(DRAG_TYPE[item.kind], item.id);
-  event.dataTransfer.effectAllowed = DRAG_EFFECT[item.kind];
+  const type = DRAG_TYPE[item.kind];
+  const effect = DRAG_EFFECT[item.kind];
+  if (!type || !effect) return;
+  event.dataTransfer.setData(type, item.id);
+  event.dataTransfer.effectAllowed = effect;
 }
 
 type Props = {

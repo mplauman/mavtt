@@ -4,6 +4,7 @@ import { cn } from "cn";
 import {
   ArrowLeftIcon,
   CheckIcon,
+  CircleDashedIcon,
   ImagesIcon,
   MapIcon,
   PlusIcon,
@@ -31,13 +32,15 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { tokenImageUrl } from "../api";
+import { borderImageUrl, tokenImageUrl } from "../api";
 import { hasFiles, useFileDrag } from "../drop/file-drag";
 import { AlignDialog } from "../map/align-dialog";
-import type { Grid } from "../map/grid";
+import type { Grid, Matrix } from "../map/grid";
 import { IMAGE_TYPES, type UploadError, fetchMap, uploadMap } from "../map/upload";
 import { assetName, guessTokenName } from "../rail/assets";
 import { buildSyncTokenFits, collectionsChanged, uploadAndBuildTokenFits } from "../rail/asset-dialogs";
+import { BorderDialog } from "../rail/border-dialog";
+import { bakeToken, fetchBorderImage, resolveDefaultBorderId, uploadBorder } from "../rail/borders";
 import { MAX_COLLECTION_LENGTH } from "../rail/collection-picker";
 import { availableCollections } from "../rail/focus";
 import { TokenDialog } from "../rail/token-dialog";
@@ -45,7 +48,7 @@ import { DEFAULT_SQUARES, SIZES } from "../rail/token-size";
 import { uploadToken, uploadTokens } from "../rail/tokens";
 import type { EditedTokenVariant } from "../rail/use-asset-actions";
 import { type TokenFit, fromHex, toHex } from "../room/room";
-import type { MapSummary, SceneSummary, TokenSummary } from "../room/types";
+import type { BorderMaskMode, BorderSummary, MapSummary, SceneSummary, TokenSummary } from "../room/types";
 import { AssetDetailDialog } from "./asset-detail-dialog";
 import {
   type LibraryItem,
@@ -80,9 +83,16 @@ const tokenUploadMessages: Record<UploadError, string> = {
   error: "Could not upload one or more tokens.",
 };
 
+const borderUploadMessages: Record<UploadError, string> = {
+  "too-large": "One or more borders exceed the 10 MiB limit.",
+  unsupported: "Only PNG, JPEG and WebP images can be uploaded.",
+  error: "Could not upload one or more borders.",
+};
+
 type EditingState =
   | { kind: "scene"; id: string; image: Blob; grid: Grid; gridOverride: boolean }
   | { kind: "map"; id: string; image: Blob; grid: Grid }
+  | { kind: "border"; border: BorderSummary; image: Blob }
   | {
       kind: "token";
       id: string;
@@ -93,6 +103,74 @@ type EditingState =
       collections: string[];
     };
 
+type PendingBorderUpload = {
+  image: File;
+  sourceImageId: Uint8Array;
+  initialName: string;
+};
+
+type LoadedBorder = {
+  border: BorderSummary;
+  overlay: Blob;
+  mask: Blob;
+};
+
+async function loadActiveBorder(borders: readonly BorderSummary[]): Promise<LoadedBorder | null> {
+  const activeId = resolveDefaultBorderId(borders);
+  if (!activeId) return null;
+  const border = borders.find((b) => b.id === activeId);
+  if (!border) return null;
+  const [overlay, mask] = await Promise.all([
+    fetchBorderImage(border.imageId),
+    fetchBorderImage(border.maskImageId),
+  ]);
+  return { border, overlay, mask };
+}
+
+async function bakeAndUploadVariant(
+  file: Blob,
+  sourceImageId: Uint8Array,
+  sourceTransform: Matrix,
+  squares: number,
+  loadedBorder: LoadedBorder | null,
+) {
+  if (!loadedBorder) {
+    return {
+      ok: true as const,
+      variant: {
+        imageId: sourceImageId,
+        transform: sourceTransform,
+        sourceImageId,
+        sourceTransform,
+        framingEdited: false as const,
+      },
+    };
+  }
+  const baked = await bakeToken(
+    file,
+    sourceTransform,
+    loadedBorder.overlay,
+    loadedBorder.mask,
+    loadedBorder.border.transform,
+    squares,
+  );
+  const bakedResult = await uploadToken(baked.image);
+  if (!bakedResult.ok) {
+    return { ok: false as const, error: bakedResult.error };
+  }
+  return {
+    ok: true as const,
+    variant: {
+      imageId: bakedResult.id,
+      transform: baked.transform,
+      sourceImageId,
+      sourceTransform,
+      borderId: loadedBorder.border.id,
+      framingEdited: false as const,
+    },
+  };
+}
+
 type DeleteConfirm =
   | { kind: "bulk"; items: LibraryItem[] }
   | { kind: "variant"; token: TokenSummary; variantId: string };
@@ -102,12 +180,14 @@ const KIND_TABS: { value: LibraryKindFilter; label: string }[] = [
   { value: "token", label: "Tokens" },
   { value: "map", label: "Maps" },
   { value: "scene", label: "Scenes" },
+  { value: "border", label: "Borders" },
 ];
 
 function kindLabel(kind: LibraryItem["kind"]): string {
   if (kind === "token") return "Token";
   if (kind === "map") return "Map";
-  return "Scene";
+  if (kind === "scene") return "Scene";
+  return "Border";
 }
 
 function formatBulkDeleteDescription(
@@ -119,6 +199,7 @@ function formatBulkDeleteDescription(
   if (summary.tokens > 0) parts.push(times(summary.tokens, "token"));
   if (summary.maps > 0) parts.push(times(summary.maps, "map"));
   if (summary.scenes > 0) parts.push(times(summary.scenes, "scene"));
+  if (summary.borders > 0) parts.push(times(summary.borders, "border"));
   const targets = parts.join(", ");
   const extras: string[] = [];
   if (summary.placements > 0) extras.push(`${times(summary.placements, "placement")}`);
@@ -258,10 +339,14 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
 
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; alert?: boolean } | null>(null);
-  const [dropZone, setDropZone] = useState<"tokens" | "maps" | null>(null);
+  const [dropZone, setDropZone] = useState<"tokens" | "maps" | "borders" | null>(null);
+  const [pendingBorders, setPendingBorders] = useState<PendingBorderUpload[]>([]);
+  const [borderBusy, setBorderBusy] = useState(false);
+  const [borderDialogError, setBorderDialogError] = useState<string | null>(null);
 
   const tokenInputRef = useRef<HTMLInputElement>(null);
   const mapInputRef = useRef<HTMLInputElement>(null);
+  const borderInputRef = useRef<HTMLInputElement>(null);
   const pendingMapCollections = useRef<Map<string, string[]>>(new Map());
 
   const items = useMemo(
@@ -270,9 +355,10 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
         tokens: session.tokens,
         maps: session.maps,
         scenes: session.scenes,
+        borders: session.borders,
         tokenUsage: session.tokenUsage,
       }),
-    [session.tokens, session.maps, session.scenes, session.tokenUsage],
+    [session.tokens, session.maps, session.scenes, session.borders, session.tokenUsage],
   );
 
   const itemByKey = useMemo(() => new Map(items.map((item) => [item.key, item])), [items]);
@@ -319,10 +405,14 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
     () => selectedItems.filter((item): item is Extract<LibraryItem, { kind: "token" }> => item.kind === "token"),
     [selectedItems],
   );
+  const collectionableItems = useMemo(
+    () => selectedItems.filter((item) => item.kind !== "border"),
+    [selectedItems],
+  );
 
   const detailItem = detailKey ? (itemByKey.get(detailKey) ?? null) : null;
   const selectionMode = activeSelection.size > 0;
-  const draggingFiles = useFileDrag(!detailItem && !editing && !deleteConfirm);
+  const draggingFiles = useFileDrag(!detailItem && !editing && !deleteConfirm && pendingBorders.length === 0);
 
   // Apply collection tags to freshly uploaded maps once MapAdded arrives over the WebSocket.
   const { maps: sessionMaps, setMapCollections: applyMapCollections } = session;
@@ -381,6 +471,14 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
       return;
     }
     setNotice(null);
+    let loadedBorder: LoadedBorder | null = null;
+    try {
+      loadedBorder = await loadActiveBorder(session.borders);
+    } catch {
+      setBusyMessage(null);
+      setNotice({ text: "Could not load the active border.", alert: true });
+      return;
+    }
     let created = 0;
     let skipped = 0;
     const targetCollections = effectiveCollection ? [effectiveCollection] : [];
@@ -399,17 +497,27 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
         continue;
       }
       const size = await measureImage(file);
-      const transform = autoFitTokenTransform(size, DEFAULT_SQUARES);
+      const sourceTransform = autoFitTokenTransform(size, DEFAULT_SQUARES);
+      const baked = await bakeAndUploadVariant(file, result.id, sourceTransform, DEFAULT_SQUARES, loadedBorder);
+      if (!baked.ok) {
+        setBusyMessage(null);
+        setNotice({ text: tokenUploadMessages[baked.error], alert: true });
+        return;
+      }
       const estimatedName = guessTokenName(file.name);
       const name = estimatedName || assetName(file.name) || "Token";
       session.createToken({
-        imageId: result.id,
+        imageId: baked.variant.imageId,
         name,
         estimatedName,
         width: DEFAULT_SQUARES,
         height: DEFAULT_SQUARES,
-        transform,
+        transform: baked.variant.transform,
         collections: targetCollections,
+        sourceImageId: baked.variant.sourceImageId,
+        sourceTransform: baked.variant.sourceTransform,
+        borderId: baked.variant.borderId,
+        framingEdited: baked.variant.framingEdited,
       });
       created += 1;
     }
@@ -462,6 +570,14 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
   const uploadTokenVariants = async (token: TokenSummary, files: File[]) => {
     setBusyMessage("Uploading variants…");
     setNotice(null);
+    let loadedBorder: LoadedBorder | null = null;
+    try {
+      loadedBorder = await loadActiveBorder(session.borders);
+    } catch {
+      setBusyMessage(null);
+      setNotice({ text: "Could not load the active border.", alert: true });
+      return;
+    }
     const result = await uploadTokens(files);
     if (!result.ok) {
       setBusyMessage(null);
@@ -473,15 +589,115 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
       setNotice({ text: "All dropped images are already used by tokens." });
       return;
     }
-    const variants = await Promise.all(
-      result.fresh.map(async ({ image, id }) => {
-        const size = await measureImage(image);
-        return { imageId: id, transform: autoFitTokenTransform(size, token.width) };
-      }),
-    );
+    const variants = [];
+    for (const { image, id } of result.fresh) {
+      const size = await measureImage(image);
+      const sourceTransform = autoFitTokenTransform(size, token.width);
+      const baked = await bakeAndUploadVariant(image, id, sourceTransform, token.width, loadedBorder);
+      if (!baked.ok) {
+        setBusyMessage(null);
+        setNotice({ text: tokenUploadMessages[baked.error], alert: true });
+        return;
+      }
+      variants.push(baked.variant);
+    }
     session.addVariants(token.id, variants);
     setBusyMessage(null);
     setNotice({ text: `Added ${times(variants.length, "variant")} to ${token.name || "token"}.` });
+  };
+
+  const uploadBorderFiles = async (files: File[]) => {
+    const images = files.filter((file) => IMAGE_TYPES.includes(file.type));
+    if (images.length === 0) {
+      if (files.length > 0) setNotice({ text: borderUploadMessages.unsupported, alert: true });
+      return;
+    }
+    setNotice(null);
+    const queued: PendingBorderUpload[] = [];
+    for (let i = 0; i < images.length; i++) {
+      const file = images[i];
+      setBusyMessage(`Uploading borders (${i + 1}/${images.length})…`);
+      const res = await uploadBorder(file);
+      if (!res.ok) {
+        setBusyMessage(null);
+        setNotice({ text: borderUploadMessages[res.error], alert: true });
+        return;
+      }
+      queued.push({
+        image: file,
+        sourceImageId: res.id,
+        initialName: guessTokenName(file.name) || assetName(file.name) || "Border",
+      });
+    }
+    setBusyMessage(null);
+    if (queued.length > 0) {
+      setBorderDialogError(null);
+      setPendingBorders((prev) => [...prev, ...queued]);
+    }
+  };
+
+  const openBorderEditor = async (border: BorderSummary) => {
+    setBusyMessage("Loading border image…");
+    setNotice(null);
+    try {
+      const response = await fetch(borderImageUrl(border.sourceImageId));
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const image = await response.blob();
+      setBorderDialogError(null);
+      setEditing({ kind: "border", border, image });
+    } catch {
+      setNotice({ text: "Could not load the border image.", alert: true });
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const confirmBorderDialog = async (result: {
+    name: string;
+    overlay: Blob;
+    mask: Blob;
+    transform: Matrix;
+    sourceTransform: Matrix;
+    maskMode: BorderMaskMode;
+  }) => {
+    setBorderBusy(true);
+    setBorderDialogError(null);
+    try {
+      const [overlayRes, maskRes] = await Promise.all([
+        uploadBorder(result.overlay),
+        uploadBorder(result.mask),
+      ]);
+      if (!overlayRes.ok || !maskRes.ok) {
+        setBorderDialogError("Could not upload the border image.");
+        return;
+      }
+      if (editing?.kind === "border") {
+        session.updateBorder({
+          borderId: editing.border.id,
+          name: result.name,
+          imageId: overlayRes.id,
+          maskImageId: maskRes.id,
+          transform: result.transform,
+          sourceTransform: result.sourceTransform,
+          maskMode: result.maskMode,
+        });
+        setEditing(null);
+      } else if (pendingBorders.length > 0) {
+        const current = pendingBorders[0];
+        session.createBorder({
+          name: result.name,
+          imageId: overlayRes.id,
+          maskImageId: maskRes.id,
+          transform: result.transform,
+          sourceImageId: current.sourceImageId,
+          sourceTransform: result.sourceTransform,
+          maskMode: result.maskMode,
+        });
+        setPendingBorders((prev) => prev.slice(1));
+      }
+    } finally {
+      setBorderBusy(false);
+    }
   };
 
   const openTokenEditor = async (token: TokenSummary) => {
@@ -576,6 +792,7 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
     for (const item of deleteConfirm.items) {
       if (item.kind === "token") session.deleteToken(item.id);
       else if (item.kind === "map") session.deleteMap(item.id);
+      else if (item.kind === "border") session.deleteBorder(item.id);
       else session.deleteScene(item.id);
     }
     setSelectedKeys(new Set());
@@ -586,15 +803,17 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
     setDeleteConfirm(null);
   };
 
-  const handleFileInput = (kind: "tokens" | "maps", event: ChangeEvent<HTMLInputElement>) => {
+  const handleFileInput = (kind: "tokens" | "maps" | "borders", event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
     if (files.length === 0) return;
     if (kind === "tokens") void uploadTokenFiles(files);
-    else void uploadMapFiles(files);
+    else if (kind === "maps") void uploadMapFiles(files);
+    else void uploadBorderFiles(files);
   };
 
-  const directDropTarget = kindFilter === "token" ? "tokens" : kindFilter === "map" ? "maps" : null;
+  const directDropTarget =
+    kindFilter === "token" ? "tokens" : kindFilter === "map" ? "maps" : kindFilter === "border" ? "borders" : null;
 
   const onPageDrop = (event: DragEvent) => {
     if (!hasFiles(event)) return;
@@ -603,6 +822,7 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
     const files = Array.from(event.dataTransfer.files);
     if (directDropTarget === "tokens") void uploadTokenFiles(files);
     else if (directDropTarget === "maps") void uploadMapFiles(files);
+    else if (directDropTarget === "borders") void uploadBorderFiles(files);
   };
 
   const counts = useMemo(
@@ -611,8 +831,9 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
       token: session.tokens.length,
       map: session.maps.length,
       scene: session.scenes.length,
+      border: session.borders.length,
     }),
-    [items.length, session.tokens.length, session.maps.length, session.scenes.length],
+    [items.length, session.tokens.length, session.maps.length, session.scenes.length, session.borders.length],
   );
 
   const hasActiveFilters =
@@ -676,6 +897,18 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
               className="hidden"
               onChange={(event) => handleFileInput("maps", event)}
             />
+            <input
+              ref={borderInputRef}
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(event) => handleFileInput("borders", event)}
+            />
+            <Button type="button" variant="outline" size="sm" onClick={() => borderInputRef.current?.click()}>
+              <UploadIcon />
+              Upload borders
+            </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => mapInputRef.current?.click()}>
               <UploadIcon />
               Upload maps
@@ -721,12 +954,14 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <BulkCollectionsPopover
-                  selectedItems={selectedItems}
-                  suggestions={collectionNames}
-                  onAddTag={(tag) => applyBulkCollectionDelta({ add: tag })}
-                  onRemoveTag={(tag) => applyBulkCollectionDelta({ remove: tag })}
-                />
+                {collectionableItems.length > 0 && (
+                  <BulkCollectionsPopover
+                    selectedItems={collectionableItems}
+                    suggestions={collectionNames}
+                    onAddTag={(tag) => applyBulkCollectionDelta({ add: tag })}
+                    onRemoveTag={(tag) => applyBulkCollectionDelta({ remove: tag })}
+                  />
+                )}
                 {selectedTokens.length > 0 && (
                   <Popover open={resizeOpen} onOpenChange={setResizeOpen}>
                     <PopoverTrigger asChild>
@@ -931,7 +1166,7 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
                         draggable={false}
                         className={cn(
                           "size-full",
-                          item.kind === "token" ? "object-contain p-2" : "object-cover",
+                          item.kind === "token" || item.kind === "border" ? "object-contain p-2" : "object-cover",
                         )}
                       />
                       <span className="absolute right-2 bottom-2 rounded bg-background/85 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground backdrop-blur-xs">
@@ -998,13 +1233,23 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
         >
           {directDropTarget ? (
             <div className="flex h-64 w-full max-w-xl flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-primary bg-card p-6 text-center">
-              {directDropTarget === "tokens" ? <ImagesIcon className="size-8" /> : <MapIcon className="size-8" />}
+              {directDropTarget === "tokens" ? (
+                <ImagesIcon className="size-8" />
+              ) : directDropTarget === "maps" ? (
+                <MapIcon className="size-8" />
+              ) : (
+                <CircleDashedIcon className="size-8" />
+              )}
               <p className="text-base font-medium">
-                {directDropTarget === "tokens" ? "Drop images to import as tokens" : "Drop images to import as maps"}
+                {directDropTarget === "tokens"
+                  ? "Drop images to import as tokens"
+                  : directDropTarget === "maps"
+                    ? "Drop images to import as maps"
+                    : "Drop images to import as borders"}
               </p>
             </div>
           ) : (
-            <div className="grid w-full max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid w-full max-w-3xl grid-cols-1 gap-4 sm:grid-cols-3">
               <div
                 onDragOver={(event) => {
                   if (hasFiles(event)) {
@@ -1051,6 +1296,29 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
                 <p className="text-base font-medium">Drop as maps</p>
                 <p className="text-xs text-muted-foreground">Stored in your map library</p>
               </div>
+              <div
+                onDragOver={(event) => {
+                  if (hasFiles(event)) {
+                    event.preventDefault();
+                    setDropZone("borders");
+                  }
+                }}
+                onDragLeave={() => setDropZone((z) => (z === "borders" ? null : z))}
+                onDrop={(event) => {
+                  if (!hasFiles(event)) return;
+                  event.preventDefault();
+                  setDropZone(null);
+                  void uploadBorderFiles(Array.from(event.dataTransfer.files));
+                }}
+                className={cn(
+                  "flex h-56 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed bg-card p-6 text-center transition-colors",
+                  dropZone === "borders" ? "border-primary bg-primary/10" : "border-border",
+                )}
+              >
+                <CircleDashedIcon className="size-8" />
+                <p className="text-base font-medium">Drop as borders</p>
+                <p className="text-xs text-muted-foreground">Align &amp; mask token frames</p>
+              </div>
             </div>
           )}
         </div>
@@ -1070,6 +1338,7 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
         onEditToken={(token) => void openTokenEditor(token)}
         onEditMap={(map) => void openMapEditor(map)}
         onEditScene={(scene) => void openSceneEditor(scene)}
+        onEditBorder={(border) => void openBorderEditor(border)}
         onCreateSceneFromMap={(map) => {
           session.createScene(fromHex(map.id), null, false, map.name || "Untitled scene");
           setNotice({ text: `Created scene from ${map.name || "map"}.` });
@@ -1153,6 +1422,42 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
           }}
           onCancel={() => setEditing(null)}
         />
+      )}
+
+      {editing?.kind === "border" ? (
+        <BorderDialog
+          image={editing.image}
+          editing
+          initialName={editing.border.name}
+          initialTransform={editing.border.sourceTransform}
+          initialMaskMode={editing.border.maskMode}
+          busy={borderBusy}
+          error={borderDialogError}
+          onConfirm={confirmBorderDialog}
+          onCancel={() => {
+            if (!borderBusy) {
+              setEditing(null);
+              setBorderDialogError(null);
+            }
+          }}
+        />
+      ) : (
+        pendingBorders.length > 0 && (
+          <BorderDialog
+            key={`${pendingBorders[0].image.name}-${pendingBorders.length}`}
+            image={pendingBorders[0].image}
+            initialName={pendingBorders[0].initialName}
+            busy={borderBusy}
+            error={borderDialogError}
+            onConfirm={confirmBorderDialog}
+            onCancel={() => {
+              if (!borderBusy) {
+                setPendingBorders((prev) => prev.slice(1));
+                setBorderDialogError(null);
+              }
+            }}
+          />
+        )
       )}
 
       {deleteConfirm && (

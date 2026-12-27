@@ -52,7 +52,18 @@ export class FakeSocket {
   removals: { sceneId: bigint; placedId: bigint }[] = [];
   moves: { sceneId: bigint; placedId: bigint; x: number; y: number }[] = [];
   batches: number[] = [];
-  tokens: { imageId: Uint8Array; name: string; width: number; height: number; transform: number[]; collections: string[] }[] = [];
+  tokens: {
+    imageId: Uint8Array;
+    name: string;
+    width: number;
+    height: number;
+    transform: number[];
+    collections: string[];
+    sourceImageId?: Uint8Array;
+    sourceTransform?: number[];
+    borderId?: bigint;
+    framingEdited?: boolean;
+  }[] = [];
   library: unknown[] = [];
 
   constructor(readonly url: string) {
@@ -99,8 +110,29 @@ export class FakeSocket {
       this.batches.push(moves.length);
       for (const { placedId, x, y } of moves) this.moves.push({ sceneId, placedId, x, y });
     } else if (message.body.case === "createToken") {
-      const { imageId, name, width, height, transform, collections } = message.body.value;
-      this.tokens.push({ imageId, name, width, height, transform, collections });
+      const {
+        imageId,
+        name,
+        width,
+        height,
+        transform,
+        collections,
+        sourceImageId,
+        sourceTransform,
+        borderId,
+        framingEdited,
+      } = message.body.value;
+      this.tokens.push({
+        imageId,
+        name,
+        width,
+        height,
+        transform,
+        collections,
+        ...(sourceImageId.length > 0 ? { sourceImageId, framingEdited } : {}),
+        ...(sourceTransform.length > 0 ? { sourceTransform } : {}),
+        ...(borderId !== BigInt(0) ? { borderId } : {}),
+      });
     } else if (
       message.body.case === "sizeToken" ||
       message.body.case === "renameToken" ||

@@ -1,8 +1,8 @@
 import { create, toBinary } from "@bufbuild/protobuf";
 
 import { IDENTITY, type Grid, type Matrix } from "@/app/map/grid";
-import type { MapSummary, SceneSummary, TokenSummary } from "@/app/room/types";
-import { MapUploadedSchema, TokenUploadedSchema } from "@/gen/mavtt/v1/room_pb";
+import type { BorderSummary, MapSummary, SceneSummary, TokenSummary } from "@/app/room/types";
+import { BorderUploadedSchema, MapUploadedSchema, TokenUploadedSchema } from "@/gen/mavtt/v1/room_pb";
 
 export const TEST_SQUARES: Matrix = [50, 0, 10, 0, 50, 20, 0, 0, 1];
 
@@ -51,6 +51,21 @@ export function makeMap(overrides: Partial<MapSummary> = {}): MapSummary {
   };
 }
 
+export function makeBorder(overrides: Partial<BorderSummary> = {}): BorderSummary {
+  const id = overrides.id ?? "1";
+  return {
+    id,
+    name: `Border ${id}`,
+    imageId: `border-img-${id}`,
+    maskImageId: `border-mask-${id}`,
+    transform: [...IDENTITY],
+    sourceImageId: `border-src-${id}`,
+    sourceTransform: [...IDENTITY],
+    maskMode: "flood",
+    ...overrides,
+  };
+}
+
 export function makePng(name = "image.png", contents = "png"): File {
   return new File([contents], name, { type: "image/png" });
 }
@@ -75,6 +90,14 @@ export function tokenUploadedResponse(byte: number, hasToken = false): Response 
   const body = toBinary(
     TokenUploadedSchema,
     create(TokenUploadedSchema, { imageId: new Uint8Array([byte]), hasToken }),
+  );
+  return new Response(body.slice(), { status: 200 });
+}
+
+export function borderUploadedResponse(byte: number, hasBorder = false): Response {
+  const body = toBinary(
+    BorderUploadedSchema,
+    create(BorderUploadedSchema, { imageId: new Uint8Array([byte]), hasBorder }),
   );
   return new Response(body.slice(), { status: 200 });
 }

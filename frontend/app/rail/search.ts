@@ -1,6 +1,6 @@
 import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
 
-export type AssetKind = "token" | "scene" | "map";
+export type AssetKind = "token" | "scene" | "map" | "border";
 
 export type SearchItem = {
   kind: AssetKind;
@@ -14,12 +14,14 @@ const TYPE_TERMS: Record<AssetKind, readonly string[]> = {
   token: ["token", "tokens"],
   scene: ["scene", "scenes"],
   map: ["map", "maps"],
+  border: ["border", "borders"],
 };
 
 const TYPE_LABELS: Record<AssetKind, string> = {
   token: "Token",
   scene: "Scene",
   map: "Map",
+  border: "Border",
 };
 
 export const assetTypeLabel = (kind: AssetKind): string => TYPE_LABELS[kind];
