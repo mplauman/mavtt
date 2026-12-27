@@ -315,3 +315,45 @@ test("creates a border inline via BorderDialog and auto-selects it when borders 
   expect(screen.getByRole("button", { name: "Token border" })).toHaveTextContent("New Ring");
   expect(bordersMod.getMruBorderId()).toBe("border-new");
 });
+
+test("does not persist none MRU when confirming with no borders and hides border picker without onCreateBorder", () => {
+  const onConfirm = vi.fn();
+  const first = render(
+    <TokenDialog
+      images={[img("a.png")]}
+      borders={[]}
+      onConfirm={onConfirm}
+      onCancel={vi.fn()}
+    />,
+  );
+
+  expect(screen.queryByRole("button", { name: "Token border" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Import" }));
+  expect(onConfirm).toHaveBeenCalledTimes(1);
+  expect(bordersMod.getMruBorderId()).toBeUndefined();
+  first.unmount();
+
+  const withCreate = render(
+    <TokenDialog
+      images={[img("a.png")]}
+      borders={[]}
+      onCreateBorder={vi.fn()}
+      onConfirm={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Token border" }));
+  fireEvent.click(screen.getByRole("button", { name: "None" }));
+  expect(bordersMod.getMruBorderId()).toBeUndefined();
+  withCreate.unmount();
+
+  render(
+    <TokenDialog
+      images={[img("b.png")]}
+      borders={[BORDER_A]}
+      onConfirm={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Token border" })).toHaveTextContent("Gold Ring");
+});

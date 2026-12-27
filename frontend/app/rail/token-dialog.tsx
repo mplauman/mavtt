@@ -249,7 +249,7 @@ export function TokenDialog({
           ? next.items.flatMap((entry, i) => (entry.skipped ? [] : [names[i] ?? ""]))
           : [];
 
-    if (!fits) {
+    if (!fits && borders.length > 0) {
       setMruBorderId(kept[kept.length - 1]?.borderId ?? item.borderId ?? null);
     }
 
@@ -338,92 +338,94 @@ export function TokenDialog({
                   ))}
                 </SelectContent>
               </Select>
-              <Popover open={borderPopoverOpen} onOpenChange={setBorderPopoverOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    aria-label="Token border"
-                    className="gap-1.5"
-                  >
-                    {activeBorder ? (
-                      <>
-                        <Image
-                          src={borderThumbUrl(activeBorder.imageId)}
-                          alt=""
-                          width={16}
-                          height={16}
-                          unoptimized
-                          className="size-4 shrink-0 rounded-xs object-contain"
-                        />
-                        <span className="max-w-28 truncate">{activeBorder.name || "Untitled border"}</span>
-                      </>
-                    ) : (
-                      <span>No border</span>
-                    )}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-56 p-1.5">
-                  <div className="flex flex-col gap-0.5">
+              {(borders.length > 0 || onCreateBorder) && (
+                <Popover open={borderPopoverOpen} onOpenChange={setBorderPopoverOpen}>
+                  <PopoverTrigger asChild>
                     <Button
                       type="button"
-                      variant={activeBorderId === null ? "secondary" : "ghost"}
+                      variant="outline"
                       size="sm"
-                      className="w-full justify-start"
-                      onClick={() => {
-                        setPendingBorderImageId(null);
-                        setDrop((d) => setBorder(d, null));
-                        setMruBorderId(null);
-                        setBorderPopoverOpen(false);
-                      }}
+                      aria-label="Token border"
+                      className="gap-1.5"
                     >
-                      None
+                      {activeBorder ? (
+                        <>
+                          <Image
+                            src={borderThumbUrl(activeBorder.imageId)}
+                            alt=""
+                            width={16}
+                            height={16}
+                            unoptimized
+                            className="size-4 shrink-0 rounded-xs object-contain"
+                          />
+                          <span className="max-w-28 truncate">{activeBorder.name || "Untitled border"}</span>
+                        </>
+                      ) : (
+                        <span>No border</span>
+                      )}
                     </Button>
-                    {borders.map((border) => (
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-56 p-1.5">
+                    <div className="flex flex-col gap-0.5">
                       <Button
-                        key={border.id}
                         type="button"
-                        variant={activeBorderId === border.id ? "secondary" : "ghost"}
+                        variant={activeBorderId === null ? "secondary" : "ghost"}
                         size="sm"
-                        className="w-full justify-start gap-2"
+                        className="w-full justify-start"
                         onClick={() => {
                           setPendingBorderImageId(null);
-                          setDrop((d) => setBorder(d, border.id));
-                          setMruBorderId(border.id);
+                          setDrop((d) => setBorder(d, null));
+                          if (borders.length > 0) setMruBorderId(null);
                           setBorderPopoverOpen(false);
                         }}
                       >
-                        <Image
-                          src={borderThumbUrl(border.imageId)}
-                          alt=""
-                          width={20}
-                          height={20}
-                          unoptimized
-                          className="size-5 shrink-0 rounded-xs object-contain"
-                        />
-                        <span className="truncate">{border.name || "Untitled border"}</span>
+                        None
                       </Button>
-                    ))}
-                    {onCreateBorder && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={uploadingBorder}
-                        className="mt-1 w-full justify-start gap-1.5 border-t border-border pt-1.5"
-                        onClick={() => {
-                          setBorderPopoverOpen(false);
-                          borderFileInputRef.current?.click();
-                        }}
-                      >
-                        <PlusIcon className="size-3.5" />
-                        Add border
-                      </Button>
-                    )}
-                  </div>
-                </PopoverContent>
-              </Popover>
+                      {borders.map((border) => (
+                        <Button
+                          key={border.id}
+                          type="button"
+                          variant={activeBorderId === border.id ? "secondary" : "ghost"}
+                          size="sm"
+                          className="w-full justify-start gap-2"
+                          onClick={() => {
+                            setPendingBorderImageId(null);
+                            setDrop((d) => setBorder(d, border.id));
+                            setMruBorderId(border.id);
+                            setBorderPopoverOpen(false);
+                          }}
+                        >
+                          <Image
+                            src={borderThumbUrl(border.imageId)}
+                            alt=""
+                            width={20}
+                            height={20}
+                            unoptimized
+                            className="size-5 shrink-0 rounded-xs object-contain"
+                          />
+                          <span className="truncate">{border.name || "Untitled border"}</span>
+                        </Button>
+                      ))}
+                      {onCreateBorder && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={uploadingBorder}
+                          className="mt-1 w-full justify-start gap-1.5 border-t border-border pt-1.5"
+                          onClick={() => {
+                            setBorderPopoverOpen(false);
+                            borderFileInputRef.current?.click();
+                          }}
+                        >
+                          <PlusIcon className="size-3.5" />
+                          Add border
+                        </Button>
+                      )}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              )}
               {onCreateBorder && (
                 <input
                   ref={borderFileInputRef}
