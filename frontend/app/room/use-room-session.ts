@@ -15,7 +15,7 @@ import {
 import { type Grid } from "../map/grid";
 import { type NewScene } from "../map/map-view";
 import { type Ripple, activeRipples } from "../map/ripple";
-import { FOG_GROW_KEY, FOG_PREVIEW_MS, FOG_SHRINK_KEY, typing, useTool } from "../tools/tools";
+import { FOG_GROW_KEY, FOG_PREVIEW_MS, FOG_SHRINK_KEY, PLAYER_PEEK_KEY, typing, useHoldKey, useTool } from "../tools/tools";
 import { reloadForProtocol } from "./protocol";
 import {
   type BorderSummary,
@@ -77,6 +77,7 @@ export function useRoomSession(reload: () => void) {
   const [joined, setJoined] = useState(false);
   const [view, setView] = useState<View>(DEFAULT_VIEW);
   const fogEnabled = canEditFog(view);
+  const peeking = useHoldKey(PLAYER_PEEK_KEY, joined && fogEnabled);
   const tool = useTool(joined, fogEnabled);
 
   const addRipple = useCallback((point: Point) => {
@@ -294,6 +295,7 @@ export function useRoomSession(reload: () => void) {
     fogRadius,
     fogPreview,
     fogEnabled,
+    peeking,
     tool,
     players,
     history,

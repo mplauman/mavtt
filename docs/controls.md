@@ -11,6 +11,7 @@
 | Hold `R` | Ruler |
 | `Esc` | Move tool |
 | `V` | (GM) Toggle visibility |
+| Hold `C` | (GM) Peek player view |
 | Hold `F` | (GM) Reveal fog |
 | Hold `Shift+F` | (GM) Cover fog |
 | `Q` / `A` | (GM) Fog brush size |

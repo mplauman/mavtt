@@ -14,6 +14,8 @@ export const FOG_GROW_KEY = "q";
 
 export const FOG_PREVIEW_MS = 900;
 
+export const PLAYER_PEEK_KEY = "c";
+
 export const DEFAULT_TOOL_KEY = "Escape";
 
 export const typing = (event: KeyboardEvent) =>
@@ -71,4 +73,32 @@ export function useTool(
   const active = enabled && effectiveHeld ? effectiveHeld.tool : effectiveChosen;
   const fogReveal = effectiveHeld?.tool === "fog" ? effectiveHeld.reveal : true;
   return { chosen: effectiveChosen, active, fogReveal, choose };
+}
+
+/** Tracks whether a momentary hold key is pressed while `enabled` and not typing. */
+export function useHoldKey(targetKey: string, enabled: boolean = true): boolean {
+  const [held, setHeld] = useState(false);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (typing(event) || modified(event) || event.repeat) return;
+      if (event.key.toLowerCase() === targetKey) setHeld(true);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() === targetKey) setHeld(false);
+    };
+    const onBlur = () => setHeld(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      setHeld(false);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [targetKey, enabled]);
+
+  return enabled && held;
 }

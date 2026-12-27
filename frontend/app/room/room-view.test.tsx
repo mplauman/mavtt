@@ -26,6 +26,7 @@ const map = vi.hoisted(() => ({
   onRemoveTokens: null as ((placedIds: string[]) => void) | null,
   onSetTokensHidden: null as ((placedIds: string[], hidden: boolean) => void) | null,
   canSeeHidden: false,
+  canEditFog: false,
   fogReveal: true,
   fogPreview: false,
   tool: undefined as string | undefined,
@@ -48,6 +49,7 @@ vi.mock("../map/map-view", () => ({
     onRemoveTokens,
     onSetTokensHidden,
     canSeeHidden = false,
+    canEditFog = false,
     fogReveal = true,
     fogPreview = false,
     tool,
@@ -68,6 +70,7 @@ vi.mock("../map/map-view", () => ({
     onRemoveTokens?: (placedIds: string[]) => void;
     onSetTokensHidden?: (placedIds: string[], hidden: boolean) => void;
     canSeeHidden?: boolean;
+    canEditFog?: boolean;
     fogReveal?: boolean;
     fogPreview?: boolean;
     tool?: string;
@@ -75,6 +78,7 @@ vi.mock("../map/map-view", () => ({
     map.onRemoveTokens = onRemoveTokens ?? null;
     map.onSetTokensHidden = onSetTokensHidden ?? null;
     map.canSeeHidden = canSeeHidden;
+    map.canEditFog = canEditFog;
     map.fogReveal = fogReveal;
     map.fogPreview = fogPreview;
     map.tool = tool;
@@ -724,6 +728,30 @@ test("pressing Q and A adjusts the fog brush size when GM and flashes preview ou
   fireEvent.keyUp(window, { key: "f" });
   expect(map.tool).toBe("move");
   vi.useRealTimers();
+});
+
+test("holding C in GM view temporarily previews full player view without changing ToolDock", () => {
+  render(<RoomView />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
+  joinAs("Ana");
+
+  expect(map.canSeeHidden).toBe(true);
+  expect(map.canEditFog).toBe(true);
+  expect(screen.getByRole("button", { name: "Fog" })).toBeInTheDocument();
+
+  fireEvent.keyDown(window, { key: "c" });
+  expect(map.canSeeHidden).toBe(false);
+  expect(map.canEditFog).toBe(false);
+  expect(screen.getByRole("button", { name: "Fog" })).toBeInTheDocument();
+
+  fireEvent.keyUp(window, { key: "c" });
+  expect(map.canSeeHidden).toBe(true);
+  expect(map.canEditFog).toBe(true);
+
+  fireEvent.keyDown(window, { key: "C", shiftKey: true });
+  expect(map.canSeeHidden).toBe(false);
+  fireEvent.blur(window);
+  expect(map.canSeeHidden).toBe(true);
 });
 
 test("pressing ? toggles the controls dialog when joined and not typing", () => {
