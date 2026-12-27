@@ -205,38 +205,40 @@ scene, or with the map's name when a map is dragged from the Asset Rail onto
 the canvas. The server ignores it unless it holds the map, the grid, if set,
 is usable, and the name is at most 64 characters once trimmed.
 
-The client sends `CreateToken` with an uploaded token image's id, a name,
-an optional filename-guessed `estimated_name`, its
-footprint (width and height in squares), a transform from footprint points
-to image pixels, collection tags, and optional non-destructive framing fields
+The client sends `CreateToken` with an uploaded or client-baked token
+image's `image_id`, a name, an optional filename-guessed `estimated_name`, its
+footprint (width and height in squares), a `transform` from footprint points
+to baked image pixels, collection tags, and optional non-destructive framing fields
 (`source_image_id`, `source_transform`, `border_id`, `framing_edited`) for each
 image dropped on the Asset Rail that has no token yet, once the sizing dialog is
-confirmed; the token gets one variant, and `StoredToken` preserves
-`estimated_name` alongside `name` and whether the name was edited
-(`name_edited`). The server ignores it unless it holds the baked image (and
-`source_image_id` when set), the baked image is not already used as a variant's
-`image_id` (or by any token when `source_image_id` is empty), the name is at
-most 64 characters once trimmed, the width and height are finite numbers above 0,
-and the transforms are usable as a grid's is.
+confirmed; the token gets one `Variant` (carrying `image_id`, `transform`,
+`source_image_id`, `source_transform`, `border_id`, and `framing_edited`), and
+`StoredToken` preserves `estimated_name` alongside `name` and whether the name
+was edited (`name_edited`). The server ignores it unless it holds the baked
+`image_id` (and `source_image_id` when set), `image_id` is not already used as
+a variant's `image_id` (or by any token when `source_image_id` is empty), the
+name is at most 64 characters once trimmed, the width and height are finite
+numbers above 0, and the transforms are usable as a grid's is.
 Collection tags are trimmed, empty tags dropped, limited to 64 characters, and
 case-insensitively deduplicated and sorted.
 
 The client sends `AddVariants` with a token's id and, for each image dropped
-on that token in the Asset Rail that has no token yet, its id, transform, and
-optional non-destructive framing fields, once the sizing dialog is confirmed. The
-server ignores unknown tokens, and drops entries `CreateToken` would refuse for
-their image or transform.
+on that token in the Asset Rail that has no token yet, a `NewVariant` with its
+baked `image_id`, `transform`, and optional non-destructive framing fields
+(`source_image_id`, `source_transform`, `border_id`, `framing_edited`), once
+the sizing dialog is confirmed. The server ignores unknown tokens, and drops
+entries `CreateToken` would refuse for their image or transform.
 
 The client sends `RemoveVariant` with a token's id and a variant's id once
 the removal is confirmed in the Asset Rail. The server ignores it unless the
 token has that variant and another one.
 
-The client sends `SizeToken` with a token's id, footprint and a fit for each
-of its variants (optionally including a newly baked `image_id`,
-`source_transform`, `border_id`, and `framing_edited`) once its sizing dialog is
-confirmed from the Asset Rail. The server ignores unknown tokens, unchanged
-sizes and fits, sizes `CreateToken` would refuse and messages with any unusable
-fit, and fits for variants the token doesn't have.
+The client sends `SizeToken` with a token's id, footprint and a `VariantFit`
+for each of its variants (each carrying `transform`, and optionally a newly
+baked `image_id`, `source_transform`, `border_id`, and `framing_edited`) once its
+sizing dialog is confirmed from the Asset Rail. The server ignores unknown
+tokens, unchanged sizes and fits, sizes `CreateToken` would refuse and messages
+with any unusable fit, and fits for variants the token doesn't have.
 
 The client sends `CreateBorder`, `UpdateBorder`, and `DeleteBorder` to manage
 reusable `BorderAsset` frames (each holding a `name`, baked `image_id`,
@@ -391,30 +393,39 @@ browser only. UI is built from shadcn/ui components in
   `/assets/` ([decision](decisions/2026-12-26-asset-manager.md)), connects to
   `/api/ws` via [`useAssetSession`](../frontend/app/assets/use-asset-session.ts)
   without calling `Join` (no name prompt or Party Pill presence). It presents
-  tokens, maps, and scenes in a filterable photo-style gallery (`All`,
-  `Tokens`, `Maps`, `Scenes`, `Untagged`, `Unused`, collection chips, sort, and
-  search via [`search.ts`](../frontend/app/rail/search.ts)), supports
-  non-blocking bulk map/token uploads (auto-fitting tokens at `1×1` via
+  tokens, maps, scenes, and borders in a filterable photo-style gallery (`All`,
+  `Tokens`, `Maps`, `Scenes`, `Borders`, `Untagged`, `Unused`, collection chips,
+  sort, and search via [`search.ts`](../frontend/app/rail/search.ts)), supports
+  non-blocking bulk map/token/border uploads (auto-fitting tokens at `1×1` and
+  auto-baking with the MRU border when set via
   [`library.ts`](../frontend/app/assets/library.ts)), Google Photos-style
   click-to-inspect vs. checkbox/Shift-click multi-selection, bulk collection
   updates, bulk token resizing, bulk deletion, and per-item editing in
   [`AssetDetailDialog`](../frontend/app/assets/asset-detail-dialog.tsx),
-  `AlignDialog`, and `TokenDialog`
+  `AlignDialog`, `TokenDialog`, and `BorderDialog`
 - [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
   token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
   Confirm wait for the preview to load): edit each token's guessed name, pick a
-  size from ½×½ to 4×4 (1×1 by default), pick or create collection tags shared
-  across the dropped batch (pre-filled from the rail's active collection focus)
-  using [`CollectionPicker`](../frontend/app/rail/collection-picker.tsx), and
-  pan and zoom the image under
-  a grid with the footprint outlined in the middle of the preview. New
-  variants keep their token's size and omit the name and collection inputs. Editing a
-  token steps through its
-  variants, without Skip, starting from each one's fit, at one size for all,
-  and lets you update its name and collections alongside size and fit.
+  size from ½×½ to 4×4 (1×1 by default), pick a reusable border from an
+  unobtrusive MRU-default border picker (or open `BorderDialog` inline) with a
+  live overhang preview that bakes framed tokens client-side
+  ([decision](decisions/2026-12-26-token-borders.md)), pick or create collection
+  tags shared across the dropped batch (pre-filled from the rail's active
+  collection focus) using [`CollectionPicker`](../frontend/app/rail/collection-picker.tsx),
+  and pan and zoom the image under a grid with the footprint outlined in the
+  middle of the preview. New variants keep their token's size and omit the name
+  and collection inputs. Editing a token steps through its variants, without
+  Skip, starting from each one's unbaked `source_image_id`, `source_transform`,
+  and `border_id` (falling back to `image_id` and `transform` when unframed),
+  at one size for all, and lets you update its name and collections alongside
+  size, border, and fit.
   [`token-size.ts`](../frontend/app/rail/token-size.ts) turns the preview's
   camera into the token's transform and holds the dialog's steps,
   independent of React
+- [`BorderDialog`](../frontend/app/rail/border-dialog.tsx) aligns a border
+  image to a unit square and defines its cutout mask (`flood` perimeter fill or
+  `circle` fallback), tightly trimming `(visible border ∪ mask)` and preserving
+  arbitrary overhangs via [`borders.ts`](../frontend/app/rail/borders.ts)
 - [`file-drag.ts`](../frontend/app/drop/file-drag.ts) tells the map and the
   rail whether files are being dragged over the page
 - [`PartyPill`](../frontend/app/party/party-pill.tsx), at the top of the

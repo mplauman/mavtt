@@ -30,7 +30,7 @@ follows from that.
   ([decision](decisions/2026-12-13-party-pill.md)).
 - **Tool Dock**: a vertical column of tools (`Move` / `Esc` and `Ruler` / hold `R`), one active at a time, with a `Fog` actions button in `gm` view (opening a flyout for `Cover all`, `Reveal all`, and brush size), undo below them (redo peeks out beside undo on hover), and a Search trigger (`/`), which opens a non-modal flyout beside the dock to search all assets and drag them onto the canvas without closing on drop, plus a Controls button (`?`) opening the controls dialog. Double-clicking anywhere on the canvas sends a Look-Here ripple. In `gm` view, holding `F` enters temporary fog reveal mode, holding `Shift+F` enters temporary fog cover mode, and `Q`/`A` adjust brush size anytime (briefly previewing the brush ring when outside fog mode). Can collapse into the Party Pill for people who use hotkeys; it then still shows when a tool other than the default is active.
 - **Asset Rail**: the [asset library](decisions/2026-12-13-asset-library.md)
-  of scenes, maps and tokens, full height along the right edge, over the map.
+  of scenes, maps and tokens (excluding borders), full height along the right edge, over the map.
   Rests as a slim strip of thumbnails ready to drag, and expands to browse,
   showing names beside the thumbnails without moving them. Scenes, Maps and
   Tokens each sit under a **section heading** that opens or closes them;
@@ -40,9 +40,10 @@ follows from that.
 - **Asset Manager (`/assets/`)**: a separate full-page photo-library gallery
   for bulk upkeep outside live play
   ([decision](decisions/2026-12-26-asset-manager.md)). Uses standard scrollable
-  HTML controls for filtering (`All`, `Tokens`, `Maps`, `Scenes`, `Untagged`,
-  `Unused`, collections, search), non-blocking bulk uploads, multi-select bulk
-  actions (collections, resize, delete), and item detail editing.
+  HTML controls for filtering (`All`, `Tokens`, `Maps`, `Scenes`, `Borders`, `Untagged`,
+  `Unused`, collections, search), non-blocking bulk uploads (auto-baking bulk
+  tokens with the most recently used border when set), multi-select bulk
+  actions (collections, resize, delete), border management, and item detail editing.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
 - **Alignment dialog**: opens after dropping new maps, to line each one's grid
@@ -51,7 +52,11 @@ follows from that.
 - **Sizing dialog**: opens after dropping new token images on the Asset Rail,
   or on a token there to add them as its variants, to fit each one to its
   squares before anyone sees it, or from a token's edit button to fix it;
-  closes on confirm or cancel.
+  includes an unobtrusive border picker (defaulting to the most recently used
+  border) with live overhang preview and inline border creation; closes on confirm or cancel.
+- **Border dialog**: opens from the Asset Manager or inline from the Sizing
+  dialog to align a border frame to a unit square and define its cutout mask
+  (interactive flood fill or circle fallback) before saving; closes on confirm or cancel.
 
 ## States and actions
 
