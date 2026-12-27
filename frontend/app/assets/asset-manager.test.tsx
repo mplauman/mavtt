@@ -474,3 +474,24 @@ test("filters Borders tab and uploads, edits, and deletes a border", async () =>
     borderId: BigInt(7),
   });
 });
+
+test("combines upload buttons into a split dropdown with tokens as default", () => {
+  const clickSpy = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+  render(<AssetManager />);
+  connectSnapshot();
+
+  // Primary button uploads tokens by default without opening a menu
+  fireEvent.click(screen.getByRole("button", { name: "Upload tokens" }));
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("button", { name: "Upload maps" })).not.toBeInTheDocument();
+
+  // Dropdown chevron reveals Upload tokens, Upload maps, and Upload borders
+  fireEvent.click(screen.getByRole("button", { name: "More upload options" }));
+  expect(screen.getByRole("button", { name: "Upload maps" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Upload borders" })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Upload borders" }));
+  expect(clickSpy).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("button", { name: "Upload maps" })).not.toBeInTheDocument();
+  clickSpy.mockRestore();
+});

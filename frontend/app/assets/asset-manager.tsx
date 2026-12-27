@@ -4,6 +4,7 @@ import { cn } from "cn";
 import {
   ArrowLeftIcon,
   CheckIcon,
+  ChevronDownIcon,
   CircleDashedIcon,
   ImagesIcon,
   MapIcon,
@@ -336,6 +337,7 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirm | null>(null);
   const [resizeOpen, setResizeOpen] = useState(false);
+  const [uploadMenuOpen, setUploadMenuOpen] = useState(false);
 
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; alert?: boolean } | null>(null);
@@ -905,18 +907,72 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
               className="hidden"
               onChange={(event) => handleFileInput("borders", event)}
             />
-            <Button type="button" variant="outline" size="sm" onClick={() => borderInputRef.current?.click()}>
-              <UploadIcon />
-              Upload borders
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => mapInputRef.current?.click()}>
-              <UploadIcon />
-              Upload maps
-            </Button>
-            <Button type="button" size="sm" onClick={() => tokenInputRef.current?.click()}>
-              <UploadIcon />
-              Upload tokens
-            </Button>
+            <div className="inline-flex items-center">
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-r-none"
+                onClick={() => tokenInputRef.current?.click()}
+              >
+                <UploadIcon />
+                Upload tokens
+              </Button>
+              <Popover open={uploadMenuOpen} onOpenChange={setUploadMenuOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-label="More upload options"
+                    className="rounded-l-none border-l border-primary-foreground/20 px-2"
+                  >
+                    <ChevronDownIcon />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-44 p-1">
+                  <div className="flex flex-col gap-0.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setUploadMenuOpen(false);
+                        tokenInputRef.current?.click();
+                      }}
+                    >
+                      <ImagesIcon />
+                      Upload tokens
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setUploadMenuOpen(false);
+                        mapInputRef.current?.click();
+                      }}
+                    >
+                      <MapIcon />
+                      Upload maps
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setUploadMenuOpen(false);
+                        borderInputRef.current?.click();
+                      }}
+                    >
+                      <CircleDashedIcon />
+                      Upload borders
+                    </Button>
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
           </div>
         </div>
 
