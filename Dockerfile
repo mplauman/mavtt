@@ -12,6 +12,7 @@ WORKDIR /src/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 COPY proto/ ../proto/
+COPY docs/controls.md ../docs/controls.md
 COPY frontend/ ./
 RUN --mount=type=cache,target=/src/frontend/.next/cache npm run build
 

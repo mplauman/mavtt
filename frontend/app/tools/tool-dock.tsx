@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CircleHelpIcon,
   CloudFogIcon,
   HandIcon,
   Redo2Icon,
@@ -18,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { DEFAULT_FOG_RADIUS } from "../map/fog";
 import { AssetSearch } from "../rail/asset-search";
 import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
+import { ControlsDialog } from "./controls-dialog";
 import { FogPopover } from "./tool-popovers";
 import { type Tool } from "./tools";
 
@@ -44,6 +46,8 @@ type Props = {
   currentSceneId?: string | null;
   searchOpen?: boolean;
   onSearchOpenChange?: (open: boolean) => void;
+  controlsOpen?: boolean;
+  onControlsOpenChange?: (open: boolean) => void;
   fogEnabled?: boolean;
   fogRadius?: number;
   onFogRadiusChange?: (radius: number) => void;
@@ -64,6 +68,8 @@ export function ToolDock({
   currentSceneId = null,
   searchOpen,
   onSearchOpenChange,
+  controlsOpen,
+  onControlsOpenChange,
   fogEnabled = false,
   fogRadius = DEFAULT_FOG_RADIUS,
   onFogRadiusChange,
@@ -71,9 +77,12 @@ export function ToolDock({
   onFogRevealAll,
 }: Props) {
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
+  const [localControlsOpen, setLocalControlsOpen] = useState(false);
   const [fogOpen, setFogOpen] = useState(false);
   const isSearchOpen = searchOpen ?? localSearchOpen;
   const setSearchOpen = onSearchOpenChange ?? setLocalSearchOpen;
+  const isControlsOpen = controlsOpen ?? localControlsOpen;
+  const setControlsOpen = onControlsOpenChange ?? setLocalControlsOpen;
   const keys = undoKeys();
 
   return (
@@ -101,25 +110,22 @@ export function ToolDock({
           ))}
         </ToggleGroup>
         {fogEnabled && (
-          <>
-            <div role="separator" className="mx-1 h-px bg-foreground/10" />
-            <FogPopover
-              open={fogOpen}
-              onOpenChange={setFogOpen}
-              fogRadius={fogRadius}
-              onFogRadiusChange={onFogRadiusChange}
-              onFogCoverAll={onFogCoverAll}
-              onFogRevealAll={onFogRevealAll}
+          <FogPopover
+            open={fogOpen}
+            onOpenChange={setFogOpen}
+            fogRadius={fogRadius}
+            onFogRadiusChange={onFogRadiusChange}
+            onFogCoverAll={onFogCoverAll}
+            onFogRevealAll={onFogRevealAll}
+          >
+            <Button
+              variant={fogOpen || active === "fog" ? "default" : "ghost"}
+              size="icon"
+              aria-label="Fog"
             >
-              <Button
-                variant={fogOpen || active === "fog" ? "default" : "ghost"}
-                size="icon"
-                aria-label="Fog"
-              >
-                <CloudFogIcon />
-              </Button>
-            </FogPopover>
-          </>
+              <CloudFogIcon />
+            </Button>
+          </FogPopover>
         )}
         <div role="separator" className="mx-1 h-px bg-foreground/10" />
         <HoverCard openDelay={150} closeDelay={200}>
@@ -144,7 +150,6 @@ export function ToolDock({
             </Button>
           </HoverCardContent>
         </HoverCard>
-        <div role="separator" className="mx-1 h-px bg-foreground/10" />
         <AssetSearch
           open={isSearchOpen}
           onOpenChange={setSearchOpen}
@@ -158,6 +163,20 @@ export function ToolDock({
             <SearchIcon />
           </Button>
         </AssetSearch>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={isControlsOpen ? "default" : "ghost"}
+              size="icon"
+              aria-label="Controls"
+              onClick={() => setControlsOpen(!isControlsOpen)}
+            >
+              <CircleHelpIcon />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right">Controls · ?</TooltipContent>
+        </Tooltip>
+        <ControlsDialog open={isControlsOpen} onOpenChange={setControlsOpen} />
       </div>
     </TooltipProvider>
   );

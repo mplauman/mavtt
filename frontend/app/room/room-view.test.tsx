@@ -725,3 +725,28 @@ test("pressing Q and A adjusts the fog brush size when GM and flashes preview ou
   expect(map.tool).toBe("move");
   vi.useRealTimers();
 });
+
+test("pressing ? toggles the controls dialog when joined and not typing", () => {
+  render(<RoomView />);
+
+  fireEvent.keyDown(window, { key: "?", shiftKey: true });
+  expect(screen.queryByRole("dialog", { name: "Controls" })).toBeNull();
+
+  joinAs("Ana");
+
+  // Typing ? inside search input should not open controls.
+  fireEvent.keyDown(window, { key: "/" });
+  const search = screen.getByRole("textbox", { name: "Search assets" });
+  fireEvent.keyDown(search, { key: "?", shiftKey: true });
+  expect(screen.queryByRole("dialog", { name: "Controls" })).toBeNull();
+  fireEvent.keyDown(search, { key: "Escape" });
+
+  // Pressing ? outside inputs toggles the controls dialog open and closed.
+  fireEvent.keyDown(window, { key: "?", shiftKey: true });
+  const dialog = screen.getByRole("dialog", { name: "Controls" });
+  expect(dialog).toHaveTextContent("Fit map");
+  expect(dialog).toHaveTextContent("Double-click map");
+
+  fireEvent.keyDown(window, { key: "?", shiftKey: true });
+  expect(screen.queryByRole("dialog", { name: "Controls" })).toBeNull();
+});

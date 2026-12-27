@@ -6,10 +6,10 @@ import { NamePrompt } from "../name/name-prompt";
 import { PartyPill } from "../party/party-pill";
 import { AssetRail } from "../rail/asset-rail";
 import { ToolDock } from "../tools/tool-dock";
-import { SEARCH_KEY, TOGGLE_GRID_KEY, UNDO_KEY, useRoomSession } from "./use-room-session";
+import { CONTROLS_KEY, SEARCH_KEY, TOGGLE_GRID_KEY, UNDO_KEY, useRoomSession } from "./use-room-session";
 import { canSeeHidden } from "./view";
 
-export { SEARCH_KEY, TOGGLE_GRID_KEY, UNDO_KEY };
+export { CONTROLS_KEY, SEARCH_KEY, TOGGLE_GRID_KEY, UNDO_KEY };
 
 const reloadPage = () => window.location.reload();
 
@@ -66,6 +66,8 @@ export function RoomView({ reload = reloadPage }: Props) {
               currentSceneId={session.scenes.current}
               searchOpen={session.searchOpen}
               onSearchOpenChange={session.setSearchOpen}
+              controlsOpen={session.controlsOpen}
+              onControlsOpenChange={session.setControlsOpen}
               fogEnabled={session.fogEnabled}
               fogRadius={session.fogRadius}
               onFogRadiusChange={session.setClampedFogRadius}

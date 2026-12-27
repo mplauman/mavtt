@@ -7,6 +7,7 @@
 | `` ` `` | Fit map |
 | `G` | Toggle grid |
 | `/` | Search assets |
+| `?` | Show controls |
 | Hold `R` | Ruler |
 | `Esc` | Move tool |
 | `V` | (GM) Toggle visibility |

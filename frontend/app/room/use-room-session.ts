@@ -39,6 +39,8 @@ export const UNDO_KEY = "z";
 
 export const SEARCH_KEY = "/";
 
+export const CONTROLS_KEY = "?";
+
 /**
  * Manages the WebSocket room connection, authoritative room state, global room
  * keyboard shortcuts, and command callbacks for `RoomView`.
@@ -67,6 +69,7 @@ export function useRoomSession(reload: () => void) {
   const [outdated, setOutdated] = useState(false);
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const [searchOpen, setSearchOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [joined, setJoined] = useState(false);
   const [view, setView] = useState<View>(DEFAULT_VIEW);
   const fogEnabled = canEditFog(view);
@@ -138,6 +141,9 @@ export function useRoomSession(reload: () => void) {
       } else if (event.key === SEARCH_KEY && !event.repeat) {
         event.preventDefault();
         setSearchOpen(true);
+      } else if (event.key === CONTROLS_KEY && !event.repeat) {
+        event.preventDefault();
+        setControlsOpen((open) => !open);
       } else if (fogEnabled) {
         const key = event.key.toLowerCase();
         if (key === FOG_SHRINK_KEY || key === FOG_GROW_KEY) {
@@ -285,6 +291,7 @@ export function useRoomSession(reload: () => void) {
     scenes,
     maps,
     searchOpen,
+    controlsOpen,
     inSceneTokenIds,
     join,
     sendRipple,
@@ -302,6 +309,7 @@ export function useRoomSession(reload: () => void) {
     undo,
     redo,
     setSearchOpen,
+    setControlsOpen,
     setClampedFogRadius,
     coverAllFog,
     revealAllFog,

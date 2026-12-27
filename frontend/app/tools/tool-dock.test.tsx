@@ -81,6 +81,25 @@ test("clicking the Fog button toggles its popover", () => {
   expect(screen.queryByRole("button", { name: "Cover all" })).toBeNull();
 });
 
+test("controls button opens the baked-in controls dialog", () => {
+  render(<ToolDock active="move" onChoose={() => {}} />);
+  expect(screen.queryByRole("dialog", { name: "Controls" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Controls" }));
+  const dialog = screen.getByRole("dialog", { name: "Controls" });
+  expect(dialog).toBeInTheDocument();
+  const kbds = Array.from(dialog.querySelectorAll("kbd")).map((el) => el.textContent);
+  expect(kbds).toContain("`");
+  expect(kbds).toContain("Shift+F");
+  expect(dialog).not.toHaveTextContent("``");
+  expect(dialog).toHaveTextContent("Fit map");
+  expect(dialog).toHaveTextContent("Double-click map");
+  expect(dialog).toHaveTextContent("Ping");
+
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog", { name: "Controls" })).toBeNull();
+});
+
 function RoomDockHarness() {
   return (
     <ToolDock
