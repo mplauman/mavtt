@@ -114,6 +114,12 @@ pub fn app_with_leave_grace(
         )
         .route("/api/token/{id}", get(get_token_image))
         .route("/api/token/{id}/thumb", get(get_token_thumb))
+        .route(
+            "/api/border",
+            put(put_border).layer(DefaultBodyLimit::max(MAX_TOKEN_BYTES)),
+        )
+        .route("/api/border/{id}", get(get_border_image))
+        .route("/api/border/{id}/thumb", get(get_border_thumb))
         .route("/api/ws", get(ws::upgrade))
         .with_state(state)
         .fallback_service(ServeDir::new(static_dir))
@@ -182,6 +188,14 @@ async fn get_token_image(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<Str
 
 async fn get_token_thumb(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
     serve_thumb(room, Kind::Token, &id).await
+}
+
+async fn get_border_image(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
+    serve_image(room, Kind::Border, &id).await
+}
+
+async fn get_border_thumb(State(room): State<Arc<Room>>, UrlPath(id): UrlPath<String>) -> Response {
+    serve_thumb(room, Kind::Border, &id).await
 }
 
 async fn serve_image(room: Arc<Room>, kind: Kind, id: &str) -> Response {
@@ -284,6 +298,26 @@ async fn put_token(State(state): State<AppState>, bytes: Bytes) -> Response {
     protobuf(proto::TokenUploaded {
         image_id: id.to_vec(),
         has_token,
+    })
+}
+
+async fn put_border(State(state): State<AppState>, bytes: Bytes) -> Response {
+    let (id, ()) = match store_uploaded_image(
+        &state.room,
+        &state.metrics,
+        Kind::Border,
+        bytes,
+        |_| (),
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(status) => return status.into_response(),
+    };
+    let has_border = state.room.add_border_image(id);
+    protobuf(proto::BorderUploaded {
+        image_id: id.to_vec(),
+        has_border,
     })
 }
 

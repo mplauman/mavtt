@@ -51,16 +51,17 @@ Everything stored lives in the directory `DATA_DIR` names
   [`store.rs`](../backend/src/store.rs): the room (version, current scene, id
   counters), maps with their names, grids, and optional machine-estimated
   transforms ([grid estimation](decisions/2026-12-21-grid-estimation.md)),
-  scenes with their placements, and tokens with their variants, each a message
+  scenes with their placements, tokens with their variants, and borders, each a message
   from [`store.proto`](../proto/mavtt/v1/store.proto)
-- `maps/<sha256>`, `tokens/<sha256>`, and their thumbnails under
-  `thumbs/maps/<sha256>` and `thumbs/tokens/<sha256>`, written by
+- `maps/<sha256>`, `tokens/<sha256>`, `borders/<sha256>`, and their thumbnails under
+  `thumbs/maps/<sha256>`, `thumbs/tokens/<sha256>`, and `thumbs/borders/<sha256>`, written by
   [`images.rs`](../backend/src/images.rs)
 
 The room still holds every record in memory. Each change marks the records it
 touched, and about a second later one transaction saves them; shutdown saves
 whatever is left, deleting the images of deleted maps first. Startup migrates
-older data, refuses newer data, and deletes token images no token uses.
+older data, refuses newer data, and deletes token and border images no token or
+border uses.
 
 ### API
 
@@ -88,6 +89,15 @@ older data, refuses newer data, and deletes token images no token uses.
 - `GET /api/token/<id>/thumb` - a downscaled thumbnail (up to 128px on a
   side) of the token image, generated on upload or first request and cacheable
   forever; `404` unless the room holds it
+- `PUT /api/border` - store a border image (original, baked, or cutout mask):
+  PNG, JPEG or WebP, at most 10 MiB; `200` with a protobuf `BorderUploaded`
+  (its id, and whether a border uses it), `413` if too large, `415` if not a
+  supported image
+- `GET /api/border/<id>` - the border image whose SHA-256 is `<id>`, cacheable
+  forever; `404` unless the room holds it
+- `GET /api/border/<id>/thumb` - a downscaled thumbnail (up to 128px on a side)
+  of the border image, generated on upload or first request and cacheable
+  forever; `404` unless the room holds it
 - `GET /healthz` - liveness probe; returns `200` while the server is running
 - `GET /readyz` - readiness probe; returns `200` when ready and `503` while
   shutting down
@@ -103,7 +113,7 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
 
 1. `Hello` with the protocol version
 2. `Snapshot` of the room: every scene, the current scene's id (0 if none),
-   every map, every token, and the players. Scenes carry their id, name, map,
+   every map, every token, every border (`BorderAsset`), and the players. Scenes carry their id, name, map,
    effective grid ([decision](decisions/2026-12-16-grid-transform.md)), whether
    that grid overrides the map's (`grid_override`), and placed
    tokens; maps their id, name and grid
@@ -155,6 +165,9 @@ in [`room.proto`](../proto/mavtt/v1/room.proto), one per binary frame
     and updated fog stroke or base `fog_filled` / `strokes` state whenever
     someone paints, undoes, or resets fog with `AddFogStroke`,
     `RemoveFogStroke`, or `ResetFog`, to every connection including theirs
+23. `BorderAdded`, `BorderChanged`, and `BorderDeleted` whenever someone
+    creates, updates, or deletes a reusable token border with `CreateBorder`,
+    `UpdateBorder`, or `DeleteBorder`, to every connection including theirs
 
 The client sends `Join` with its name and a per-tab `session_id` once a name
 is chosen, and again on every new connection. The server answers with a fresh
@@ -195,29 +208,44 @@ is usable, and the name is at most 64 characters once trimmed.
 The client sends `CreateToken` with an uploaded token image's id, a name,
 an optional filename-guessed `estimated_name`, its
 footprint (width and height in squares), a transform from footprint points
-to image pixels, and collection tags for each image dropped on the Asset Rail
-that has no token yet, once the sizing dialog is confirmed; the token gets one
-variant, and `StoredToken` preserves `estimated_name` alongside `name` and
-whether the name was edited (`name_edited`). The server ignores it unless it holds the image, the image has no
-token, the name is at most 64 characters once trimmed, the width and height are
-finite numbers above 0, and the transform is usable as a grid's is.
+to image pixels, collection tags, and optional non-destructive framing fields
+(`source_image_id`, `source_transform`, `border_id`, `framing_edited`) for each
+image dropped on the Asset Rail that has no token yet, once the sizing dialog is
+confirmed; the token gets one variant, and `StoredToken` preserves
+`estimated_name` alongside `name` and whether the name was edited
+(`name_edited`). The server ignores it unless it holds the baked image (and
+`source_image_id` when set), the baked image is not already used as a variant's
+`image_id` (or by any token when `source_image_id` is empty), the name is at
+most 64 characters once trimmed, the width and height are finite numbers above 0,
+and the transforms are usable as a grid's is.
 Collection tags are trimmed, empty tags dropped, limited to 64 characters, and
 case-insensitively deduplicated and sorted.
 
 The client sends `AddVariants` with a token's id and, for each image dropped
-on that token in the Asset Rail that has no token yet, its id and transform,
-once the sizing dialog is confirmed. The server ignores unknown tokens, and
-drops entries `CreateToken` would refuse for their image or transform.
+on that token in the Asset Rail that has no token yet, its id, transform, and
+optional non-destructive framing fields, once the sizing dialog is confirmed. The
+server ignores unknown tokens, and drops entries `CreateToken` would refuse for
+their image or transform.
 
 The client sends `RemoveVariant` with a token's id and a variant's id once
 the removal is confirmed in the Asset Rail. The server ignores it unless the
 token has that variant and another one.
 
 The client sends `SizeToken` with a token's id, footprint and a fit for each
-of its variants once its sizing dialog is confirmed from the Asset Rail. The
-server ignores unknown tokens, unchanged sizes and fits, sizes `CreateToken`
-would refuse and messages with any unusable fit, and fits for variants the
-token doesn't have.
+of its variants (optionally including a newly baked `image_id`,
+`source_transform`, `border_id`, and `framing_edited`) once its sizing dialog is
+confirmed from the Asset Rail. The server ignores unknown tokens, unchanged
+sizes and fits, sizes `CreateToken` would refuse and messages with any unusable
+fit, and fits for variants the token doesn't have.
+
+The client sends `CreateBorder`, `UpdateBorder`, and `DeleteBorder` to manage
+reusable `BorderAsset` frames (each holding a `name`, baked `image_id`,
+cutout `mask_image_id`, baked `transform`, `source_image_id`,
+`source_transform`, and `mask_mode` of `"flood"` or `"circle"`). The server
+validates names, transforms, `mask_mode`, and that all referenced images are
+held in the room's border image store, broadcasting `BorderAdded`,
+`BorderChanged`, or `BorderDeleted` and dropping unreferenced border images
+when borders are updated or deleted.
 
 The client sends `SetTokenCollections` with token ids and collection tags to
 replace those tokens' collections. The server normalizes the tags like

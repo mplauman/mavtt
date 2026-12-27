@@ -94,6 +94,10 @@ pub fn put_token(body: impl Into<Body>) -> Request<Body> {
     Request::put("/api/token").body(body.into()).unwrap()
 }
 
+pub fn put_border(body: impl Into<Body>) -> Request<Body> {
+    Request::put("/api/border").body(body.into()).unwrap()
+}
+
 pub fn map_id(bytes: &[u8]) -> Vec<u8> {
     Sha256::digest(bytes).to_vec()
 }
@@ -104,6 +108,14 @@ pub fn map_path(bytes: &[u8]) -> String {
 
 pub fn token_path(bytes: &[u8]) -> String {
     format!("/api/token/{}", hex(bytes))
+}
+
+pub fn border_path(bytes: &[u8]) -> String {
+    format!("/api/border/{}", hex(bytes))
+}
+
+pub fn border_thumb_path(bytes: &[u8]) -> String {
+    format!("/api/border/{}/thumb", hex(bytes))
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -1,3 +1,4 @@
+mod borders;
 mod fog;
 mod harness;
 mod maps_scenes;

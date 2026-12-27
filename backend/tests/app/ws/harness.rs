@@ -2,20 +2,21 @@ use std::{net::TcpStream, time::Duration};
 
 use axum::{Router, http::StatusCode};
 use mavtt::proto::{
-    AddFogStroke, AddVariants, ClientMessage, CreateScene, CreateToken, DeleteMap, DeleteScene,
-    DeleteToken, Grid, GridChanged, Hello, Join, MapAdded, MapAsset, MapRef, MapUploaded, Move,
-    MoveTokens, NewVariant, PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft,
-    ProtocolVersion, Pull, RemoveToken, RemoveVariant, RenameToken, ResetFog, Ripple, Scene,
-    SceneAdded, SceneChanged, ServerMessage, SetCurrentScene, SetGrid, SetMapCollections,
-    SetSceneCollections, SetTokenCollections, SetTokensHidden, SizeToken, Snapshot, Token,
-    TokenAdded, TokenChanged, TokenPlaced, TokenRemoved, TokenUploaded, TokensMoved, Variant,
-    VariantFit, client_message, server_message::Body,
+    AddFogStroke, AddVariants, BorderAsset, BorderUploaded, ClientMessage, CreateBorder,
+    CreateScene, CreateToken, DeleteBorder, DeleteMap, DeleteScene, DeleteToken, Grid, GridChanged,
+    Hello, Join, MapAdded, MapAsset, MapRef, MapUploaded, Move, MoveTokens, NewVariant, PlaceToken,
+    PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Pull, RemoveToken,
+    RemoveVariant, RenameToken, ResetFog, Ripple, Scene, SceneAdded, SceneChanged, ServerMessage,
+    SetCurrentScene, SetGrid, SetMapCollections, SetSceneCollections, SetTokenCollections,
+    SetTokensHidden, SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenPlaced,
+    TokenRemoved, TokenUploaded, TokensMoved, UpdateBorder, Variant, VariantFit, client_message,
+    server_message::Body,
 };
 use prost::Message as _;
 use tokio::{net::TcpListener, runtime::Runtime};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket, stream::MaybeTlsStream};
 
-use crate::common::{STATIC_DIR, TempDir, get, map_id, put_named_map, put_token, send};
+use crate::common::{STATIC_DIR, TempDir, get, map_id, put_border, put_named_map, put_token, send};
 
 pub(super) struct Server {
     runtime: Runtime,
@@ -120,6 +121,14 @@ impl Server {
             .block_on(send(&self.router, put_token(bytes.to_vec())));
         assert_eq!(reply.status, StatusCode::OK);
         TokenUploaded::decode(&reply.body[..]).unwrap().has_token
+    }
+
+    pub(super) fn upload_border(&self, bytes: &[u8]) -> bool {
+        let reply = self
+            .runtime
+            .block_on(send(&self.router, put_border(bytes.to_vec())));
+        assert_eq!(reply.status, StatusCode::OK);
+        BorderUploaded::decode(&reply.body[..]).unwrap().has_border
     }
 
     pub(super) fn drop_map(&self, bytes: &[u8], transform: &[f64], show: bool, current: bool) {
@@ -278,6 +287,7 @@ impl Client {
                 .map(|image| NewVariant {
                     image_id: map_id(image),
                     transform: SQUARES.to_vec(),
+                    ..NewVariant::default()
                 })
                 .collect(),
         }));
@@ -359,6 +369,20 @@ impl Client {
             scene_id,
             fog_filled,
             restore_strokes: Vec::new(),
+        }));
+    }
+
+    pub(super) fn create_border(&mut self, create: CreateBorder) {
+        self.ask(client_message::Body::CreateBorder(create));
+    }
+
+    pub(super) fn update_border(&mut self, update: UpdateBorder) {
+        self.ask(client_message::Body::UpdateBorder(update));
+    }
+
+    pub(super) fn delete_border(&mut self, border_id: u64) {
+        self.ask(client_message::Body::DeleteBorder(DeleteBorder {
+            border_id,
         }));
     }
 
@@ -491,6 +515,7 @@ pub(super) fn snapshot_with(
         current_scene: current,
         tokens: Vec::new(),
         maps,
+        borders: Vec::new(),
     }))
 }
 
@@ -512,6 +537,7 @@ pub(super) fn variant(id: u64, image: &[u8], transform: &[f64]) -> Variant {
         id,
         image_id: map_id(image),
         transform: transform.to_vec(),
+        ..Variant::default()
     }
 }
 
@@ -600,6 +626,7 @@ pub(super) fn sized(token_id: u64, squares: f64) -> SizeToken {
         fits: vec![VariantFit {
             variant_id: 1,
             transform: IDENTITY.to_vec(),
+            ..VariantFit::default()
         }],
     }
 }
@@ -609,4 +636,24 @@ pub(super) fn changed_variants(message: ServerMessage) -> Vec<Variant> {
         panic!("expected a changed token");
     };
     token.variants
+}
+
+pub(super) fn border_asset(
+    id: u64,
+    name: &str,
+    image: &[u8],
+    mask: &[u8],
+    source: &[u8],
+    mask_mode: &str,
+) -> BorderAsset {
+    BorderAsset {
+        id,
+        name: name.to_owned(),
+        image_id: map_id(image),
+        mask_image_id: map_id(mask),
+        transform: IDENTITY.to_vec(),
+        source_image_id: map_id(source),
+        source_transform: IDENTITY.to_vec(),
+        mask_mode: mask_mode.to_owned(),
+    }
 }

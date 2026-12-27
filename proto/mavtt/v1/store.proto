@@ -12,6 +12,7 @@ message StoredRoom {
   uint64 next_variant = 5;
   uint64 next_placed = 6;
   uint64 next_fog_stroke = 7;
+  uint64 next_border = 8;
 }
 
 message StoredMap {
@@ -41,4 +42,14 @@ message StoredToken {
   repeated string collections = 5;
   string estimated_name = 6;
   bool name_edited = 7;
+}
+
+message StoredBorder {
+  string name = 1;
+  bytes image_id = 2;
+  bytes mask_image_id = 3;
+  repeated double transform = 4;
+  bytes source_image_id = 5;
+  repeated double source_transform = 6;
+  string mask_mode = 7;
 }

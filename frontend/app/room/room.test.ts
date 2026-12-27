@@ -89,7 +89,7 @@ const snapshotOf = (
   maps: MapAsset[] = [],
 ): ServerMessage["body"] => ({
   case: "snapshot",
-  value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players, tokens, maps },
+  value: { $typeName: "mavtt.v1.Snapshot", scenes, currentScene, players, tokens, maps, borders: [] },
 });
 const mapAsset = (id: Uint8Array, name: string, grid?: ProtoGrid, collections: string[] = []): MapAsset => ({
   $typeName: "mavtt.v1.MapAsset",
@@ -103,6 +103,11 @@ const variant = (id: bigint, imageId: Uint8Array): Variant => ({
   id,
   imageId,
   transform: [...SQUARES],
+  sourceImageId: new Uint8Array(),
+  sourceTransform: [],
+  borderId: BigInt(0),
+  estimatedTransform: [],
+  framingEdited: false,
 });
 const token = (
   id: bigint,

@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 19;
+  PROTOCOL_VERSION_CURRENT = 20;
 }
 
 message ServerMessage {
@@ -35,6 +35,9 @@ message ServerMessage {
     FogStrokeAdded fog_stroke_added = 24;
     FogStrokeRemoved fog_stroke_removed = 25;
     FogReset fog_reset = 26;
+    BorderAdded border_added = 27;
+    BorderChanged border_changed = 28;
+    BorderDeleted border_deleted = 29;
   }
 }
 
@@ -49,6 +52,7 @@ message Snapshot {
   uint64 current_scene = 4;
   repeated Token tokens = 5;
   repeated MapAsset maps = 6;
+  repeated BorderAsset borders = 7;
 }
 
 message Player {
@@ -156,6 +160,11 @@ message Variant {
   uint64 id = 1;
   bytes image_id = 2;
   repeated double transform = 3;
+  bytes source_image_id = 4;
+  repeated double source_transform = 5;
+  uint64 border_id = 6;
+  repeated double estimated_transform = 7;
+  bool framing_edited = 8;
 }
 
 message TokenAdded {
@@ -189,6 +198,34 @@ message MapAdded {
   MapAsset map = 1;
 }
 
+message BorderAsset {
+  uint64 id = 1;
+  string name = 2;
+  bytes image_id = 3;
+  bytes mask_image_id = 4;
+  repeated double transform = 5;
+  bytes source_image_id = 6;
+  repeated double source_transform = 7;
+  string mask_mode = 8;
+}
+
+message BorderUploaded {
+  bytes image_id = 1;
+  bool has_border = 2;
+}
+
+message BorderAdded {
+  BorderAsset border = 1;
+}
+
+message BorderChanged {
+  BorderAsset border = 1;
+}
+
+message BorderDeleted {
+  uint64 border_id = 1;
+}
+
 message MapDeleted {
   bytes map_id = 1;
 }
@@ -220,6 +257,9 @@ message ClientMessage {
     AddFogStroke add_fog_stroke = 23;
     RemoveFogStroke remove_fog_stroke = 24;
     ResetFog reset_fog = 25;
+    CreateBorder create_border = 26;
+    UpdateBorder update_border = 27;
+    DeleteBorder delete_border = 28;
   }
 }
 
@@ -248,6 +288,10 @@ message CreateToken {
   repeated double transform = 5;
   repeated string collections = 6;
   string estimated_name = 7;
+  bytes source_image_id = 8;
+  repeated double source_transform = 9;
+  uint64 border_id = 10;
+  bool framing_edited = 11;
 }
 
 message RenameToken {
@@ -266,11 +310,19 @@ message SizeToken {
 message VariantFit {
   uint64 variant_id = 1;
   repeated double transform = 2;
+  bytes image_id = 3;
+  repeated double source_transform = 4;
+  optional uint64 border_id = 5;
+  optional bool framing_edited = 6;
 }
 
 message NewVariant {
   bytes image_id = 1;
   repeated double transform = 2;
+  bytes source_image_id = 3;
+  repeated double source_transform = 4;
+  uint64 border_id = 5;
+  bool framing_edited = 6;
 }
 
 message AddVariants {
@@ -318,6 +370,30 @@ message DeleteScene {
 
 message DeleteMap {
   bytes map_id = 1;
+}
+
+message CreateBorder {
+  string name = 1;
+  bytes image_id = 2;
+  bytes mask_image_id = 3;
+  repeated double transform = 4;
+  bytes source_image_id = 5;
+  repeated double source_transform = 6;
+  string mask_mode = 7;
+}
+
+message UpdateBorder {
+  uint64 border_id = 1;
+  string name = 2;
+  bytes image_id = 3;
+  bytes mask_image_id = 4;
+  repeated double transform = 5;
+  repeated double source_transform = 6;
+  string mask_mode = 7;
+}
+
+message DeleteBorder {
+  uint64 border_id = 1;
 }
 
 message PlaceToken {

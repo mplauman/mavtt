@@ -18,17 +18,20 @@ use crate::{
     images::{Images, Kind, ThumbRead},
     metrics::Metrics,
     proto::{
-        self, AddFogStroke, Move, NewVariant, PlaceToken, Pull, ResetFog, ServerMessage, SizeToken,
-        Snapshot, server_message::Body,
+        self, AddFogStroke, CreateBorder, Move, NewVariant, PlaceToken, Pull, ResetFog,
+        ServerMessage, SizeToken, Snapshot, UpdateBorder, server_message::Body,
     },
     store::{self, Store},
 };
 
+mod borders;
 mod maps;
 mod persistence;
 mod players;
 mod scene_ops;
 mod tokens;
+
+use borders::BorderEntry;
 
 use maps::{MapEntry, SceneEntry};
 use players::{PlayerEntry, ripple};
@@ -77,11 +80,16 @@ struct Dirty {
     maps: HashSet<[u8; 32]>,
     scenes: HashSet<u64>,
     tokens: HashSet<u64>,
+    borders: HashSet<u64>,
 }
 
 impl Dirty {
     fn is_empty(&self) -> bool {
-        !self.room && self.maps.is_empty() && self.scenes.is_empty() && self.tokens.is_empty()
+        !self.room
+            && self.maps.is_empty()
+            && self.scenes.is_empty()
+            && self.tokens.is_empty()
+            && self.borders.is_empty()
     }
 }
 
@@ -96,6 +104,9 @@ struct State {
     next_variant: u64,
     next_placed: u64,
     next_fog_stroke: u64,
+    border_images: HashSet<[u8; 32]>,
+    borders: Vec<BorderEntry>,
+    next_border: u64,
     players: Vec<PlayerEntry>,
     seq: u64,
     dirty: Dirty,
@@ -114,6 +125,9 @@ impl Default for State {
             next_variant: 1,
             next_placed: 1,
             next_fog_stroke: 1,
+            border_images: HashSet::new(),
+            borders: Vec::new(),
+            next_border: 1,
             players: Vec::new(),
             seq: 0,
             dirty: Dirty::default(),
@@ -211,9 +225,14 @@ impl Room {
         let (store, saved) = Store::open(&data_dir.join("room.redb")).map_err(OpenError::Store)?;
         let map_files = images.list(Kind::Map).map_err(OpenError::Images)?;
         let token_files = images.list(Kind::Token).map_err(OpenError::Images)?;
-        let (state, unused) = State::restore(saved, map_files, token_files);
-        for id in &unused {
+        let border_files = images.list(Kind::Border).map_err(OpenError::Images)?;
+        let (state, unused_tokens, unused_borders) =
+            State::restore(saved, map_files, token_files, border_files);
+        for id in &unused_tokens {
             images.remove(Kind::Token, id).map_err(OpenError::Images)?;
+        }
+        for id in &unused_borders {
+            images.remove(Kind::Border, id).map_err(OpenError::Images)?;
         }
         let (save_soon, wake) = mpsc::sync_channel(1);
         let room = Self {
@@ -313,6 +332,7 @@ impl Room {
         match kind {
             Kind::Map => state.maps.contains_key(id),
             Kind::Token => state.token_images.contains(id),
+            Kind::Border => state.border_images.contains(id),
         }
     }
 
@@ -381,6 +401,24 @@ impl Room {
         let mut state = self.write();
         state.token_images.insert(id);
         state.image_has_token(&id)
+    }
+
+    pub fn add_border_image(&self, id: [u8; 32]) -> bool {
+        let mut state = self.write();
+        state.border_images.insert(id);
+        state.image_has_border(&id)
+    }
+
+    pub fn create_border(&self, create: &CreateBorder) {
+        self.apply(|state| state.create_border(create));
+    }
+
+    pub fn update_border(&self, update: &UpdateBorder) {
+        self.apply(|state| state.update_border(update));
+    }
+
+    pub fn delete_border(&self, border_id: u64) {
+        self.apply(|state| state.delete_border(border_id));
     }
 
     pub fn create_token(&self, new: &NewToken) {
@@ -528,6 +566,7 @@ fn snapshot(state: &State) -> ServerMessage {
             maps.sort_by(|a, b| a.id.cmp(&b.id));
             maps
         },
+        borders: state.borders.iter().map(BorderEntry::to_proto).collect(),
     }));
     snapshot.seq = state.seq;
     snapshot
@@ -562,6 +601,10 @@ mod test_support {
             height: 1.0,
             transform: &[],
             collections: &[],
+            source_image_id: &[],
+            source_transform: &[],
+            border_id: 0,
+            framing_edited: false,
         });
         state.place_token(&PlaceToken {
             scene_id: 1,
@@ -612,6 +655,11 @@ mod test_support {
                 .into_iter()
                 .filter_map(|(id, t)| Some((id, t?)))
                 .collect(),
+            borders: batch
+                .borders
+                .into_iter()
+                .filter_map(|(id, b)| Some((id, b?)))
+                .collect(),
         }
     }
 
@@ -621,6 +669,8 @@ mod test_support {
         token_files: Vec<[u8; 32]>,
     ) -> (State, Vec<[u8; 32]>) {
         let batch = state.take_batch().expect("expected dirty state batch");
-        State::restore(saved_from_batch(batch), map_files, token_files)
+        let (restored, unused_tokens, _) =
+            State::restore(saved_from_batch(batch), map_files, token_files, Vec::new());
+        (restored, unused_tokens)
     }
 }

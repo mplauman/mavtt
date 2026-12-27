@@ -170,6 +170,7 @@ fn unusable_or_unchanged_sizes_and_unknown_tokens_are_ignored() {
         fits: vec![VariantFit {
             variant_id: 1,
             transform: vec![0.0; 9],
+            ..VariantFit::default()
         }],
         ..sized(1, 2.0)
     });
@@ -177,6 +178,7 @@ fn unusable_or_unchanged_sizes_and_unknown_tokens_are_ignored() {
         fits: vec![VariantFit {
             variant_id: 1,
             transform: SQUARES.to_vec(),
+            ..VariantFit::default()
         }],
         ..sized(1, 1.0)
     });
@@ -322,4 +324,66 @@ fn setting_token_collections_normalizes_and_broadcasts_changed_tokens() {
     }
 
     assert_eq!(server.snapshot().tokens, [expected_1, expected_2]);
+}
+
+#[test]
+fn tokens_with_source_and_baked_images_round_trip_and_refit_via_ws() {
+    let server = Server::start();
+    server.upload_token(PNG);
+    server.upload_token(JPEG);
+    server.upload_token(WEBP);
+    let mut client = server.connect_ready();
+
+    client.create_sized_token(CreateToken {
+        image_id: map_id(JPEG),
+        name: "Knight".to_owned(),
+        width: 1.0,
+        height: 1.0,
+        transform: IDENTITY.to_vec(),
+        source_image_id: map_id(PNG),
+        source_transform: SQUARES.to_vec(),
+        border_id: 3,
+        framing_edited: true,
+        ..CreateToken::default()
+    });
+
+    let created = match client.next().body {
+        Some(Body::TokenAdded(added)) => added.token.unwrap(),
+        other => panic!("expected TokenAdded, got {other:?}"),
+    };
+    assert_eq!(created.variants[0].image_id, map_id(JPEG));
+    assert_eq!(created.variants[0].source_image_id, map_id(PNG));
+    assert_eq!(created.variants[0].source_transform, SQUARES);
+    assert_eq!(created.variants[0].border_id, 3);
+    assert!(created.variants[0].framing_edited);
+
+    // Refit with a newly baked image (WEBP) and updated border_id/source_transform.
+    client.size_token(SizeToken {
+        token_id: 1,
+        width: 2.0,
+        height: 2.0,
+        fits: vec![VariantFit {
+            variant_id: 1,
+            transform: IDENTITY.to_vec(),
+            image_id: map_id(WEBP),
+            source_transform: IDENTITY.to_vec(),
+            border_id: Some(4),
+            framing_edited: Some(false),
+        }],
+    });
+
+    let changed = match client.next().body {
+        Some(Body::TokenChanged(c)) => c.token.unwrap(),
+        other => panic!("expected TokenChanged, got {other:?}"),
+    };
+    assert_eq!(changed.width, 2.0);
+    assert_eq!(changed.variants[0].image_id, map_id(WEBP));
+    assert_eq!(changed.variants[0].source_image_id, map_id(PNG));
+    assert_eq!(changed.variants[0].source_transform, IDENTITY);
+    assert_eq!(changed.variants[0].border_id, 4);
+    assert!(!changed.variants[0].framing_edited);
+    // Replaced baked image (JPEG) is dropped, while source (PNG) and new baked (WEBP) stay.
+    assert_eq!(server.status_of(&token_path(JPEG)), StatusCode::NOT_FOUND);
+    assert_eq!(server.status_of(&token_path(PNG)), StatusCode::OK);
+    assert_eq!(server.status_of(&token_path(WEBP)), StatusCode::OK);
 }

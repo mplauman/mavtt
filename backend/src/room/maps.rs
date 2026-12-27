@@ -633,8 +633,12 @@ mod tests {
         assert!(stored[&manual_id].estimated_transform.is_empty());
         assert_eq!(stored[&manual_id].estimated_confidence, None);
 
-        let (restored, _) =
-            State::restore(saved_from_batch(batch), vec![MAP, manual_id], Vec::new());
+        let (restored, _, _) = State::restore(
+            saved_from_batch(batch),
+            vec![MAP, manual_id],
+            Vec::new(),
+            Vec::new(),
+        );
         let restored_entry = restored.maps.get(&MAP).unwrap();
         assert!(restored_entry.grid_edited);
         assert_eq!(restored_entry.estimated_transform, Some(estimate.transform));
@@ -697,7 +701,7 @@ mod tests {
         let stored_scene = batch.scenes[0].1.clone().unwrap();
         assert_eq!(stored_scene.grid, Some(override_grid));
 
-        let (reloaded, _) = State::restore(
+        let (reloaded, _, _) = State::restore(
             store::Saved {
                 maps: vec![(MAP, StoredMap::default())],
                 scenes: vec![
@@ -717,6 +721,7 @@ mod tests {
                 ..Default::default()
             },
             vec![MAP],
+            vec![],
             vec![],
         );
         assert_eq!(
@@ -757,12 +762,13 @@ mod tests {
     #[test]
     fn scene_and_map_collections_normalize_broadcast_and_persist() {
         const MAP: [u8; 32] = [8; 32];
-        let (mut state, _) = State::restore(
+        let (mut state, _, _) = State::restore(
             store::Saved {
                 maps: vec![(MAP, StoredMap::default())],
                 ..Default::default()
             },
             vec![MAP],
+            vec![],
             vec![],
         );
         let scene_id = state.new_scene(MAP, "Town".to_owned());
@@ -835,7 +841,7 @@ mod tests {
         assert_eq!(stored_map.collections, vec!["Act 1", "Dungeons"]);
         assert_eq!(stored_scene.collections, vec!["Session 1", "Towns"]);
 
-        let (reloaded, _) = State::restore(saved_from_batch(batch), vec![MAP], vec![]);
+        let (reloaded, _, _) = State::restore(saved_from_batch(batch), vec![MAP], vec![], vec![]);
         assert_eq!(
             reloaded.scene(&reloaded.scenes[0]).unwrap().collections,
             vec!["Session 1", "Towns"]

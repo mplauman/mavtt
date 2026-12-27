@@ -17,6 +17,7 @@ const THUMB_JPEG_QUALITY: u8 = 80;
 pub enum Kind {
     Map,
     Token,
+    Border,
 }
 
 impl Kind {
@@ -24,6 +25,7 @@ impl Kind {
         match self {
             Self::Map => "map",
             Self::Token => "token",
+            Self::Border => "border",
         }
     }
 
@@ -31,6 +33,7 @@ impl Kind {
         match self {
             Self::Map => "maps",
             Self::Token => "tokens",
+            Self::Border => "borders",
         }
     }
 }
@@ -48,7 +51,7 @@ pub struct Images {
 
 impl Images {
     pub fn open(data_dir: &Path) -> io::Result<Self> {
-        for kind in [Kind::Map, Kind::Token] {
+        for kind in [Kind::Map, Kind::Token, Kind::Border] {
             fs::create_dir_all(data_dir.join(kind.dir()))?;
             fs::create_dir_all(data_dir.join("thumbs").join(kind.dir()))?;
         }

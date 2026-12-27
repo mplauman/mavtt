@@ -7,6 +7,7 @@ use crate::{
 
 use super::{
     State,
+    borders::BorderEntry,
     maps::{Grid, MapEntry, SceneEntry, normalize_collections, parse_transform},
     tokens::TokenEntry,
 };
@@ -16,7 +17,8 @@ impl State {
         saved: Saved,
         map_files: Vec<[u8; 32]>,
         token_files: Vec<[u8; 32]>,
-    ) -> (Self, Vec<[u8; 32]>) {
+        border_files: Vec<[u8; 32]>,
+    ) -> (Self, Vec<[u8; 32]>, Vec<[u8; 32]>) {
         let mut state = Self::default();
         let mut stored: HashMap<[u8; 32], MapEntry> = saved
             .maps
@@ -77,12 +79,25 @@ impl State {
             .into_iter()
             .filter_map(|(id, token)| TokenEntry::from_stored(id, token))
             .collect();
-        let mut unused = Vec::new();
+        state.borders = saved
+            .borders
+            .into_iter()
+            .filter_map(|(id, border)| BorderEntry::from_stored(id, border))
+            .collect();
+        let mut unused_tokens = Vec::new();
         for id in token_files {
             if state.image_has_token(&id) {
                 state.token_images.insert(id);
             } else {
-                unused.push(id);
+                unused_tokens.push(id);
+            }
+        }
+        let mut unused_borders = Vec::new();
+        for id in border_files {
+            if state.image_has_border(&id) {
+                state.border_images.insert(id);
+            } else {
+                unused_borders.push(id);
             }
         }
         let room = saved.room.unwrap_or_default();
@@ -111,8 +126,11 @@ impl State {
                 .iter()
                 .flat_map(|s| s.fog_strokes.iter().map(|st| st.id)),
         ));
+        state.next_border = room
+            .next_border
+            .max(after(&mut state.borders.iter().map(|b| b.id)));
         state.current = Some(room.current_scene).filter(|&id| state.has_scene(id));
-        (state, unused)
+        (state, unused_tokens, unused_borders)
     }
 
     pub(super) fn take_batch(&mut self) -> Option<Batch> {
@@ -129,6 +147,7 @@ impl State {
                 next_variant: self.next_variant,
                 next_placed: self.next_placed,
                 next_fog_stroke: self.next_fog_stroke,
+                next_border: self.next_border,
             },
             maps: dirty
                 .maps
@@ -176,6 +195,14 @@ impl State {
                     (id, token.map(TokenEntry::to_stored))
                 })
                 .collect(),
+            borders: dirty
+                .borders
+                .into_iter()
+                .map(|id| {
+                    let border = self.borders.iter().find(|b| b.id == id);
+                    (id, border.map(BorderEntry::to_stored))
+                })
+                .collect(),
         })
     }
 
@@ -188,6 +215,9 @@ impl State {
         self.dirty
             .tokens
             .extend(batch.tokens.iter().map(|(id, _)| *id));
+        self.dirty
+            .borders
+            .extend(batch.borders.iter().map(|(id, _)| *id));
     }
 }
 
@@ -255,7 +285,7 @@ mod tests {
             maps: vec![([9; 32], StoredMap::default())],
             ..Saved::default()
         };
-        let (mut state, _) = State::restore(saved, vec![MAP], Vec::new());
+        let (mut state, _, _) = State::restore(saved, vec![MAP], Vec::new(), Vec::new());
         assert!(state.maps.contains_key(&MAP));
         assert!(!state.maps.contains_key(&[9; 32]));
         let mut maps = state.take_batch().unwrap().maps;
@@ -263,5 +293,48 @@ mod tests {
         assert_eq!(maps[0].0, MAP);
         assert!(maps[0].1.is_some());
         assert_eq!(maps[1], ([9; 32], None));
+    }
+
+    #[test]
+    fn restoring_borders_keeps_referenced_images_and_returns_unused_ones() {
+        use crate::proto::CreateBorder;
+        use crate::room::test_support::saved_from_batch;
+
+        const IMG: [u8; 32] = [10; 32];
+        const MASK: [u8; 32] = [11; 32];
+        const SRC: [u8; 32] = [12; 32];
+        const UNUSED: [u8; 32] = [13; 32];
+
+        let mut state = State::default();
+        state.border_images.extend([IMG, MASK, SRC]);
+        state.create_border(&CreateBorder {
+            name: "Gold Ring".to_owned(),
+            image_id: IMG.to_vec(),
+            mask_image_id: MASK.to_vec(),
+            transform: Vec::new(),
+            source_image_id: SRC.to_vec(),
+            source_transform: Vec::new(),
+            mask_mode: "circle".to_owned(),
+        });
+        let batch = state.take_batch().unwrap();
+        assert_eq!(batch.borders.len(), 1);
+        assert_eq!(batch.room.next_border, 2);
+
+        let (restored, unused_tokens, unused_borders) = State::restore(
+            saved_from_batch(batch),
+            Vec::new(),
+            Vec::new(),
+            vec![IMG, MASK, SRC, UNUSED],
+        );
+        assert!(unused_tokens.is_empty());
+        assert_eq!(unused_borders, vec![UNUSED]);
+        assert_eq!(restored.borders.len(), 1);
+        assert_eq!(restored.borders[0].name, "Gold Ring");
+        assert_eq!(restored.borders[0].mask_mode, "circle");
+        assert_eq!(restored.next_border, 2);
+        assert!(restored.border_images.contains(&IMG));
+        assert!(restored.border_images.contains(&MASK));
+        assert!(restored.border_images.contains(&SRC));
+        assert!(!restored.border_images.contains(&UNUSED));
     }
 }

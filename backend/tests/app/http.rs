@@ -1,9 +1,9 @@
 use crate::common::{
-    JPEG, PNG, TempDir, WEBP, app, app_in, get, map_id, map_path, put_map, put_token, send,
-    token_path,
+    JPEG, PNG, TempDir, WEBP, app, app_in, border_path, border_thumb_path, get, map_id, map_path,
+    put_border, put_map, put_token, send, token_path,
 };
 use axum::{body::Body, http::StatusCode};
-use mavtt::proto::{MapUploaded, TokenUploaded};
+use mavtt::proto::{BorderUploaded, MapUploaded, TokenUploaded};
 use prost::Message as _;
 
 #[tokio::test]
@@ -226,6 +226,77 @@ async fn token_images_no_token_uses_are_gone_after_a_restart() {
         send(&app, get(&token_path(PNG))).await.status,
         StatusCode::NOT_FOUND
     );
+}
+
+#[tokio::test]
+async fn uploaded_border_image_is_served_at_its_hash_with_its_type() {
+    for (bytes, expected) in [
+        (PNG, "image/png"),
+        (JPEG, "image/jpeg"),
+        (WEBP, "image/webp"),
+    ] {
+        let (app, _, _data) = app();
+        let reply = send(&app, put_border(bytes)).await;
+        assert_eq!(reply.status, StatusCode::OK, "upload of {expected}");
+        assert_eq!(reply.headers["content-type"], "application/x-protobuf");
+        let uploaded = BorderUploaded::decode(&reply.body[..]).unwrap();
+        assert_eq!(uploaded.image_id, map_id(bytes));
+        assert!(!uploaded.has_border);
+
+        let reply = send(&app, get(&border_path(bytes))).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        assert_eq!(reply.headers["content-type"], expected);
+        assert_eq!(
+            reply.headers["cache-control"],
+            "public, max-age=31536000, immutable"
+        );
+        assert_eq!(reply.body, bytes);
+    }
+}
+
+#[tokio::test]
+async fn border_thumbnail_and_isolation_and_restart_cleanup_work() {
+    let data = TempDir::new();
+    let png = encode_png(256, 256, true);
+    {
+        let (app, shutdown) = app_in(&data);
+        send(&app, put_map(PNG)).await;
+        send(&app, put_token(JPEG)).await;
+        send(&app, put_border(png.clone())).await;
+
+        assert_eq!(
+            send(&app, get(&border_path(PNG))).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(&app, get(&border_path(JPEG))).await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(&app, get(&token_path(&png))).await.status,
+            StatusCode::NOT_FOUND
+        );
+        let thumb = send(&app, get(&border_thumb_path(&png))).await;
+        assert_eq!(thumb.status, StatusCode::OK);
+        assert_eq!(thumb.headers["content-type"], "image/webp");
+        shutdown.save();
+    }
+    let (app, _) = app_in(&data);
+    assert_eq!(
+        send(&app, get(&border_path(&png))).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn non_image_and_oversized_border_uploads_are_rejected() {
+    let reply = send(&app().0, put_border("GIF89a not supported")).await;
+    assert_eq!(reply.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+
+    let mut bytes = PNG.to_vec();
+    bytes.resize(mavtt::MAX_TOKEN_BYTES + 1, 0);
+    let reply = send(&app().0, put_border(bytes)).await;
+    assert_eq!(reply.status, StatusCode::PAYLOAD_TOO_LARGE);
 }
 
 fn encode_png(width: u32, height: u32, alpha: bool) -> Vec<u8> {

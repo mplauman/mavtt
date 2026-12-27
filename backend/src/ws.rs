@@ -139,6 +139,10 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                                 height: create.height,
                                 transform: &create.transform,
                                 collections: &create.collections,
+                                source_image_id: &create.source_image_id,
+                                source_transform: &create.source_transform,
+                                border_id: create.border_id,
+                                framing_edited: create.framing_edited,
                             });
                             None
                         }
@@ -228,6 +232,18 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                             connection.room.set_current_scene(set.scene_id);
                             None
                         }
+                        Some(client_message::Body::CreateBorder(create)) => {
+                            connection.room.create_border(&create);
+                            None
+                        }
+                        Some(client_message::Body::UpdateBorder(update)) => {
+                            connection.room.update_border(&update);
+                            None
+                        }
+                        Some(client_message::Body::DeleteBorder(delete)) => {
+                            connection.room.delete_border(delete.border_id);
+                            None
+                        }
                         None => None,
                     };
                     if let Some(reply) = reply
@@ -283,6 +299,9 @@ fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
         Some(client_message::Body::DeleteScene(_)) => "delete_scene",
         Some(client_message::Body::DeleteMap(_)) => "delete_map",
         Some(client_message::Body::SetCurrentScene(_)) => "set_current_scene",
+        Some(client_message::Body::CreateBorder(_)) => "create_border",
+        Some(client_message::Body::UpdateBorder(_)) => "update_border",
+        Some(client_message::Body::DeleteBorder(_)) => "delete_border",
         None => "invalid",
     }
 }
@@ -313,6 +332,9 @@ fn server_message_type(body: Option<&Body>) -> &'static str {
         Some(Body::TokenChanged(_)) => "token_changed",
         Some(Body::SceneCollectionsChanged(_)) => "scene_collections_changed",
         Some(Body::MapCollectionsChanged(_)) => "map_collections_changed",
+        Some(Body::BorderAdded(_)) => "border_added",
+        Some(Body::BorderChanged(_)) => "border_changed",
+        Some(Body::BorderDeleted(_)) => "border_deleted",
         None => "unknown",
     }
 }

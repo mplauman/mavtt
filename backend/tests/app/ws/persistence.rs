@@ -87,6 +87,7 @@ fn the_room_survives_a_restart() {
                 maps.sort_by(|a, b| a.id.cmp(&b.id));
                 maps
             },
+            borders: Vec::new(),
         }))
     );
     assert_eq!(server.status_of(&map_path(PNG)), StatusCode::OK);

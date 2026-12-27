@@ -3,12 +3,13 @@ use std::{fmt, path::Path};
 use prost::Message;
 use redb::{Database, ReadableTable, TableDefinition, WriteTransaction};
 
-use crate::proto::{StoredMap, StoredRoom, StoredScene, StoredToken};
+use crate::proto::{StoredBorder, StoredMap, StoredRoom, StoredScene, StoredToken};
 
 const ROOM: TableDefinition<&str, &[u8]> = TableDefinition::new("room");
 const MAPS: TableDefinition<&[u8], &[u8]> = TableDefinition::new("maps");
 const SCENES: TableDefinition<u64, &[u8]> = TableDefinition::new("scenes");
 const TOKENS: TableDefinition<u64, &[u8]> = TableDefinition::new("tokens");
+const BORDERS: TableDefinition<u64, &[u8]> = TableDefinition::new("borders");
 
 const ROOM_KEY: &str = "room";
 
@@ -73,6 +74,7 @@ pub struct Saved {
     pub maps: Vec<([u8; 32], StoredMap)>,
     pub scenes: Vec<(u64, StoredScene)>,
     pub tokens: Vec<(u64, StoredToken)>,
+    pub borders: Vec<(u64, StoredBorder)>,
 }
 
 pub struct Batch {
@@ -80,6 +82,7 @@ pub struct Batch {
     pub maps: Vec<([u8; 32], Option<StoredMap>)>,
     pub scenes: Vec<(u64, Option<StoredScene>)>,
     pub tokens: Vec<(u64, Option<StoredToken>)>,
+    pub borders: Vec<(u64, Option<StoredBorder>)>,
 }
 
 pub struct Store {
@@ -116,6 +119,7 @@ impl Store {
             })?,
             scenes: read_all(&txn.open_table(SCENES)?, Some)?,
             tokens: read_all(&txn.open_table(TOKENS)?, Some)?,
+            borders: read_all(&txn.open_table(BORDERS)?, Some)?,
         };
         txn.commit()?;
         Ok((Self { db }, saved))
@@ -149,6 +153,13 @@ impl Store {
                 match token {
                     Some(token) => tokens.insert(id, token.encode_to_vec().as_slice())?,
                     None => tokens.remove(id)?,
+                };
+            }
+            let mut borders = txn.open_table(BORDERS)?;
+            for (id, border) in &batch.borders {
+                match border {
+                    Some(border) => borders.insert(id, border.encode_to_vec().as_slice())?,
+                    None => borders.remove(id)?,
                 };
             }
         }
@@ -243,6 +254,13 @@ mod tests {
                     ..StoredToken::default()
                 }),
             )],
+            borders: vec![(
+                1,
+                Some(StoredBorder {
+                    name: "Gold Ring".to_owned(),
+                    ..StoredBorder::default()
+                }),
+            )],
         }
     }
 
@@ -251,7 +269,12 @@ mod tests {
         let dir = TempDir::new("mavtt-store");
         let (_, saved) = Store::open(&db(&dir)).unwrap();
         assert!(saved.room.is_none());
-        assert!(saved.maps.is_empty() && saved.scenes.is_empty() && saved.tokens.is_empty());
+        assert!(
+            saved.maps.is_empty()
+                && saved.scenes.is_empty()
+                && saved.tokens.is_empty()
+                && saved.borders.is_empty()
+        );
     }
 
     #[test]
@@ -276,6 +299,7 @@ mod tests {
         assert_eq!(saved.maps.len(), 1);
         assert_eq!(saved.scenes, vec![(2, scene("Cave"))]);
         assert_eq!(saved.tokens[0].1.name, "Hero");
+        assert_eq!(saved.borders[0].1.name, "Gold Ring");
     }
 
     #[test]
