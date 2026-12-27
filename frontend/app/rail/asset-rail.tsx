@@ -12,7 +12,9 @@ import { mapThumbUrl, tokenThumbUrl } from "../api";
 import { useFileDrag } from "../drop/file-drag";
 import type { Grid } from "../map/grid";
 import type {
+  BorderSummary,
   MapSummary,
+  NewBorder,
   NewToken,
   NewVariant,
   SceneSummary,
@@ -41,8 +43,10 @@ type Props = {
   current: string | null;
   maps?: MapSummary[];
   tokens?: TokenSummary[];
+  borders?: BorderSummary[];
   inSceneTokenIds?: ReadonlySet<string>;
   onCreateToken?: (token: NewToken) => void;
+  onCreateBorder?: (border: NewBorder) => void;
   sceneGrid?: (sceneId: string) => Grid | null;
   onSetGrid?: (sceneId: string, grid: Grid) => void;
   onResetGrid?: (sceneId: string) => void;
@@ -79,8 +83,10 @@ export function AssetRail({
   current,
   maps = [],
   tokens = [],
+  borders = [],
   inSceneTokenIds = EMPTY_TOKEN_IDS,
   onCreateToken,
+  onCreateBorder,
   sceneGrid,
   onSetGrid,
   onResetGrid,
@@ -417,6 +423,8 @@ export function AssetRail({
         onConfirmSizing={actions.confirmSizing}
         collections={collectionNames}
         effectiveFocus={effectiveFocus}
+        borders={borders}
+        onCreateBorder={onCreateBorder}
         onResetGrid={onResetGrid}
         onSetGrid={onSetGrid}
         onSetMapGrid={onSetMapGrid}

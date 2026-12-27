@@ -31,7 +31,14 @@ export function fittedTransform(camera: Camera, squares: number): Matrix {
   return alignedTransform(camera, PREVIEW_SQUARE_PX, footprintRect(squares));
 }
 
-export type Sizing<T> = { image: T; squares: number; transform: Matrix; skipped: boolean };
+export type Sizing<T> = {
+  image: T;
+  squares: number;
+  transform: Matrix;
+  skipped: boolean;
+  borderId?: string | null;
+  baked?: { image: Blob; transform: Matrix };
+};
 
 export type SizeRule = "each" | "fixed" | "shared";
 
@@ -42,22 +49,44 @@ export type TokenDrop<T> = {
   startSquares: number;
 };
 
-export function startSizing<T>(images: T[], fixedSquares?: number): TokenDrop<T> {
+export function startSizing<T>(images: T[], fixedSquares?: number, defaultBorderId?: string | null): TokenDrop<T> {
   const squares = fixedSquares ?? DEFAULT_SQUARES;
   return {
-    items: images.map((image) => ({ image, squares, transform: IDENTITY, skipped: false })),
+    items: images.map((image) => ({
+      image,
+      squares,
+      transform: IDENTITY,
+      skipped: false,
+      ...(defaultBorderId !== undefined ? { borderId: defaultBorderId } : {}),
+    })),
     index: 0,
     size: fixedSquares === undefined ? "each" : "fixed",
     startSquares: squares,
   };
 }
 
-export function startResizing<T>(fits: { image: T; transform: Matrix }[], squares: number): TokenDrop<T> {
+export function startResizing<T>(
+  fits: { image: T; transform: Matrix; borderId?: string | null }[],
+  squares: number,
+): TokenDrop<T> {
   return {
-    items: fits.map(({ image, transform }) => ({ image, squares, transform, skipped: false })),
+    items: fits.map(({ image, transform, borderId }) => ({
+      image,
+      squares,
+      transform,
+      skipped: false,
+      ...(borderId !== undefined ? { borderId } : {}),
+    })),
     index: 0,
     size: "shared",
     startSquares: squares,
+  };
+}
+
+export function setBorder<T>(drop: TokenDrop<T>, borderId: string | null): TokenDrop<T> {
+  return {
+    ...drop,
+    items: drop.items.map((item, i) => (i === drop.index ? { ...item, borderId } : item)),
   };
 }
 

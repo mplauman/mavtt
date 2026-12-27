@@ -34,16 +34,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { tokenImageUrl } from "../api";
 import { hasFiles, useFileDrag } from "../drop/file-drag";
 import { AlignDialog } from "../map/align-dialog";
-import type { Grid, Matrix } from "../map/grid";
+import type { Grid } from "../map/grid";
 import { IMAGE_TYPES, type UploadError, fetchMap, uploadMap } from "../map/upload";
 import { assetName, guessTokenName } from "../rail/assets";
-import { collectionsChanged } from "../rail/asset-dialogs";
+import { buildSyncTokenFits, collectionsChanged, uploadAndBuildTokenFits } from "../rail/asset-dialogs";
 import { MAX_COLLECTION_LENGTH } from "../rail/collection-picker";
 import { availableCollections } from "../rail/focus";
 import { TokenDialog } from "../rail/token-dialog";
 import { DEFAULT_SQUARES, SIZES } from "../rail/token-size";
 import { uploadToken, uploadTokens } from "../rail/tokens";
-import { fromHex, toHex } from "../room/room";
+import type { EditedTokenVariant } from "../rail/use-asset-actions";
+import { type TokenFit, fromHex, toHex } from "../room/room";
 import type { MapSummary, SceneSummary, TokenSummary } from "../room/types";
 import { AssetDetailDialog } from "./asset-detail-dialog";
 import {
@@ -88,7 +89,7 @@ type EditingState =
       name: string;
       images: Blob[];
       squares: number;
-      variants: { id: string; transform: Matrix }[];
+      variants: EditedTokenVariant[];
       collections: string[];
     };
 
@@ -489,7 +490,7 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
     try {
       const images = await Promise.all(
         token.variants.map(async (variant) => {
-          const response = await fetch(tokenImageUrl(variant.imageId));
+          const response = await fetch(tokenImageUrl(variant.sourceImageId ?? variant.imageId));
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           return response.blob();
         }),
@@ -500,7 +501,14 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
         name: token.name,
         images,
         squares: token.width,
-        variants: token.variants.map((v) => ({ id: v.id, transform: v.transform })),
+        variants: token.variants.map((v) => ({
+          id: v.id,
+          imageId: v.imageId,
+          transform: v.transform,
+          sourceImageId: v.sourceImageId,
+          sourceTransform: v.sourceTransform ?? v.transform,
+          borderId: v.borderId ?? null,
+        })),
         collections: token.collections,
       });
     } catch {
@@ -1099,28 +1107,49 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
       {editing?.kind === "token" && (
         <TokenDialog
           images={editing.images}
-          fits={{ squares: editing.squares, transforms: editing.variants.map((v) => v.transform) }}
+          fits={{ squares: editing.squares, transforms: editing.variants.map((v) => v.sourceTransform) }}
+          initialBorderIds={editing.variants.map((v) => v.borderId)}
           initialNames={[editing.name]}
           initialCollections={editing.collections}
           suggestions={collectionNames}
+          borders={session.borders}
+          onCreateBorder={session.createBorder}
           onConfirm={(sized, nextCollections, nextNames) => {
             const current = editing;
             setEditing(null);
             const squares = sized[0]?.squares;
-            if (squares !== undefined) {
-              const fits = sized.flatMap(({ image, transform }) => {
-                const variant = current.variants[current.images.indexOf(image)];
-                return variant ? [{ variantId: variant.id, transform }] : [];
-              });
-              session.sizeToken(current.id, { width: squares, height: squares, fits });
+            const applyTokenUpdates = (fits?: TokenFit["fits"]) => {
+              if (squares !== undefined && fits) {
+                session.sizeToken(current.id, { width: squares, height: squares, fits });
+              }
+              const nextName = (nextNames[0] ?? "").trim();
+              if (nextName && nextName !== current.name) {
+                session.renameToken(current.id, nextName);
+              }
+              if (collectionsChanged(current.collections, nextCollections)) {
+                session.setTokenCollections([current.id], nextCollections);
+              }
+            };
+            if (squares === undefined || !sized.some((item) => item.baked !== undefined)) {
+              applyTokenUpdates(
+                squares !== undefined ? buildSyncTokenFits(sized, current.images, current.variants) : undefined,
+              );
+              return;
             }
-            const nextName = (nextNames[0] ?? "").trim();
-            if (nextName && nextName !== current.name) {
-              session.renameToken(current.id, nextName);
-            }
-            if (collectionsChanged(current.collections, nextCollections)) {
-              session.setTokenCollections([current.id], nextCollections);
-            }
+            void (async () => {
+              setBusyMessage("Uploading token…");
+              setNotice(null);
+              try {
+                const res = await uploadAndBuildTokenFits(sized, current.images, current.variants);
+                if (!res.ok) {
+                  setNotice({ text: res.error, alert: true });
+                  return;
+                }
+                applyTokenUpdates(res.fits);
+              } finally {
+                setBusyMessage(null);
+              }
+            })();
           }}
           onCancel={() => setEditing(null)}
         />

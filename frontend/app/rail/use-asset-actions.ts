@@ -17,7 +17,16 @@ import type {
 import { guessTokenName } from "./assets";
 import { TOKEN_ID_ATTRIBUTE } from "./rail-asset";
 import { type Sizing as SizedImage } from "./token-size";
-import { type FreshImage, uploadTokens } from "./tokens";
+import { type FreshImage, uploadToken, uploadTokens } from "./tokens";
+
+export type EditedTokenVariant = {
+  id: string;
+  imageId: string;
+  transform: Matrix;
+  sourceImageId?: string;
+  sourceTransform: Matrix;
+  borderId: string | null;
+};
 
 export type Editing =
   | { kind: "scene"; id: string; image: Blob; grid: Grid; gridOverride: boolean }
@@ -28,7 +37,7 @@ export type Editing =
       name: string;
       images: Blob[];
       squares: number;
-      variants: { id: string; transform: Matrix }[];
+      variants: EditedTokenVariant[];
       collections: string[];
     };
 
@@ -115,14 +124,21 @@ export function useAssetActions({
   const editToken = async (token: TokenSummary) => {
     setLoadError(false);
     try {
-      const images = await Promise.all(token.variants.map((v) => fetchToken(v.imageId)));
+      const images = await Promise.all(token.variants.map((v) => fetchToken(v.sourceImageId ?? v.imageId)));
       setEditing({
         kind: "token",
         id: token.id,
         name: token.name,
         images,
         squares: token.width,
-        variants: token.variants,
+        variants: token.variants.map((v) => ({
+          id: v.id,
+          imageId: v.imageId,
+          transform: v.transform,
+          sourceImageId: v.sourceImageId,
+          sourceTransform: v.sourceTransform ?? v.transform,
+          borderId: v.borderId ?? null,
+        })),
         collections: token.collections,
       });
     } catch {
@@ -173,33 +189,98 @@ export function useAssetActions({
     }
   };
 
+  const dispatchSized = (
+    sized: { item: SizedImage<Blob>; match: FreshImage; bakedId?: Uint8Array }[],
+    token: TokenSummary | null | undefined,
+    selectedCollections: string[],
+    names: string[],
+  ) => {
+    if (token) {
+      const variants = sized.map(({ item, match, bakedId }) =>
+        item.baked && bakedId
+          ? {
+              imageId: bakedId,
+              transform: item.baked.transform,
+              sourceImageId: match.id,
+              sourceTransform: item.transform,
+              ...(item.borderId ? { borderId: item.borderId } : {}),
+              framingEdited: true,
+            }
+          : {
+              imageId: match.id,
+              transform: item.transform,
+              framingEdited: true,
+            },
+      );
+      if (variants.length > 0) onAddVariants?.(token.id, variants);
+      return;
+    }
+    sized.forEach(({ item, match, bakedId }, index) => {
+      const estimatedName = guessTokenName(match.image.name);
+      const base = {
+        name: names[index] ?? estimatedName,
+        estimatedName,
+        width: item.squares,
+        height: item.squares,
+        ...(selectedCollections.length > 0 ? { collections: selectedCollections } : {}),
+        framingEdited: true,
+      };
+      if (item.baked && bakedId) {
+        onCreateToken?.({
+          ...base,
+          imageId: bakedId,
+          transform: item.baked.transform,
+          sourceImageId: match.id,
+          sourceTransform: item.transform,
+          ...(item.borderId ? { borderId: item.borderId } : {}),
+        });
+      } else {
+        onCreateToken?.({
+          ...base,
+          imageId: match.id,
+          transform: item.transform,
+        });
+      }
+    });
+  };
+
   const confirmSizing = (sized: SizedImage<Blob>[], selectedCollections: string[], names: string[]) => {
     const fresh = sizing?.fresh ?? [];
     const token = sizing?.token;
     setSizing(null);
-    if (token) {
-      const variants = sized.flatMap(({ image, transform }) => {
-        const match = fresh.find((f) => f.image === image);
-        return match ? [{ imageId: match.id, transform }] : [];
-      });
-      if (variants.length > 0) onAddVariants?.(token.id, variants);
+
+    const matched = sized.flatMap((item) => {
+      const match = fresh.find((f) => f.image === item.image);
+      return match ? [{ item, match }] : [];
+    });
+
+    if (!matched.some(({ item }) => item.baked !== undefined)) {
+      dispatchSized(matched, token, selectedCollections, names);
       return;
     }
-    sized.forEach(({ image, squares, transform }, index) => {
-      const match = fresh.find((f) => f.image === image);
-      if (match) {
-        const estimatedName = guessTokenName(match.image.name);
-        onCreateToken?.({
-          imageId: match.id,
-          name: names[index] ?? estimatedName,
-          estimatedName,
-          width: squares,
-          height: squares,
-          transform,
-          ...(selectedCollections.length > 0 ? { collections: selectedCollections } : {}),
-        });
+
+    void (async () => {
+      setUploadError(null);
+      setUploading(true);
+      try {
+        const uploadedEntries: { item: SizedImage<Blob>; match: FreshImage; bakedId?: Uint8Array }[] = [];
+        for (const { item, match } of matched) {
+          if (item.baked) {
+            const result = await uploadToken(item.baked.image);
+            if (!result.ok) {
+              setUploadError(uploadMessages[result.error]);
+              return;
+            }
+            uploadedEntries.push({ item, match, bakedId: result.id });
+          } else {
+            uploadedEntries.push({ item, match });
+          }
+        }
+        dispatchSized(uploadedEntries, token, selectedCollections, names);
+      } finally {
+        setUploading(false);
       }
-    });
+    })();
   };
 
   return {

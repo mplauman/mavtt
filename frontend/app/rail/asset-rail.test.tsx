@@ -5,8 +5,10 @@ import { makeFileDropTransfer, makePng, tokenUploadedResponse } from "@/test/fix
 import { DEFAULT_PREVIEW_CAMERA } from "@/test/map-canvas-stub";
 import { alignedTransform } from "../map/align";
 import { DEFAULT_GRID } from "../map/grid";
+import { type BorderSummary, fromHex } from "../room/room";
 import { AssetRail } from "./asset-rail";
 import { MAP_DRAG_TYPE, SCENE_DRAG_TYPE, TOKEN_DRAG_TYPE } from "./assets";
+import * as bordersMod from "./borders";
 import { fittedTransform, footprintRect } from "./token-size";
 
 const SQUARES = [1, 0, 0, 0, 1, 0, 0, 0, 1] as const;
@@ -24,6 +26,8 @@ vi.mock("../map/map-canvas", async () => {
 });
 
 beforeEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
   preview.loads = true;
 });
 
@@ -170,6 +174,7 @@ test("images dropped on the rail are claimed, sized, then made tokens", async ()
     width: 1,
     height: 1,
     transform: fittedTransform(PREVIEW_CAMERA, 1),
+    framingEdited: true,
   });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
@@ -323,7 +328,14 @@ test("editing a token resizes it", async () => {
   expect(onSizeToken).toHaveBeenCalledWith("4", {
     width: 2,
     height: 2,
-    fits: [{ variantId: "4", transform: fittedTransform(PREVIEW_CAMERA, 2) }],
+    fits: [
+      {
+        variantId: "4",
+        transform: fittedTransform(PREVIEW_CAMERA, 2),
+        sourceTransform: fittedTransform(PREVIEW_CAMERA, 2),
+        framingEdited: true,
+      },
+    ],
   });
 });
 
@@ -391,8 +403,8 @@ test("images dropped on a token are fitted at its size, then added as its varian
 
   expect(onCreateToken).not.toHaveBeenCalled();
   expect(onAddVariants).toHaveBeenCalledWith("4", [
-    { imageId: new Uint8Array([1]), transform: fittedTransform(PREVIEW_CAMERA, 2) },
-    { imageId: new Uint8Array([2]), transform: fittedTransform(PREVIEW_CAMERA, 2) },
+    { imageId: new Uint8Array([1]), transform: fittedTransform(PREVIEW_CAMERA, 2), framingEdited: true },
+    { imageId: new Uint8Array([2]), transform: fittedTransform(PREVIEW_CAMERA, 2), framingEdited: true },
   ]);
 });
 
@@ -445,8 +457,18 @@ test("editing a token steps through every variant at one size", async () => {
     width: 2,
     height: 2,
     fits: [
-      { variantId: "1", transform: fittedTransform(PREVIEW_CAMERA, 2) },
-      { variantId: "2", transform: fittedTransform(PREVIEW_CAMERA, 2) },
+      {
+        variantId: "1",
+        transform: fittedTransform(PREVIEW_CAMERA, 2),
+        sourceTransform: fittedTransform(PREVIEW_CAMERA, 2),
+        framingEdited: true,
+      },
+      {
+        variantId: "2",
+        transform: fittedTransform(PREVIEW_CAMERA, 2),
+        sourceTransform: fittedTransform(PREVIEW_CAMERA, 2),
+        framingEdited: true,
+      },
     ],
   });
 });
@@ -776,4 +798,114 @@ test("editing a token sends onRenameToken only when the name changes", async () 
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(onSizeToken).toHaveBeenCalledTimes(2);
   expect(onRenameToken).toHaveBeenCalledWith("t1", "Goblin Boss");
+});
+
+const SAMPLE_BORDER: BorderSummary = {
+  id: "b1",
+  name: "Gold Ring",
+  imageId: "aa01",
+  maskImageId: "aa02",
+  transform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+  sourceImageId: "aa03",
+  sourceTransform: SQUARES,
+  maskMode: "flood",
+};
+
+test("editing a bordered token loads sourceImageId, sourceTransform, and borderId, and removing the border restores sourceImageId", async () => {
+  const fetch = vi.fn().mockResolvedValue(image());
+  vi.stubGlobal("fetch", fetch);
+  const onSizeToken = vi.fn();
+  const sourceTransform = fittedTransform(PREVIEW_CAMERA, 2);
+  render(
+    <AssetRail
+      scenes={[]}
+      current={null}
+      borders={[SAMPLE_BORDER]}
+      tokens={[
+        {
+          id: "4",
+          name: "Goblin",
+          width: 2,
+          height: 2,
+          variants: [
+            {
+              id: "v1",
+              imageId: "cc",
+              transform: SQUARES,
+              sourceImageId: "aa",
+              sourceTransform,
+              borderId: "b1",
+            },
+          ],
+          collections: [],
+        },
+      ]}
+      onSizeToken={onSizeToken}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Expand Asset Rail" }));
+
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Edit Goblin" })));
+  expect(fetch).toHaveBeenCalledWith("/api/token/aa");
+
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Token border" })).toHaveTextContent("Gold Ring");
+  const start = JSON.parse(within(dialog).getByTestId("preview").getAttribute("data-start")!);
+  expect(start.scale).toBeCloseTo(PREVIEW_CAMERA.scale);
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Token border" }));
+  fireEvent.click(screen.getByRole("button", { name: "None" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+
+  expect(onSizeToken).toHaveBeenCalledWith("4", {
+    width: 2,
+    height: 2,
+    fits: [
+      {
+        variantId: "v1",
+        imageId: fromHex("aa"),
+        transform: sourceTransform,
+        sourceTransform,
+        borderId: null,
+        framingEdited: true,
+      },
+    ],
+  });
+});
+
+test("dropping a token with an active border bakes and uploads it, passing source metadata to onCreateToken", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(uploaded(5)).mockResolvedValueOnce(uploaded(9));
+  vi.stubGlobal("fetch", fetch);
+  const bakedTransform = [200, 0, 0, 0, 200, 0, 0, 0, 1] as const;
+  vi.spyOn(bordersMod, "fetchBorderImage")
+    .mockResolvedValueOnce(new Blob(["ov"]))
+    .mockResolvedValueOnce(new Blob(["mk"]));
+  vi.spyOn(bordersMod, "bakeToken").mockResolvedValueOnce({
+    image: new Blob(["baked"]),
+    transform: bakedTransform,
+    width: 200,
+    height: 200,
+  });
+
+  const onCreateToken = vi.fn();
+  render(<AssetRail scenes={[]} current={null} borders={[SAMPLE_BORDER]} onCreateToken={onCreateToken} />);
+  await dropOnRail([png("Goblin.png")]);
+
+  const dialog = screen.getByRole("dialog");
+  await act(async () => {
+    fireEvent.click(within(dialog).getByRole("button", { name: "Import" }));
+  });
+
+  expect(onCreateToken).toHaveBeenCalledWith({
+    imageId: new Uint8Array([9]),
+    name: "Goblin",
+    estimatedName: "Goblin",
+    width: 1,
+    height: 1,
+    transform: bakedTransform,
+    sourceImageId: new Uint8Array([5]),
+    sourceTransform: fittedTransform(PREVIEW_CAMERA, 1),
+    borderId: "b1",
+    framingEdited: true,
+  });
 });
