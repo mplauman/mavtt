@@ -143,7 +143,7 @@ export function MapCanvas({
   useEffect(() => () => appRef.current?.ticker?.stop(), []);
 
   const { texture, bitmap } = useMapTexture(image, resetView);
-  const fogSpriteRef = useFogTexture(appRef, ready, texture, fog);
+  const fogTexture = useFogTexture(appRef, ready, texture, fog);
   const tokenTextures = useTokenTextures(tokens.map((t) => t.src));
 
   const activeCamera = useMemo(
@@ -520,7 +520,7 @@ export function MapCanvas({
         )}
         {ready && texture && (fog.filled || fog.strokes.length > 0) && (
           <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
-            <pixiSprite ref={fogSpriteRef} texture={Texture.EMPTY} tint={0x000000} alpha={fogAlpha} />
+            <pixiSprite texture={fogTexture} tint={0x000000} alpha={fogAlpha} />
           </pixiContainer>
         )}
         {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics draw={drawSelection} />}

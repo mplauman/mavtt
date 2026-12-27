@@ -527,6 +527,13 @@ test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmou
     expect(RenderTexture.create).toHaveBeenCalledTimes(1);
     expect(RenderTexture.create).toHaveBeenCalledWith({ width: 100, height: 100 });
     expect(pixiApp.renderer.render).toHaveBeenCalledTimes(1);
+    const fogTextures = () =>
+      elements(latest().children)
+        .filter((el) => el.type === "pixiContainer")
+        .flatMap((el) => elements(el.props.children))
+        .filter((el) => el.type === "pixiSprite")
+        .map((el) => el.props.texture);
+    expect(fogTextures()).toContain(created[0]);
 
     await act(async () =>
       rerender(
@@ -541,6 +548,7 @@ test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmou
     );
     expect(RenderTexture.create).toHaveBeenCalledTimes(1);
     expect(pixiApp.renderer.render).toHaveBeenCalledTimes(2);
+    expect(fogTextures()).toContain(created[0]);
 
     await act(async () => rerender(<MapCanvas image={image} fog={EMPTY_FOG} />));
     expect(created[0].destroy).toHaveBeenCalledWith(true);
@@ -557,6 +565,7 @@ test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmou
       ),
     );
     expect(RenderTexture.create).toHaveBeenCalledTimes(2);
+    expect(fogTextures()).toContain(created[1]);
 
     unmount();
     expect(created[1].destroy).toHaveBeenCalledWith(true);

@@ -1,5 +1,5 @@
-import { type Application as PixiApplication, Container, Graphics, RenderTexture, type Sprite, Texture } from "pixi.js";
-import { type RefObject, useEffect, useRef } from "react";
+import { type Application as PixiApplication, Container, Graphics, RenderTexture, Texture } from "pixi.js";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { type FogState } from "./fog";
 
@@ -40,18 +40,21 @@ export function useFogTexture(
   ready: boolean,
   texture: Texture | null,
   fog: FogState,
-): RefObject<Sprite | null> {
+): Texture {
   const fogRtRef = useRef<{ width: number; height: number; rt: RenderTexture } | null>(null);
-  const fogSpriteRef = useRef<Sprite | null>(null);
+  const [fogTexture, setFogTexture] = useState<Texture>(Texture.EMPTY);
+  const unmounted = useRef(false);
 
   useEffect(() => {
     const hasFog = fog.filled || fog.strokes.length > 0;
     if (!hasFog || !texture) {
       fogRtRef.current?.rt.destroy(true);
       fogRtRef.current = null;
-      if (fogSpriteRef.current) {
-        fogSpriteRef.current.texture = Texture.EMPTY;
-      }
+      queueMicrotask(() => {
+        if (!unmounted.current && !fogRtRef.current) {
+          setFogTexture(Texture.EMPTY);
+        }
+      });
       return;
     }
     const app = appRef.current;
@@ -61,24 +64,32 @@ export function useFogTexture(
     const { width, height } = texture;
     if (width <= 0 || height <= 0) return;
     let entry = fogRtRef.current;
+    let replaced = false;
     if (!entry || entry.width !== width || entry.height !== height) {
       entry?.rt.destroy(true);
       entry = { width, height, rt: RenderTexture.create({ width, height }) };
       fogRtRef.current = entry;
+      replaced = true;
     }
     renderFogToTexture(app.renderer, entry.rt, width, height, fog);
-    if (fogSpriteRef.current) {
-      fogSpriteRef.current.texture = entry.rt;
+    if (replaced) {
+      const next = entry.rt;
+      queueMicrotask(() => {
+        if (!unmounted.current && fogRtRef.current?.rt === next) {
+          setFogTexture(next);
+        }
+      });
     }
   }, [appRef, ready, texture, fog]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
       fogRtRef.current?.rt.destroy(true);
       fogRtRef.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
 
-  return fogSpriteRef;
+  return fogTexture;
 }
