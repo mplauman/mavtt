@@ -1,4 +1,4 @@
-import type { Point } from "./camera";
+import type { Point, Size } from "./camera";
 
 export type FogPoint = { x: number; y: number };
 
@@ -125,6 +125,28 @@ export function isFootprintCovered(fog: FogState, corners: readonly Point[]): bo
   const cy = corners.reduce((sum, p) => sum + p.y, 0) / corners.length;
   if (!isPointCovered(fog, { x: cx, y: cy })) return false;
   return corners.every((corner) => isPointCovered(fog, corner));
+}
+
+/**
+ * Returns non-overlapping screen-space rectangles covering the viewport outside `map`,
+ * so `fog.filled` extends infinitely into the void without double-darkening the map.
+ */
+export function outerFogRects(view: Size, map: Point & Size): (Point & Size)[] {
+  if (view.width <= 0 || view.height <= 0) return [];
+  const left = Math.max(0, Math.min(view.width, map.x));
+  const top = Math.max(0, Math.min(view.height, map.y));
+  const right = Math.max(0, Math.min(view.width, map.x + map.width));
+  const bottom = Math.max(0, Math.min(view.height, map.y + map.height));
+  if (right <= left || bottom <= top) {
+    return [{ x: 0, y: 0, width: view.width, height: view.height }];
+  }
+  const rects: (Point & Size)[] = [];
+  if (top > 0) rects.push({ x: 0, y: 0, width: view.width, height: top });
+  if (bottom < view.height) rects.push({ x: 0, y: bottom, width: view.width, height: view.height - bottom });
+  const midHeight = bottom - top;
+  if (left > 0) rects.push({ x: 0, y: top, width: left, height: midHeight });
+  if (right < view.width) rects.push({ x: right, y: top, width: view.width - right, height: midHeight });
+  return rects;
 }
 
 export function sameFogState(a: FogState, b: FogState): boolean {

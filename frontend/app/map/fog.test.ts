@@ -9,6 +9,7 @@ import {
   clampFogRadius,
   isFootprintCovered,
   isPointCovered,
+  outerFogRects,
   sameFogState,
   simplifyPath,
   stepFogRadius,
@@ -90,4 +91,17 @@ test("sameFogState compares filled flag and strokes", () => {
   const c: FogState = { filled: false, strokes: a.strokes };
   expect(sameFogState(a, b)).toBe(true);
   expect(sameFogState(a, c)).toBe(false);
+});
+
+test("outerFogRects tiles viewport exterior around map without overlapping map bounds", () => {
+  expect(outerFogRects({ width: 800, height: 600 }, { x: 100, y: 50, width: 400, height: 300 })).toEqual([
+    { x: 0, y: 0, width: 800, height: 50 },
+    { x: 0, y: 350, width: 800, height: 250 },
+    { x: 0, y: 50, width: 100, height: 300 },
+    { x: 500, y: 50, width: 300, height: 300 },
+  ]);
+  expect(outerFogRects({ width: 800, height: 600 }, { x: -100, y: -50, width: 1000, height: 800 })).toEqual([]);
+  expect(outerFogRects({ width: 800, height: 600 }, { x: 900, y: 100, width: 200, height: 200 })).toEqual([
+    { x: 0, y: 0, width: 800, height: 600 },
+  ]);
 });

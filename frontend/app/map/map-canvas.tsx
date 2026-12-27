@@ -26,7 +26,7 @@ import {
   wheelFactor,
   zoomAt,
 } from "./camera";
-import { EMPTY_FOG, type FogState } from "./fog";
+import { EMPTY_FOG, type FogState, outerFogRects } from "./fog";
 import { useFogTexture } from "./fog-texture";
 import { type Grid, type Matrix, gridLines } from "./grid";
 import { affineParts } from "./placed";
@@ -462,6 +462,23 @@ export function MapCanvas({
     [outlines, marquee, activeCamera],
   );
 
+  const drawOuterFog = useCallback(
+    (g: Graphics) => {
+      g.clear();
+      if (!fog.filled || !texture) return;
+      const rects = outerFogRects(viewSize, {
+        x: activeCamera.x,
+        y: activeCamera.y,
+        width: texture.width * activeCamera.scale,
+        height: texture.height * activeCamera.scale,
+      });
+      for (const r of rects) {
+        g.rect(r.x, r.y, r.width, r.height).fill({ color: 0x000000, alpha: fogAlpha });
+      }
+    },
+    [fog.filled, texture, viewSize, activeCamera, fogAlpha],
+  );
+
   const drawFogBrush = useCallback(
     (g: Graphics) => {
       g.clear();
@@ -523,6 +540,7 @@ export function MapCanvas({
             <pixiSprite texture={fogTexture} tint={0x000000} alpha={fogAlpha} />
           </pixiContainer>
         )}
+        {ready && texture && fog.filled && <pixiGraphics draw={drawOuterFog} />}
         {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics draw={drawSelection} />}
         {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
         {ready && rulerEnds && <pixiGraphics draw={drawRuler} />}
