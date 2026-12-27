@@ -38,6 +38,21 @@ vi.mock("pixi.js", () => {
       addChild = vi.fn();
       destroy = vi.fn();
     },
+    Filter: class {
+      resources: unknown;
+      destroy = vi.fn();
+      constructor(opts: { resources: unknown }) {
+        this.resources = opts.resources;
+      }
+    },
+    GlProgram: { from: vi.fn((opts: unknown) => opts) },
+    UniformGroup: class {
+      uniforms: Record<string, unknown>;
+      constructor(entries: Record<string, { value: unknown }>) {
+        this.uniforms = Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, v.value]));
+      }
+    },
+    defaultFilterVert: "vert",
     Graphics: FakeGraphics,
     Sprite: class {},
     ImageSource: class {},
@@ -524,17 +539,30 @@ test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmou
     );
     await act(async () => (latest().onInit as unknown as (a: unknown) => void)?.(pixiApp));
 
-    expect(RenderTexture.create).toHaveBeenCalledTimes(1);
-    expect(RenderTexture.create).toHaveBeenCalledWith({ width: 100, height: 100 });
-    expect(pixiApp.renderer.render).toHaveBeenCalledTimes(1);
-    expect(hasGraphics()).toBe(true);
     const fogTextures = () =>
       elements(latest().children)
+        .filter((el) => el.type === "pixiContainer")
+        .flatMap((el) => [el, ...elements(el.props.children)])
         .filter((el) => el.type === "pixiContainer")
         .flatMap((el) => elements(el.props.children))
         .filter((el) => el.type === "pixiSprite")
         .map((el) => el.props.texture);
+    const hasFogOuterGraphics = () =>
+      elements(latest().children)
+        .filter((el) => el.type === "pixiContainer")
+        .flatMap((el) => elements(el.props.children))
+        .some((el) => el.type === "pixiGraphics");
+    const fogFilters = () =>
+      elements(latest().children)
+        .filter((el) => el.type === "pixiContainer")
+        .map((el) => (el.props as { filters?: unknown[] }).filters)
+        .find((filters) => Array.isArray(filters));
+    expect(RenderTexture.create).toHaveBeenCalledTimes(1);
+    expect(RenderTexture.create).toHaveBeenCalledWith({ width: 100, height: 100 });
+    expect(pixiApp.renderer.render).toHaveBeenCalledTimes(1);
+    expect(hasFogOuterGraphics()).toBe(true);
     expect(fogTextures()).toContain(created[0]);
+    expect(fogFilters()).toHaveLength(1);
 
     await act(async () =>
       rerender(
@@ -550,11 +578,11 @@ test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmou
     expect(RenderTexture.create).toHaveBeenCalledTimes(1);
     expect(pixiApp.renderer.render).toHaveBeenCalledTimes(2);
     expect(fogTextures()).toContain(created[0]);
-    expect(hasGraphics()).toBe(true);
+    expect(hasFogOuterGraphics()).toBe(true);
 
     await act(async () => rerender(<MapCanvas image={image} fog={EMPTY_FOG} />));
     expect(created[0].destroy).toHaveBeenCalledWith(true);
-    expect(hasGraphics()).toBe(false);
+    expect(hasFogOuterGraphics()).toBe(false);
 
     await act(async () =>
       rerender(
@@ -569,7 +597,7 @@ test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmou
     );
     expect(RenderTexture.create).toHaveBeenCalledTimes(2);
     expect(fogTextures()).toContain(created[1]);
-    expect(hasGraphics()).toBe(false);
+    expect(hasFogOuterGraphics()).toBe(false);
 
     unmount();
     expect(created[1].destroy).toHaveBeenCalledWith(true);

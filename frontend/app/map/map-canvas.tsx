@@ -27,6 +27,7 @@ import {
   zoomAt,
 } from "./camera";
 import { EMPTY_FOG, type FogState, outerFogRects } from "./fog";
+import { useFogMistFilter } from "./fog-mist";
 import { useFogTexture } from "./fog-texture";
 import { type Grid, type Matrix, gridLines } from "./grid";
 import { affineParts } from "./placed";
@@ -150,6 +151,7 @@ export function MapCanvas({
     () => (texture ? camera : centerVoid(viewSize)),
     [texture, camera, viewSize],
   );
+  const fogFilters = useFogMistFilter(activeCamera, fogAlpha);
   const cameraRef = useRef(activeCamera);
   const viewSizeRef = useRef(viewSize);
 
@@ -472,11 +474,13 @@ export function MapCanvas({
         width: texture.width * activeCamera.scale,
         height: texture.height * activeCamera.scale,
       });
+      const color = fogFilters ? 0xffffff : 0x000000;
+      const alpha = fogFilters ? 1 : fogAlpha;
       for (const r of rects) {
-        g.rect(r.x, r.y, r.width, r.height).fill({ color: 0x000000, alpha: fogAlpha });
+        g.rect(r.x, r.y, r.width, r.height).fill({ color, alpha });
       }
     },
-    [fog.filled, texture, viewSize, activeCamera, fogAlpha],
+    [fog.filled, texture, viewSize, activeCamera, fogAlpha, fogFilters],
   );
 
   const drawFogBrush = useCallback(
@@ -536,11 +540,17 @@ export function MapCanvas({
           </pixiContainer>
         )}
         {ready && texture && (fog.filled || fog.strokes.length > 0) && (
-          <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
-            <pixiSprite texture={fogTexture} tint={0x000000} alpha={fogAlpha} />
+          <pixiContainer filters={fogFilters}>
+            <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
+              <pixiSprite
+                texture={fogTexture}
+                tint={fogFilters ? 0xffffff : 0x000000}
+                alpha={fogFilters ? 1 : fogAlpha}
+              />
+            </pixiContainer>
+            {fog.filled && <pixiGraphics draw={drawOuterFog} />}
           </pixiContainer>
         )}
-        {ready && texture && fog.filled && <pixiGraphics draw={drawOuterFog} />}
         {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics draw={drawSelection} />}
         {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
         {ready && rulerEnds && <pixiGraphics draw={drawRuler} />}
