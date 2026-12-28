@@ -2,13 +2,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+import torch.nn as nn
 from PIL import Image
 
+import scripts.train_grid as train_grid_mod
 from mavtt_ml.version import model_version
 from scripts.run_pipeline import main as pipeline_main
 
 
-def test_run_pipeline_trains_gates_and_promotes_locally(tmp_path: Path) -> None:
+def test_run_pipeline_trains_gates_and_promotes_locally(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dummy_heatmap_net_cls: type[nn.Module],
+) -> None:
+    monkeypatch.setattr(train_grid_mod, "GridHeatmapNet", dummy_heatmap_net_cls)
+
     maps_dir = tmp_path / "maps"
     maps_dir.mkdir()
     for name in ("m1", "m2"):

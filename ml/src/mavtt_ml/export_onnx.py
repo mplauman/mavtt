@@ -30,41 +30,25 @@ def export_to_onnx(
     input_size: int = 512,
     opset: int = 18,
     version: str | None = None,
-    dynamo: bool = False,
 ) -> Path:
     """Export ``model`` (with sigmoid probabilities) to ``out_path``."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wrapper = _ProbWrapper(model).cpu().eval()
     dummy = torch.zeros(1, 3, input_size, input_size, dtype=torch.float32)
 
-    if dynamo:
-        batch = torch.export.Dim("batch", min=1)
-        height = torch.export.Dim("height", min=32)
-        width = torch.export.Dim("width", min=32)
-        torch.onnx.export(
-            wrapper,
-            (dummy,),
-            str(out_path),
-            input_names=["rgb"],
-            output_names=["hvj"],
-            dynamic_shapes={"rgb": {0: batch, 2: height, 3: width}},
-            opset_version=opset,
-            dynamo=True,
-        )
-    else:
-        torch.onnx.export(
-            wrapper,
-            (dummy,),
-            str(out_path),
-            input_names=["rgb"],
-            output_names=["hvj"],
-            dynamic_axes={
-                "rgb": {0: "batch", 2: "height", 3: "width"},
-                "hvj": {0: "batch", 2: "height", 3: "width"},
-            },
-            opset_version=opset,
-            dynamo=False,
-        )
+    batch = torch.export.Dim("batch", min=1)
+    height = torch.export.Dim("height", min=32)
+    width = torch.export.Dim("width", min=32)
+    torch.onnx.export(
+        wrapper,
+        (dummy,),
+        str(out_path),
+        input_names=["rgb"],
+        output_names=["hvj"],
+        dynamic_shapes={"rgb": {0: batch, 2: height, 3: width}},
+        opset_version=opset,
+        dynamo=True,
+    )
 
     resolved_version = version if version is not None else model_version()
     onnx_model = onnx.load(str(out_path))
