@@ -7,6 +7,7 @@ import {
   recordDebugError,
   recordDebugEvent,
   setDebugContext,
+  submitBugReport,
   useDebugDiagnostics,
 } from "./debug";
 
@@ -71,4 +72,29 @@ test("useDebugDiagnostics exposes window.__mavttDebug, captures window errors, c
 
   unmount();
   expect(window.__mavttDebug).toBeUndefined();
+});
+
+test("submitBugReport posts the debug snapshot to /api/report", async () => {
+  setDebugContext("room", { view: "player" });
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "1735390000000-abcd1234" }), { status: 201 }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  const ok = await submitBugReport("fog looked wrong");
+  expect(ok).toEqual({ ok: true, id: "1735390000000-abcd1234" });
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/report",
+    expect.objectContaining({
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+  const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+  expect(body.note).toBe("fog looked wrong");
+  expect(body.report.state.room).toEqual({ view: "player" });
+
+  fetchMock.mockResolvedValueOnce(new Response("bad", { status: 500 }));
+  const err = await submitBugReport("");
+  expect(err).toEqual({ ok: false, error: "HTTP 500" });
+
+  vi.unstubAllGlobals();
 });

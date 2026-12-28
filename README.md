@@ -34,7 +34,8 @@ Maps, tokens, and scenes are all saved on the server so you can build up a
 library over time and reuse it.
 
 See [docs/controls.md](docs/controls.md) for keyboard shortcuts and mouse
-controls.
+controls, and [docs/bug-reporting.md](docs/bug-reporting.md) for reporting
+bugs.
 
 ## Running
 

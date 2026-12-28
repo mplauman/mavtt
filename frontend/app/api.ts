@@ -19,6 +19,8 @@ export const borderImageUrl = (id: string): string => `${API_BASE}/border/${id}`
 
 export const borderThumbUrl = (id: string): string => `${API_BASE}/border/${id}/thumb`;
 
+export const reportUrl = (): string => `${API_BASE}/report`;
+
 export function roomUrl(location: Location = window.location): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   return `${scheme}//${location.host}${API_BASE}/ws`;

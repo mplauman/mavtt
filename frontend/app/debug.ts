@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+import { reportUrl } from "./api";
+
 const MAX_EVENTS = 50;
 const MAX_ERRORS = 10;
 
@@ -113,20 +115,46 @@ export function clearDebugState(): void {
   notify();
 }
 
+export type ReportStatus = "idle" | "sending" | { savedId: string } | { error: string };
+
+export async function submitBugReport(
+  note = "",
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  try {
+    const response = await fetch(reportUrl(), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note, report: getDebugReport() }),
+    });
+    if (!response.ok) {
+      return { ok: false, error: `HTTP ${response.status}` };
+    }
+    const data = (await response.json()) as { id?: unknown };
+    if (typeof data?.id !== "string" || !data.id) {
+      return { ok: false, error: "Invalid server response" };
+    }
+    return { ok: true, id: data.id };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * Exposes `window.__mavttDebug()` and listens for uncaught window errors /
- * unhandled rejections so users can copy a diagnostic report when rendering fails.
+ * unhandled rejections so users can save or copy a diagnostic report when rendering fails.
  */
 export function useDebugDiagnostics() {
   const [errorCount, setErrorCount] = useState(0);
   const [dismissedAt, setDismissedAt] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [reportStatus, setReportStatus] = useState<ReportStatus>("idle");
 
   useEffect(() => {
     window.__mavttDebug = getDebugReport;
 
     const onError = () => {
       setErrorCount(errors.length);
+      setReportStatus("idle");
     };
     listeners.add(onError);
 
@@ -159,15 +187,25 @@ export function useDebugDiagnostics() {
     }
   }, []);
 
+  const submitReport = useCallback(async (note = "") => {
+    setReportStatus("sending");
+    const res = await submitBugReport(note);
+    setReportStatus(res.ok ? { savedId: res.id } : { error: res.error });
+    return res;
+  }, []);
+
   const dismissError = useCallback(() => {
     setDismissedAt(errorCount);
     setCopied(false);
+    setReportStatus("idle");
   }, [errorCount]);
 
   return {
     hasError: errorCount > dismissedAt,
     copied,
+    reportStatus,
     copyReport,
+    submitReport,
     dismissError,
   };
 }

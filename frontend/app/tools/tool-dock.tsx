@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BugIcon,
   CircleHelpIcon,
   CloudFogIcon,
   HandIcon,
@@ -13,6 +14,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
@@ -20,6 +22,7 @@ import { DEFAULT_FOG_RADIUS } from "../map/fog";
 import { AssetSearch } from "../rail/asset-search";
 import type { MapSummary, SceneSummary, TokenSummary } from "../room/room";
 import { ControlsDialog } from "./controls-dialog";
+import { ReportIssueForm } from "./report-issue";
 import { FogPopover } from "./tool-popovers";
 import { type Tool } from "./tools";
 
@@ -78,6 +81,8 @@ export function ToolDock({
 }: Props) {
   const [localSearchOpen, setLocalSearchOpen] = useState(false);
   const [localControlsOpen, setLocalControlsOpen] = useState(false);
+  const [controlsMenuOpen, setControlsMenuOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [fogOpen, setFogOpen] = useState(false);
   const isSearchOpen = searchOpen ?? localSearchOpen;
   const setSearchOpen = onSearchOpenChange ?? setLocalSearchOpen;
@@ -163,19 +168,49 @@ export function ToolDock({
             <SearchIcon />
           </Button>
         </AssetSearch>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant={isControlsOpen ? "default" : "ghost"}
-              size="icon"
-              aria-label="Controls"
-              onClick={() => setControlsOpen(!isControlsOpen)}
-            >
-              <CircleHelpIcon />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="right">Controls · ?</TooltipContent>
-        </Tooltip>
+        <Popover open={reportOpen} onOpenChange={setReportOpen}>
+          <HoverCard
+            openDelay={150}
+            closeDelay={150}
+            open={controlsMenuOpen && !reportOpen && !isControlsOpen}
+            onOpenChange={setControlsMenuOpen}
+          >
+            <PopoverAnchor asChild>
+              <HoverCardTrigger asChild>
+                <Button
+                  variant={isControlsOpen || reportOpen ? "default" : "ghost"}
+                  size="icon"
+                  aria-label="Controls"
+                  onClick={() => {
+                    setControlsMenuOpen(false);
+                    setReportOpen(false);
+                    setControlsOpen(!isControlsOpen);
+                  }}
+                >
+                  <CircleHelpIcon />
+                </Button>
+              </HoverCardTrigger>
+            </PopoverAnchor>
+            <HoverCardContent side="right" align="start" className="flex w-auto flex-col gap-1 p-1">
+              <p className="px-2 pt-1 text-xs text-muted-foreground">Controls · ?</p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="justify-start"
+                onClick={() => {
+                  setControlsMenuOpen(false);
+                  setReportOpen(true);
+                }}
+              >
+                <BugIcon />
+                Report an issue
+              </Button>
+            </HoverCardContent>
+          </HoverCard>
+          <PopoverContent side="right" align="start" className="w-72 p-3">
+            <ReportIssueForm autoFocus onCancel={() => setReportOpen(false)} />
+          </PopoverContent>
+        </Popover>
         <ControlsDialog open={isControlsOpen} onOpenChange={setControlsOpen} />
       </div>
     </TooltipProvider>

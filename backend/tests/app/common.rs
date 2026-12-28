@@ -98,6 +98,10 @@ pub fn put_border(body: impl Into<Body>) -> Request<Body> {
     Request::put("/api/border").body(body.into()).unwrap()
 }
 
+pub fn post_report(body: impl Into<Body>) -> Request<Body> {
+    Request::post("/api/report").body(body.into()).unwrap()
+}
+
 pub fn map_id(bytes: &[u8]) -> Vec<u8> {
     Sha256::digest(bytes).to_vec()
 }
