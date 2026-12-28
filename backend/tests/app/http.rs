@@ -414,11 +414,19 @@ async fn metrics_exposes_prometheus_telemetry() {
             .status,
         StatusCode::OK
     );
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
-
-    let reply = send(&app, get("/metrics")).await;
-    assert_eq!(reply.status, StatusCode::OK);
-    let text = String::from_utf8(reply.body).unwrap();
+    // Wait for the background Saver (1s SAVE_DELAY + redb commit) to record a save.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let text = loop {
+        let reply = send(&app, get("/metrics")).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        let text = String::from_utf8(reply.body).unwrap();
+        if text.contains("mavtt_room_save_duration_seconds_bucket")
+            || std::time::Instant::now() >= deadline
+        {
+            break text;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
     assert!(text.contains("http_server_request_count_total"), "{text}");
     assert!(text.contains("http_route=\"/healthz\""), "{text}");
     assert!(text.contains("http_route=\"/api/map\""), "{text}");
