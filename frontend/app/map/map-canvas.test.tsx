@@ -679,3 +679,17 @@ test("defers destroying retired token and fog textures until app.stage no longer
     RenderTexture.create = originalCreate;
   }
 });
+
+test("records WebGL context loss on the Pixi canvas", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const canvas = document.createElement("canvas");
+  const pixiApp = { canvas, ticker: { stop: vi.fn() } };
+  const { unmount } = await act(async () => render(<MapCanvas image={null} />));
+  await act(async () => (latest().onInit as unknown as (a: unknown) => void)?.(pixiApp));
+
+  const lost = new Event("webglcontextlost", { cancelable: true });
+  canvas.dispatchEvent(lost);
+  expect(lost.defaultPrevented).toBe(true);
+  unmount();
+  vi.restoreAllMocks();
+});

@@ -43,6 +43,7 @@ import {
 } from "./ripple";
 import { type Ruler } from "./ruler";
 import { useMapTexture, useTextureRetirer, useTokenTextures } from "./textures";
+import { recordDebugError, recordDebugEvent, setDebugContext } from "../debug";
 import { typing } from "../tools/tools";
 
 extend({ Container, Graphics, Sprite });
@@ -293,6 +294,37 @@ export function MapCanvas({
     setReady(true);
   }, []);
 
+  useEffect(() => {
+    const canvas = appRef.current?.canvas;
+    if (!ready || typeof canvas?.addEventListener !== "function") return;
+    const onLost = (event: Event) => {
+      event.preventDefault();
+      recordDebugError(new Error("WebGL context lost"), "webgl");
+    };
+    const onRestored = () => {
+      recordDebugEvent("webgl:context-restored");
+    };
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    return () => {
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
+    };
+  }, [ready]);
+
+  useEffect(() => {
+    setDebugContext("canvas", {
+      ready,
+      hasMapTexture: !!texture,
+      viewSize,
+      camera: activeCamera,
+      tokenSprites: sprites.length,
+      fogFilled: fog.filled,
+      fogStrokes: fog.strokes.length,
+      hasFogFilters: !!fogFilters,
+    });
+  }, [ready, texture, viewSize, activeCamera, sprites.length, fog.filled, fog.strokes.length, fogFilters]);
+
   const localPoint = (event: { clientX: number; clientY: number; currentTarget: Element }): Point => {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -519,16 +551,17 @@ export function MapCanvas({
     >
       <Application resizeTo={containerRef} background="#1e1e1e" antialias onInit={onInit}>
         {ready && texture && (
-          <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
-            <pixiSprite texture={texture} />
+          <pixiContainer label="map-layer" x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
+            <pixiSprite label="map" texture={texture} />
           </pixiContainer>
         )}
-        {ready && lines && lines.segments.length > 0 && <pixiGraphics draw={drawGrid} />}
+        {ready && lines && lines.segments.length > 0 && <pixiGraphics label="grid" draw={drawGrid} />}
         {ready && texture && sprites.length > 0 && (
-          <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
+          <pixiContainer label="tokens-layer" x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
             {sprites.map(({ id, texture: tokenTexture, hidden, x, y, scale, rotation, skew }) => (
               <pixiSprite
                 key={id}
+                label={`token:${id}`}
                 texture={tokenTexture}
                 x={x}
                 y={y}
@@ -541,21 +574,22 @@ export function MapCanvas({
           </pixiContainer>
         )}
         {ready && texture && (fog.filled || fog.strokes.length > 0) && (
-          <pixiContainer filters={fogFilters}>
-            <pixiContainer x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
+          <pixiContainer label="fog-layer" filters={fogFilters}>
+            <pixiContainer label="fog-mask-layer" x={activeCamera.x} y={activeCamera.y} scale={activeCamera.scale}>
               <pixiSprite
+                label="fog-mask"
                 texture={fogTexture}
                 tint={fogFilters ? 0xffffff : 0x000000}
                 alpha={fogFilters ? 1 : fogAlpha}
               />
             </pixiContainer>
-            {fog.filled && <pixiGraphics draw={drawOuterFog} />}
+            {fog.filled && <pixiGraphics label="fog-outer" draw={drawOuterFog} />}
           </pixiContainer>
         )}
-        {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics draw={drawSelection} />}
-        {ready && ripples.length > 0 && <pixiGraphics draw={drawRipples} />}
-        {ready && rulerEnds && <pixiGraphics draw={drawRuler} />}
-        {ready && texture && fogBrush?.at && <pixiGraphics draw={drawFogBrush} />}
+        {ready && texture && (outlines.length > 0 || marquee) && <pixiGraphics label="selection" draw={drawSelection} />}
+        {ready && ripples.length > 0 && <pixiGraphics label="ripples" draw={drawRipples} />}
+        {ready && rulerEnds && <pixiGraphics label="ruler" draw={drawRuler} />}
+        {ready && texture && fogBrush?.at && <pixiGraphics label="fog-brush" draw={drawFogBrush} />}
       </Application>
       {rulerEnds && ruler && (
         <div

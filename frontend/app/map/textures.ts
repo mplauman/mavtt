@@ -72,8 +72,10 @@ export function useTextureRetirer(appRef: RefObject<PixiApplication | null>, rea
   return retire;
 }
 
-export const toTexture = (bitmap: ImageBitmap): Texture =>
-  new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
+import { recordDebugEvent } from "../debug";
+
+export const toTexture = (bitmap: ImageBitmap, label?: string): Texture =>
+  new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true, ...(label ? { label } : {}) }) });
 
 export function useMapTexture(
   image: Blob | null,
@@ -96,11 +98,14 @@ export function useMapTexture(
           bitmap.close();
           return;
         }
-        const texture = toTexture(bitmap);
+        const texture = toTexture(bitmap, "map");
         setLoaded({ image, bitmap, texture });
         onLoadRef.current?.(texture);
       })
-      .catch(() => {});
+      .catch((error) => {
+        console.warn("[mavtt] failed to decode map image", error);
+        recordDebugEvent("map:decode-failed", { message: String(error) });
+      });
     return () => {
       cancelled = true;
     };
@@ -168,12 +173,16 @@ export function useTokenTextures(srcs: string[], retire: RetireTexture = destroy
             return;
           }
           setTextures((prev) => {
-            const next = new Map(prev).set(src, toTexture(bitmap));
+            const next = new Map(prev).set(src, toTexture(bitmap, `token:${src}`));
             loaded.current = next;
             return next;
           });
         })
-        .catch(() => started.current.delete(src));
+        .catch((error) => {
+          started.current.delete(src);
+          console.warn("[mavtt] failed to load token texture", src, error);
+          recordDebugEvent("token:load-failed", { src, message: String(error) });
+        });
     }
 
     return () => {
