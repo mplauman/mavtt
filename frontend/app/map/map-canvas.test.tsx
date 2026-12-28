@@ -58,6 +58,7 @@ vi.mock("pixi.js", () => {
     ImageSource: class {},
     RenderTexture: { create: undefined as unknown as (opts: { width: number; height: number }) => FakeTexture },
     Texture: FakeTexture,
+    UPDATE_PRIORITY: { HIGH: 25, NORMAL: 0, LOW: -25 },
   };
 });
 
@@ -601,6 +602,79 @@ test("creates, re-renders, and destroys fog RenderTexture on empty fog and unmou
 
     unmount();
     expect(created[1].destroy).toHaveBeenCalledWith(true);
+  } finally {
+    RenderTexture.create = originalCreate;
+  }
+});
+
+test("defers destroying retired token and fog textures until app.stage no longer references them", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response("png")));
+  const originalCreate = RenderTexture.create;
+  const createdRts: FakeTexture[] = [];
+  RenderTexture.create = vi.fn(() => {
+    const rt = { destroy: vi.fn() };
+    createdRts.push(rt);
+    return rt as unknown as ReturnType<typeof RenderTexture.create>;
+  });
+
+  try {
+    const listeners: (() => void)[] = [];
+    const stage = { children: [] as { texture?: unknown; children?: unknown[] }[] };
+    const pixiApp = {
+      stage,
+      renderer: { render: vi.fn() },
+      ticker: {
+        started: true,
+        add: vi.fn((fn: () => void) => listeners.push(fn)),
+        remove: vi.fn((fn: () => void) => {
+          const i = listeners.indexOf(fn);
+          if (i >= 0) listeners.splice(i, 1);
+        }),
+        stop: vi.fn(() => {
+          pixiApp.ticker.started = false;
+        }),
+      },
+    };
+    const tick = () => {
+      for (const fn of [...listeners]) fn();
+    };
+
+    const image = new Blob(["a"]);
+    const { rerender, unmount } = await act(async () =>
+      render(
+        <MapCanvas
+          image={image}
+          fog={{ filled: true, strokes: [] }}
+          tokens={[{ id: "1", src: "/api/token/aa", matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1] }]}
+        />,
+      ),
+    );
+    await act(async () => (latest().onInit as unknown as (a: unknown) => void)?.(pixiApp));
+
+    const containers = elements(latest().children).filter((el) => el.type === "pixiContainer");
+    const tokenTex = elements(containers[1].props.children)[0].props.texture!;
+    const fogRt = createdRts[0];
+
+    // Simulate @pixi/react stage still holding the sprites while React prunes them.
+    const tokenSprite = { texture: tokenTex };
+    const fogSprite = { texture: fogRt };
+    stage.children = [{ children: [tokenSprite, fogSprite] }];
+
+    await act(async () => rerender(<MapCanvas image={image} fog={EMPTY_FOG} tokens={[]} />));
+
+    // Neither texture is destroyed before @pixi/react commits their removal from stage.
+    tick();
+    expect(tokenTex.destroy).not.toHaveBeenCalled();
+    expect(fogRt.destroy).not.toHaveBeenCalled();
+
+    // Once @pixi/react removes the sprites from stage, the next tick destroys both.
+    stage.children = [];
+    tick();
+    expect(tokenTex.destroy).toHaveBeenCalledWith(true);
+    expect(fogRt.destroy).toHaveBeenCalledWith(true);
+
+    unmount();
+    expect(listeners).toHaveLength(0);
   } finally {
     RenderTexture.create = originalCreate;
   }

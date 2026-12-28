@@ -42,7 +42,7 @@ import {
   sampleFrame,
 } from "./ripple";
 import { type Ruler } from "./ruler";
-import { useMapTexture, useTokenTextures } from "./textures";
+import { useMapTexture, useTextureRetirer, useTokenTextures } from "./textures";
 import { typing } from "../tools/tools";
 
 extend({ Container, Graphics, Sprite });
@@ -143,9 +143,10 @@ export function MapCanvas({
 
   useEffect(() => () => appRef.current?.ticker?.stop(), []);
 
-  const { texture, bitmap } = useMapTexture(image, resetView);
-  const fogTexture = useFogTexture(appRef, ready, texture, fog);
-  const tokenTextures = useTokenTextures(tokens.map((t) => t.src));
+  const retireTexture = useTextureRetirer(appRef, ready);
+  const { texture, bitmap } = useMapTexture(image, resetView, retireTexture);
+  const fogTexture = useFogTexture(appRef, ready, texture, fog, retireTexture);
+  const tokenTextures = useTokenTextures(tokens.map((t) => t.src), retireTexture);
 
   const activeCamera = useMemo(
     () => (texture ? camera : centerVoid(viewSize)),

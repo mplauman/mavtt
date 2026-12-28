@@ -1,5 +1,76 @@
-import { ImageSource, Texture } from "pixi.js";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type Application as PixiApplication, type Container, ImageSource, Texture, UPDATE_PRIORITY } from "pixi.js";
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+export type RetireTexture = (texture: Texture | null | undefined) => void;
+
+export const destroyTextureImmediately: RetireTexture = (texture) => {
+  if (texture && texture !== Texture.EMPTY && !texture.destroyed) {
+    texture.destroy(true);
+  }
+};
+
+function collectStageTextures(node: Container, out: Set<Texture>): void {
+  const sprite = node as Container & { texture?: Texture };
+  if (sprite.texture) out.add(sprite.texture);
+  if (node.children) {
+    for (const child of node.children) collectStageTextures(child, out);
+  }
+}
+
+/**
+ * Returns a callback that destroys a Pixi texture only after `@pixi/react`'s
+ * concurrent reconciler has dropped every reference to it from `app.stage`
+ * (or immediately when no live stage/ticker is running, such as on unmount).
+ */
+export function useTextureRetirer(appRef: RefObject<PixiApplication | null>, ready: boolean): RetireTexture {
+  const pendingRef = useRef(new Set<Texture>());
+
+  const retire = useCallback<RetireTexture>(
+    (texture) => {
+      if (!texture || texture === Texture.EMPTY || texture.destroyed) return;
+      const app = appRef.current;
+      if (app?.stage && app.ticker?.started && typeof app.ticker.add === "function") {
+        pendingRef.current.add(texture);
+        return;
+      }
+      texture.destroy(true);
+    },
+    [appRef],
+  );
+
+  useEffect(() => {
+    const app = appRef.current;
+    if (!ready || !app?.ticker || typeof app.ticker.add !== "function") return;
+    const pending = pendingRef.current;
+    const flush = () => {
+      if (pending.size === 0) return;
+      const active = new Set<Texture>();
+      if (app.stage) collectStageTextures(app.stage, active);
+      for (const texture of pending) {
+        if (!active.has(texture)) {
+          pending.delete(texture);
+          if (!texture.destroyed) texture.destroy(true);
+        }
+      }
+    };
+    app.ticker.add(flush, undefined, UPDATE_PRIORITY.HIGH);
+    return () => {
+      app.ticker?.remove?.(flush);
+    };
+  }, [appRef, ready]);
+
+  useEffect(
+    () => () => {
+      for (const texture of pendingRef.current) {
+        if (!texture.destroyed) texture.destroy(true);
+      }
+      pendingRef.current.clear();
+    },
+    [],
+  );
+
+  return retire;
+}
 
 export const toTexture = (bitmap: ImageBitmap): Texture =>
   new Texture({ source: new ImageSource({ resource: bitmap, autoGenerateMipmaps: true }) });
@@ -7,6 +78,7 @@ export const toTexture = (bitmap: ImageBitmap): Texture =>
 export function useMapTexture(
   image: Blob | null,
   onLoad?: (texture: Texture) => void,
+  retire: RetireTexture = destroyTextureImmediately,
 ): { texture: Texture | null; bitmap: ImageBitmap | null } {
   const [loaded, setLoaded] = useState<{ image: Blob; bitmap: ImageBitmap; texture: Texture } | null>(null);
   const onLoadRef = useRef(onLoad);
@@ -34,7 +106,7 @@ export function useMapTexture(
     };
   }, [image]);
 
-  useEffect(() => () => loaded?.texture.destroy(true), [loaded]);
+  useEffect(() => () => retire(loaded?.texture), [loaded, retire]);
 
   const current = image && loaded?.image === image ? loaded : null;
   return {
@@ -43,7 +115,7 @@ export function useMapTexture(
   };
 }
 
-export function useTokenTextures(srcs: string[]): Map<string, Texture> {
+export function useTokenTextures(srcs: string[], retire: RetireTexture = destroyTextureImmediately): Map<string, Texture> {
   const [textures, setTextures] = useState(() => new Map<string, Texture>());
   const started = useRef(new Set<string>());
   const loaded = useRef(textures);
@@ -62,7 +134,7 @@ export function useTokenTextures(srcs: string[]): Map<string, Texture> {
       }
     }
     for (const [src, texture] of pruned) {
-      texture.destroy(true);
+      retire(texture);
       loaded.current.delete(src);
       started.current.delete(src);
     }
@@ -108,17 +180,17 @@ export function useTokenTextures(srcs: string[]): Map<string, Texture> {
       mounted = false;
       started.current = new Set(loaded.current.keys());
     };
-  }, [key]);
+  }, [key, retire]);
 
   useEffect(() => {
     unmounted.current = false;
     return () => {
       unmounted.current = true;
-      for (const texture of loaded.current.values()) texture.destroy(true);
+      for (const texture of loaded.current.values()) retire(texture);
       loaded.current = new Map();
       started.current = new Set();
     };
-  }, []);
+  }, [retire]);
 
   return useMemo(() => {
     const wanted = new Set(key.split("\n").filter(Boolean));

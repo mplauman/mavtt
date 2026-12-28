@@ -2,6 +2,7 @@ import { type Application as PixiApplication, Container, Graphics, RenderTexture
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { type FogState } from "./fog";
+import { type RetireTexture, destroyTextureImmediately } from "./textures";
 
 function renderFogToTexture(
   renderer: PixiApplication["renderer"],
@@ -40,6 +41,7 @@ export function useFogTexture(
   ready: boolean,
   texture: Texture | null,
   fog: FogState,
+  retire: RetireTexture = destroyTextureImmediately,
 ): Texture {
   const fogRtRef = useRef<{ width: number; height: number; rt: RenderTexture } | null>(null);
   const [fogTexture, setFogTexture] = useState<Texture>(Texture.EMPTY);
@@ -48,7 +50,7 @@ export function useFogTexture(
   useEffect(() => {
     const hasFog = fog.filled || fog.strokes.length > 0;
     if (!hasFog || !texture) {
-      fogRtRef.current?.rt.destroy(true);
+      retire(fogRtRef.current?.rt);
       fogRtRef.current = null;
       queueMicrotask(() => {
         if (!unmounted.current && !fogRtRef.current) {
@@ -66,7 +68,7 @@ export function useFogTexture(
     let entry = fogRtRef.current;
     let replaced = false;
     if (!entry || entry.width !== width || entry.height !== height) {
-      entry?.rt.destroy(true);
+      retire(entry?.rt);
       entry = { width, height, rt: RenderTexture.create({ width, height }) };
       fogRtRef.current = entry;
       replaced = true;
@@ -80,16 +82,16 @@ export function useFogTexture(
         }
       });
     }
-  }, [appRef, ready, texture, fog]);
+  }, [appRef, ready, texture, fog, retire]);
 
   useEffect(() => {
     unmounted.current = false;
     return () => {
       unmounted.current = true;
-      fogRtRef.current?.rt.destroy(true);
+      retire(fogRtRef.current?.rt);
       fogRtRef.current = null;
     };
-  }, []);
+  }, [retire]);
 
   return fogTexture;
 }
