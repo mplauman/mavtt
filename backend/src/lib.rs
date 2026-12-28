@@ -1,6 +1,6 @@
 use std::{
     env, fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -12,7 +12,7 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, put},
+    routing::{get, post, put},
 };
 use sha2::{Digest, Sha256};
 use tower_http::services::ServeDir;
@@ -20,6 +20,7 @@ use tower_http::services::ServeDir;
 mod grid_estimator;
 mod images;
 mod metrics;
+mod reports;
 mod room;
 mod store;
 #[cfg(test)]
@@ -46,6 +47,7 @@ struct AppState {
     room: Arc<Room>,
     estimator: Option<Arc<GridEstimator>>,
     metrics: Metrics,
+    data_dir: PathBuf,
 }
 
 impl axum::extract::FromRef<AppState> for Arc<Room> {
@@ -97,6 +99,7 @@ pub fn app_with_leave_grace(
         room: room.clone(),
         estimator,
         metrics: metrics.clone(),
+        data_dir: data_dir.as_ref().to_path_buf(),
     };
     let router = Router::new()
         .route("/healthz", get(healthz))
@@ -120,6 +123,10 @@ pub fn app_with_leave_grace(
         )
         .route("/api/border/{id}", get(get_border_image))
         .route("/api/border/{id}/thumb", get(get_border_thumb))
+        .route(
+            "/api/report",
+            post(post_report).layer(DefaultBodyLimit::max(reports::MAX_REPORT_BYTES)),
+        )
         .route("/api/ws", get(ws::upgrade))
         .with_state(state)
         .fallback_service(ServeDir::new(static_dir))
@@ -342,6 +349,27 @@ async fn store_uploaded_image<T: Send + 'static>(
         eprintln!("storing an image failed: {e}");
         StatusCode::INTERNAL_SERVER_ERROR
     })
+}
+
+async fn post_report(State(state): State<AppState>, bytes: Bytes) -> Response {
+    let data_dir = state.data_dir.clone();
+    match tokio::task::spawn_blocking(move || reports::save_report(&data_dir, &bytes)).await {
+        Ok(Ok(saved)) => match serde_json::to_vec(&saved) {
+            Ok(body) => (
+                StatusCode::CREATED,
+                [(header::CONTENT_TYPE, "application/json")],
+                body,
+            )
+                .into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        },
+        Ok(Err(reports::ReportError::Invalid)) => StatusCode::BAD_REQUEST.into_response(),
+        Ok(Err(reports::ReportError::Io(e))) => {
+            eprintln!("saving a bug report failed: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 fn protobuf(message: impl prost::Message) -> Response {

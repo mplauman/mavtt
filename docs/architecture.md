@@ -56,6 +56,8 @@ Everything stored lives in the directory `DATA_DIR` names
 - `maps/<sha256>`, `tokens/<sha256>`, `borders/<sha256>`, and their thumbnails under
   `thumbs/maps/<sha256>`, `thumbs/tokens/<sha256>`, and `thumbs/borders/<sha256>`, written by
   [`images.rs`](../backend/src/images.rs)
+- `reports/<id>.json`, bug reports saved by [`reports.rs`](../backend/src/reports.rs)
+  (keeping the 100 most recent files)
 
 The room still holds every record in memory. Each change marks the records it
 touched, and about a second later one transaction saves them; shutdown saves
@@ -103,6 +105,9 @@ border uses.
   shutting down
 - `GET /metrics` - OpenTelemetry metrics in Prometheus text exposition format
   ([metrics](metrics.md))
+- `POST /api/report` - save a JSON bug report (`{ note?, report }`, at most
+  64 KiB) to `DATA_DIR/reports/`; returns `201` with `{"id": "<id>"}` on
+  success, `400` if invalid, `413` if too large
 - `GET /api/ws` - the room [WebSocket](#real-time)
 
 ## Real time

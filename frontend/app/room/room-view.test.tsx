@@ -780,11 +780,13 @@ test("pressing ? toggles the controls dialog when joined and not typing", () => 
   expect(screen.queryByRole("dialog", { name: "Controls" })).toBeNull();
 });
 
-test("shows a diagnostic alert with copyable debug info when an uncaught error occurs", async () => {
+test("shows a diagnostic alert to report or copy debug info when an uncaught error occurs", async () => {
   clearDebugState();
   vi.spyOn(console, "error").mockImplementation(() => {});
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: "1735-ef01" }), { status: 201 }));
+  vi.stubGlobal("fetch", fetchMock);
 
   const { unmount } = render(<RoomView />);
   fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
@@ -796,6 +798,12 @@ test("shows a diagnostic alert with copyable debug info when an uncaught error o
 
   const alert = screen.getByRole("alert");
   expect(alert).toHaveTextContent("Something went wrong rendering the map.");
+  await act(async () => {
+    fireEvent.click(within(alert).getByRole("button", { name: "Report issue" }));
+  });
+  expect(within(alert).getByRole("button", { name: "Saved (1735-ef01)" })).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith("/api/report", expect.objectContaining({ method: "POST" }));
+
   await act(async () => {
     fireEvent.click(within(alert).getByRole("button", { name: "Copy debug info" }));
   });
@@ -809,5 +817,6 @@ test("shows a diagnostic alert with copyable debug info when an uncaught error o
 
   unmount();
   clearDebugState();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
