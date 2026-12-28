@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -8,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { CONTROLS_DOC, type ControlsDoc } from "@/gen/controls";
+import { ReportIssueForm } from "./report-issue";
 
 type Token = { kind: "text" | "key"; value: string };
 
@@ -33,8 +37,19 @@ type Props = {
 
 /** Modal cheatsheet rendered from the build-time `docs/controls.md` data. */
 export function ControlsDialog({ open, onOpenChange, doc = CONTROLS_DOC }: Props) {
+  const [reporting, setReporting] = useState(false);
+  const [savedId, setSavedId] = useState<string | null>(null);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next) {
+      setReporting(false);
+      setSavedId(null);
+    }
+    onOpenChange(next);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{doc.title}</DialogTitle>
@@ -84,6 +99,34 @@ export function ControlsDialog({ open, onOpenChange, doc = CONTROLS_DOC }: Props
               </ul>
             </section>
           )}
+          <section aria-label="Report an issue" className="grid gap-2 border-t pt-3">
+            {!reporting ? (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-muted-foreground">
+                  {savedId ? `Saved report ${savedId}` : "Something broken?"}
+                </span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    setSavedId(null);
+                    setReporting(true);
+                  }}
+                >
+                  Report an issue
+                </Button>
+              </div>
+            ) : (
+              <ReportIssueForm
+                autoFocus
+                onCancel={() => setReporting(false)}
+                onSaved={(id) => {
+                  setSavedId(id);
+                  setReporting(false);
+                }}
+              />
+            )}
+          </section>
         </div>
       </DialogContent>
     </Dialog>

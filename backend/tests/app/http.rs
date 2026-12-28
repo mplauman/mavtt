@@ -1,6 +1,6 @@
 use crate::common::{
     JPEG, PNG, TempDir, WEBP, app, app_in, border_path, border_thumb_path, get, map_id, map_path,
-    put_border, put_map, put_token, send, token_path,
+    post_report, put_border, put_map, put_token, send, token_path,
 };
 use axum::{body::Body, http::StatusCode};
 use mavtt::proto::{BorderUploaded, MapUploaded, TokenUploaded};
@@ -437,4 +437,33 @@ async fn metrics_exposes_prometheus_telemetry() {
         text.contains("mavtt_room_save_duration_seconds_bucket"),
         "{text}"
     );
+}
+
+#[tokio::test]
+async fn post_report_saves_json_under_reports_and_validates_payload() {
+    let (app, _shutdown, data) = app();
+
+    let bad = post_report(r#"{"note":"hi","report":"not-an-object"}"#);
+    assert_eq!(send(&app, bad).await.status, StatusCode::BAD_REQUEST);
+
+    let too_large = post_report(vec![b'x'; 65 * 1024]);
+    assert_eq!(
+        send(&app, too_large).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+
+    let ok = post_report(
+        r#"{"note":"  pressed C after fog  ","report":{"errors":[{"message":"boom"}]}}"#,
+    );
+    let reply = send(&app, ok).await;
+    assert_eq!(reply.status, StatusCode::CREATED);
+    let parsed: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+    let id = parsed["id"].as_str().unwrap();
+
+    let stored_path = data.path().join("reports").join(format!("{id}.json"));
+    let stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&stored_path).unwrap()).unwrap();
+    assert_eq!(stored["id"], id);
+    assert_eq!(stored["note"], "pressed C after fog");
+    assert_eq!(stored["report"]["errors"][0]["message"], "boom");
 }

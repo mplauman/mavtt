@@ -167,8 +167,22 @@ export function RoomView({ reload = reloadPage }: Props) {
           {session.outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
           {debug.hasError && !session.outdated && (
             <Notice top alert interactive>
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-2">
                 <span>Something went wrong rendering the map.</span>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={debug.reportStatus === "sending"}
+                  onClick={() => void debug.submitReport()}
+                >
+                  {debug.reportStatus === "sending"
+                    ? "Saving…"
+                    : typeof debug.reportStatus === "object" && "savedId" in debug.reportStatus
+                      ? `Saved (${debug.reportStatus.savedId})`
+                      : typeof debug.reportStatus === "object" && "error" in debug.reportStatus
+                        ? "Retry report"
+                        : "Report issue"}
+                </Button>
                 <Button size="xs" variant="outline" onClick={debug.copyReport}>
                   {debug.copied ? "Copied" : "Copy debug info"}
                 </Button>
