@@ -30,10 +30,6 @@ There is only one active scene at a time.
 Each **map** and **token** carries scale and size information, allowing for
 distance measurement (e.g. how far a token moves, radius of an effect).
 
-There are no roles. The GM and players all have the same powers, and anybody
-can move anything. Sort out who's allowed to touch what the same way you would
-at a real table.
-
 Maps, tokens, and scenes are all saved on the server so you can build up a
 library over time and reuse it.
 
@@ -69,8 +65,6 @@ be supporting:
 - Character sheets
 - Dice rollers
 - Persistent accounts (maybe in the future)
-- Participant roles (browsers can pick a local `player` or `gm` view on the
-  honour system, with no server-enforced permissions)
 - Rule automation
 - Chat
 - Physics, lighting, or other fancy effects (maybe in the future)
