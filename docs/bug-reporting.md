@@ -1,31 +1,33 @@
 # Reporting bugs
 
-If something breaks or looks wrong in a session, you can save a diagnostic
-report straight to the server without opening DevTools:
+If something breaks or looks weird, you can send a report straight to the game
+server in a couple of clicks.
 
-- **If the map crashes or loses WebGL**: click **Report issue** in the alert
-  at the top of the screen. If the server is unreachable, click **Copy debug
-  info** and paste it to the host.
-- **For visual glitches or stuck tools**: hover `?` in the Tool Dock and
-  click **Report an issue** (or press `?` and click **Report an issue** at
-  the bottom of the Controls dialog), add a short note on what you did, and
-  click **Save report**.
+## When something looks weird
 
-## DevTools fallback
+1. Hover your mouse over the **`?`** button in the left toolbar and click
+   **Report an issue**.
+2. (Optional) Type a quick note about what you were doing.
+3. Click **Save report**.
 
-If the page won't respond or you want to inspect the report yourself:
+## When a red error bar pops up
 
-1. Open DevTools (`F12`, or `Ctrl+Shift+I` / `Cmd+Option+I`) → **Console**.
-2. Run `copy(__mavttDebug())` in Chrome/Edge/Brave (or
-   `JSON.stringify(__mavttDebug(), null, 2)` in Firefox/Safari) and paste the
-   output to the host.
+1. Click **Report issue** in the bar at the top of the screen.
+2. If that fails, click **Copy debug info** and send it to the host.
 
-Production builds include browser source maps, so console stack traces also
-show the original TypeScript file and line numbers.
+## If nothing on the page responds
 
-## Where reports are saved
+1. Right-click anywhere on the page and click **Inspect** (or press **`F12`**),
+   then click the **Console** tab.
+2. In Chrome, Edge, or Brave, type `copy(__mavttDebug())` and press **Enter**,
+   then paste it into chat for the host.
+3. In Firefox or Safari, type `JSON.stringify(__mavttDebug(), null, 2)` and
+   press **Enter**, then copy and paste the text it prints (Firefox may ask you
+   to type `allow pasting` first).
+4. If there is red error text in the Console tab, a screenshot or copy-paste of
+   that helps too.
 
-The backend stores submitted reports as JSON files under `DATA_DIR/reports/`
-(keeping the 100 most recent reports), each with the submission timestamp,
-optional note, room/canvas state snapshot, recent client transitions, and any
-uncaught errors.
+---
+
+*For the host: saved reports are stored in `DATA_DIR/reports/` (keeping the 100
+most recent).*
