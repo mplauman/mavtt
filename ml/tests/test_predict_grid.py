@@ -5,17 +5,12 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from mavtt_ml.export_onnx import export_to_onnx
-from mavtt_ml.model import GridHeatmapNet
 from scripts.predict_grid import main as predict_main
 
 
 def test_predict_grid_runs_onnx_and_writes_diagnostics(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, dummy_onnx_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    model = GridHeatmapNet("mobilenetv3_small_100", pretrained=False)
-    onnx_path = export_to_onnx(model, tmp_path / "grid_estimator.onnx", input_size=128)
-
     img_path = tmp_path / "new_map.png"
     Image.new("RGB", (256, 256), color=(120, 120, 120)).save(img_path)
     out_dir = tmp_path / "predict"
@@ -24,7 +19,7 @@ def test_predict_grid_runs_onnx_and_writes_diagnostics(
         [
             str(img_path),
             "--model",
-            str(onnx_path),
+            str(dummy_onnx_path),
             "--out-dir",
             str(out_dir),
             "--size",
