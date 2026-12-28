@@ -9,10 +9,8 @@ import torch
 from PIL import Image
 
 from mavtt_ml.dataset import GridLabel, MapSample
-from mavtt_ml.export_onnx import export_to_onnx
 from mavtt_ml.gate import GateMetrics, check_regression_gate
 from mavtt_ml.manifest import load_manifest, mix_replay_samples
-from mavtt_ml.model import GridHeatmapNet
 from mavtt_ml.quantize import quantize_onnx_int8
 from mavtt_ml.train import heatmap_loss
 from mavtt_ml.version import model_version
@@ -70,10 +68,10 @@ def test_load_manifest_and_replay_mixing(tmp_path: Path) -> None:
     assert len(mixed) == 6
 
 
-def test_quantize_onnx_int8_runs_inference(tmp_path: Path) -> None:
-    model = GridHeatmapNet("mobilenetv3_small_100", pretrained=False)
-    fp32 = export_to_onnx(model, tmp_path / "model.onnx", input_size=128)
-    int8 = quantize_onnx_int8(fp32, tmp_path / "model.int8.onnx")
+def test_quantize_onnx_int8_runs_inference(
+    tmp_path: Path, dummy_onnx_path: Path
+) -> None:
+    int8 = quantize_onnx_int8(dummy_onnx_path, tmp_path / "model.int8.onnx")
 
     assert int8.is_file()
     session = ort.InferenceSession(str(int8), providers=["CPUExecutionProvider"])
@@ -91,7 +89,7 @@ def test_distillation_loss_runs() -> None:
     assert logits.grad is not None
 
 
-def test_check_regression_gate_and_cli(tmp_path: Path) -> None:
+def test_check_regression_gate_and_cli(tmp_path: Path, dummy_onnx_path: Path) -> None:
     base = GateMetrics(0.5, 0.5, 0.3, 0.3, 0.05, 0.02, 0.8, 10, 5)
     good = GateMetrics(0.4, 0.4, 0.2, 0.2, 0.05, 0.02, 0.82, 10, 5)
     bad = GateMetrics(2.0, 2.0, 0.2, 0.2, 0.40, 0.30, 0.50, 10, 5)
@@ -100,9 +98,7 @@ def test_check_regression_gate_and_cli(tmp_path: Path) -> None:
     failures = check_regression_gate(bad, baseline=base)
     assert len(failures) >= 3
 
-    # End-to-end CLI with permissive threshold on untrained dummy model.
-    model = GridHeatmapNet("mobilenetv3_small_100", pretrained=False)
-    onnx_path = export_to_onnx(model, tmp_path / "cand.onnx", input_size=128)
+    # End-to-end CLI with permissive threshold on dummy model.
     maps_dir = tmp_path / "maps"
     maps_dir.mkdir()
     for name in ("m1", "m2"):
@@ -114,7 +110,7 @@ def test_check_regression_gate_and_cli(tmp_path: Path) -> None:
 
     code = gate_main(
         [
-            str(onnx_path),
+            str(dummy_onnx_path),
             "--maps-dir",
             str(maps_dir),
             "--promote-dir",
@@ -128,6 +124,6 @@ def test_check_regression_gate_and_cli(tmp_path: Path) -> None:
     assert code == 0
     contract, day = model_version().split("-", 1)
     bundle_dir = promote_dir / contract / day
-    assert (bundle_dir / "cand.onnx").is_file()
+    assert (bundle_dir / dummy_onnx_path.name).is_file()
     assert (bundle_dir / "eval_metrics.json").is_file()
     assert (bundle_dir / "model_card.md").is_file()
