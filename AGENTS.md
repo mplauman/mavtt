@@ -17,7 +17,9 @@ Each area has its own `AGENTS.md`. **Always** read it when starting work there.
 
 - Respect the [README's](README.md#non-goals) non-goals
 - Ask before adding dependencies
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification),
+- **Always** work on a branch off `main` and merge via PR
+- Commit messages and PR titles follow
+  [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification),
   scoped by area: `frontend`, `backend`, `docs`, `roadmap`, `ml`
   - Omit the scope for changes that span multiple areas (docs and roadmap
     updates that accompany a change don't count)
