@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { assetName } from "../rail/assets";
+import { recordDebugEvent } from "../debug";
 import { hasFiles } from "../drop/file-drag";
 import { type Alignment } from "./align";
 import { type Grid } from "./grid";
@@ -31,8 +32,9 @@ export function useMapImage(mapId: string | null | undefined) {
         setImage({ id: mapId, blob });
         setFailedId(null);
       })
-      .catch(() => {
+      .catch((error) => {
         if (!controller.signal.aborted) {
+          recordDebugEvent("map:fetch-failed", { mapId, message: String(error) });
           setFailedId(mapId);
         }
       });

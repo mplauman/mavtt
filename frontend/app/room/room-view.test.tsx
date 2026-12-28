@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
+import { clearDebugState, recordDebugError } from "../debug";
 import type { Camera, Point } from "../map/camera";
 import type { Grid } from "../map/grid";
 import type { NewScene } from "../map/map-view";
@@ -777,4 +778,36 @@ test("pressing ? toggles the controls dialog when joined and not typing", () => 
 
   fireEvent.keyDown(window, { key: "?", shiftKey: true });
   expect(screen.queryByRole("dialog", { name: "Controls" })).toBeNull();
+});
+
+test("shows a diagnostic alert with copyable debug info when an uncaught error occurs", async () => {
+  clearDebugState();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+  const { unmount } = render(<RoomView />);
+  fireEvent.click(screen.getByRole("checkbox", { name: "GM" }));
+  joinAs("Ana");
+
+  act(() => {
+    recordDebugError(new Error("render boom"), "window.error");
+  });
+
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("Something went wrong rendering the map.");
+  await act(async () => {
+    fireEvent.click(within(alert).getByRole("button", { name: "Copy debug info" }));
+  });
+  expect(writeText).toHaveBeenCalledTimes(1);
+  const report = JSON.parse(writeText.mock.calls[0][0]);
+  expect(report.state.room).toMatchObject({ joined: true, view: "gm", peeking: false });
+  expect(report.errors[0].message).toBe("render boom");
+
+  fireEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByText(/Something went wrong rendering the map/)).toBeNull();
+
+  unmount();
+  clearDebugState();
+  vi.restoreAllMocks();
 });

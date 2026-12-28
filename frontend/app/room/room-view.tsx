@@ -1,5 +1,9 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
+import { Button } from "@/components/ui/button";
+import { recordDebugEvent, setDebugContext, useDebugDiagnostics } from "../debug";
 import { MapView } from "../map/map-view";
 import { Notice } from "../map/notice";
 import { NamePrompt } from "../name/name-prompt";
@@ -19,6 +23,64 @@ type Props = {
 
 export function RoomView({ reload = reloadPage }: Props) {
   const session = useRoomSession(reload);
+  const debug = useDebugDiagnostics();
+  const prevRef = useRef<{
+    mapId: string | null | undefined;
+    sceneId: string | null;
+    tool: string;
+    peeking: boolean;
+    fogFilled: boolean;
+    fogStrokes: number;
+  } | null>(null);
+
+  const sceneId = session.scenes.current;
+
+  useEffect(() => {
+    const next = {
+      mapId: session.mapId,
+      sceneId,
+      tool: session.tool.active,
+      peeking: session.peeking,
+      fogFilled: session.fog.filled,
+      fogStrokes: session.fog.strokes.length,
+    };
+    setDebugContext("room", {
+      joined: session.joined,
+      view: session.view,
+      status: session.status,
+      ...next,
+      placedCount: session.placed.length,
+      tokenCount: session.tokens.length,
+    });
+    const prev = prevRef.current;
+    if (prev) {
+      if (prev.mapId !== next.mapId || prev.sceneId !== next.sceneId) {
+        recordDebugEvent("scene", { mapId: next.mapId, sceneId: next.sceneId });
+      }
+      if (prev.peeking !== next.peeking) {
+        recordDebugEvent("peek", { peeking: next.peeking });
+      }
+      if (prev.tool !== next.tool) {
+        recordDebugEvent("tool", { tool: next.tool });
+      }
+      if (prev.fogFilled !== next.fogFilled || prev.fogStrokes !== next.fogStrokes) {
+        recordDebugEvent("fog", { filled: next.fogFilled, strokes: next.fogStrokes });
+      }
+    }
+    prevRef.current = next;
+  }, [
+    session.joined,
+    session.view,
+    session.status,
+    session.mapId,
+    sceneId,
+    session.tool.active,
+    session.peeking,
+    session.fog.filled,
+    session.fog.strokes.length,
+    session.placed.length,
+    session.tokens.length,
+  ]);
 
   return (
     <>
@@ -103,6 +165,19 @@ export function RoomView({ reload = reloadPage }: Props) {
           />
           {session.status === "reconnecting" && <Notice top>Reconnecting…</Notice>}
           {session.outdated && <Notice alert>This page is out of date. Refresh to update it.</Notice>}
+          {debug.hasError && !session.outdated && (
+            <Notice top alert interactive>
+              <span className="flex items-center gap-2">
+                <span>Something went wrong rendering the map.</span>
+                <Button size="xs" variant="outline" onClick={debug.copyReport}>
+                  {debug.copied ? "Copied" : "Copy debug info"}
+                </Button>
+                <Button size="xs" variant="ghost" onClick={debug.dismissError}>
+                  Dismiss
+                </Button>
+              </span>
+            </Notice>
+          )}
         </div>
       </div>
       <NamePrompt onName={session.join} />
