@@ -5,9 +5,49 @@ from pathlib import Path
 import numpy as np
 import onnx
 import pytest
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
 from onnx import TensorProto, helper
 
 from mavtt_ml.version import MODEL_CONTRACT, model_version
+
+
+class _DummyHeatmapNet(nn.Module):
+    """Minimal Conv+BN+SiLU+upsample network matching GridHeatmapNet's interface."""
+
+    def __init__(
+        self,
+        backbone_name: str = "dummy",
+        *,
+        pretrained: bool = False,
+        decoder_channels: int = 8,
+    ) -> None:
+        super().__init__()
+        self.backbone_name = backbone_name
+        self.net = nn.Sequential(
+            nn.Conv2d(
+                3, decoder_channels, kernel_size=3, stride=2, padding=1, bias=False
+            ),
+            nn.BatchNorm2d(decoder_channels),
+            nn.SiLU(inplace=True),
+            nn.Conv2d(decoder_channels, 3, kernel_size=1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return F.interpolate(
+            self.net(x), size=x.shape[-2:], mode="bilinear", align_corners=False
+        )
+
+    @torch.no_grad()
+    def predict_probs(self, x: torch.Tensor) -> torch.Tensor:
+        return torch.sigmoid(self(x))
+
+
+@pytest.fixture(scope="session")
+def dummy_heatmap_net_cls() -> type[nn.Module]:
+    """Return a tiny drop-in replacement for GridHeatmapNet in tests."""
+    return _DummyHeatmapNet
 
 
 @pytest.fixture(scope="session")

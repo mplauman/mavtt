@@ -1,7 +1,7 @@
 # Legacy ONNX exporter for ML pipelines
 
 Date: 2026-12-28
-Status: Accepted
+Status: Superseded by [ONNX exporter (revised)](2026-12-28-onnx-exporter-revised.md)
 
 ## Context
 

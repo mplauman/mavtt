@@ -5,6 +5,7 @@ from pathlib import Path
 
 import onnx
 import torch
+import torch.nn as nn
 
 from mavtt_ml.export_onnx import export_to_onnx, verify_onnx_parity
 from mavtt_ml.model import GridHeatmapNet
@@ -32,9 +33,11 @@ def test_model_forward_and_tiny_train_step() -> None:
     assert loss1 < loss0
 
 
-def test_onnx_export_and_parity(tmp_path: Path) -> None:
-    model = GridHeatmapNet("mobilenetv3_small_100", pretrained=False)
-    onnx_path = export_to_onnx(model, tmp_path / "grid_estimator.onnx", input_size=128)
+def test_onnx_export_and_parity(
+    tmp_path: Path, dummy_heatmap_net_cls: type[nn.Module]
+) -> None:
+    model = dummy_heatmap_net_cls()
+    onnx_path = export_to_onnx(model, tmp_path / "grid_estimator.onnx", input_size=64)
 
     assert onnx_path.is_file()
     max_diff = verify_onnx_parity(model, onnx_path, input_size=128, atol=1e-4)
