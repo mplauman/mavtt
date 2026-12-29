@@ -2,15 +2,18 @@ import { describe, expect, test } from "vitest";
 
 import { makeBorder, makeGrid, makeMap, makeScene, makeToken } from "@/test/fixtures";
 import { IDENTITY } from "../map/grid";
+import { fromHex } from "../room/room";
 import {
   autoFitTokenTransform,
   buildLibraryItems,
   bulkCollectionChanges,
   bulkDeleteSummary,
+  commonTokenBorderId,
   filterLibraryItems,
   rangeSelectKeys,
   resizedTokenFit,
   selectionCollections,
+  unborderedTokenFit,
 } from "./library";
 
 const TOKENS = [
@@ -145,6 +148,105 @@ describe("resizedTokenFit", () => {
       { variantId: "10", transform: [50, 0, 0, 0, 50, 0, 0, 0, 1] },
       { variantId: "11", transform: [40, 0, 10, 0, 40, 10, 0, 0, 1] },
     ]);
+  });
+
+  test("scales sourceTransform when present on bordered variants", () => {
+    const bordered = makeToken({
+      id: "3",
+      name: "Knight",
+      width: 1,
+      height: 1,
+      variants: [
+        {
+          id: "30",
+          imageId: "cc",
+          transform: [200, 0, 10, 0, 200, 10, 0, 0, 1],
+          sourceImageId: "dd",
+          sourceTransform: [100, 0, 5, 0, 100, 5, 0, 0, 1],
+          borderId: "7",
+        },
+      ],
+    });
+    const fit = resizedTokenFit(bordered, 2);
+    expect(fit.fits).toEqual([
+      {
+        variantId: "30",
+        transform: [100, 0, 10, 0, 100, 10, 0, 0, 1],
+        sourceTransform: [50, 0, 5, 0, 50, 5, 0, 0, 1],
+      },
+    ]);
+  });
+});
+
+describe("commonTokenBorderId & unborderedTokenFit", () => {
+  const unbordered = makeToken({
+    id: "1",
+    name: "Goblin",
+    variants: [{ id: "10", imageId: "aa", transform: [100, 0, 0, 0, 100, 0, 0, 0, 1] }],
+  });
+  const borderedA = makeToken({
+    id: "2",
+    name: "Knight",
+    width: 2,
+    height: 2,
+    variants: [
+      {
+        id: "20",
+        imageId: "bb",
+        transform: [200, 0, 0, 0, 200, 0, 0, 0, 1],
+        sourceImageId: "cc",
+        sourceTransform: [80, 0, 4, 0, 80, 4, 0, 0, 1],
+        borderId: "7",
+      },
+    ],
+  });
+  const mixedVariants = makeToken({
+    id: "3",
+    name: "Wizard",
+    variants: [
+      {
+        id: "30",
+        imageId: "dd",
+        transform: [200, 0, 0, 0, 200, 0, 0, 0, 1],
+        sourceImageId: "ee",
+        sourceTransform: [90, 0, 0, 0, 90, 0, 0, 0, 1],
+        borderId: "7",
+      },
+      {
+        id: "31",
+        imageId: "ff",
+        transform: [70, 0, 0, 0, 70, 0, 0, 0, 1],
+      },
+    ],
+  });
+
+  test("commonTokenBorderId detects shared border, all unbordered, and mixed states", () => {
+    expect(commonTokenBorderId([])).toBeUndefined();
+    expect(commonTokenBorderId([unbordered])).toBeNull();
+    expect(commonTokenBorderId([borderedA])).toBe("7");
+    expect(commonTokenBorderId([unbordered, borderedA])).toBeUndefined();
+    expect(commonTokenBorderId([mixedVariants])).toBeUndefined();
+  });
+
+  test("unborderedTokenFit restores source image and transform only for bordered variants", () => {
+    expect(unborderedTokenFit(unbordered)).toBeNull();
+    expect(unborderedTokenFit(mixedVariants)).toEqual({
+      width: 1,
+      height: 1,
+      fits: [
+        {
+          variantId: "30",
+          imageId: fromHex("ee"),
+          transform: [90, 0, 0, 0, 90, 0, 0, 0, 1],
+          sourceTransform: [90, 0, 0, 0, 90, 0, 0, 0, 1],
+          borderId: null,
+        },
+        {
+          variantId: "31",
+          transform: [70, 0, 0, 0, 70, 0, 0, 0, 1],
+        },
+      ],
+    });
   });
 });
 
