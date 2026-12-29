@@ -43,7 +43,7 @@ follows from that.
   HTML controls for filtering (`All`, `Tokens`, `Maps`, `Scenes`, `Borders`, `Untagged`,
   `Unused`, collections, search), non-blocking bulk uploads (auto-baking bulk
   tokens with the most recently used border when set), multi-select bulk
-  actions (collections, resize, delete), border management, and item detail editing.
+  actions (collections, resize, border, delete), border management, and item detail editing.
 - **Flyout**: a panel that opens beside the control that opened it, without
   shifting anything around it.
 - **Alignment dialog**: opens after dropping new maps, to line each one's grid

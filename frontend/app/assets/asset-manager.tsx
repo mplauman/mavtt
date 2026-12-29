@@ -33,7 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-import { borderImageUrl, tokenImageUrl } from "../api";
+import { borderImageUrl, borderThumbUrl, tokenImageUrl } from "../api";
 import { hasFiles, useFileDrag } from "../drop/file-drag";
 import { AlignDialog } from "../map/align-dialog";
 import type { Grid, Matrix } from "../map/grid";
@@ -41,7 +41,7 @@ import { IMAGE_TYPES, type UploadError, fetchMap, uploadMap } from "../map/uploa
 import { assetName, guessTokenName } from "../rail/assets";
 import { buildSyncTokenFits, collectionsChanged, uploadAndBuildTokenFits } from "../rail/asset-dialogs";
 import { BorderDialog } from "../rail/border-dialog";
-import { bakeToken, fetchBorderImage, resolveDefaultBorderId, uploadBorder } from "../rail/borders";
+import { bakeToken, fetchBorderImage, resolveDefaultBorderId, setMruBorderId, uploadBorder } from "../rail/borders";
 import { MAX_COLLECTION_LENGTH } from "../rail/collection-picker";
 import { availableCollections } from "../rail/focus";
 import { TokenDialog } from "../rail/token-dialog";
@@ -60,11 +60,13 @@ import {
   buildLibraryItems,
   bulkCollectionChanges,
   bulkDeleteSummary,
+  commonTokenBorderId,
   filterLibraryItems,
   measureImage,
   rangeSelectKeys,
   resizedTokenFit,
   selectionCollections,
+  unborderedTokenFit,
 } from "./library";
 import { useAssetSession } from "./use-asset-session";
 
@@ -337,6 +339,7 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<DeleteConfirm | null>(null);
   const [resizeOpen, setResizeOpen] = useState(false);
+  const [borderOpen, setBorderOpen] = useState(false);
   const [uploadMenuOpen, setUploadMenuOpen] = useState(false);
 
   const [busyMessage, setBusyMessage] = useState<string | null>(null);
@@ -406,6 +409,10 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
   const selectedTokens = useMemo(
     () => selectedItems.filter((item): item is Extract<LibraryItem, { kind: "token" }> => item.kind === "token"),
     [selectedItems],
+  );
+  const commonBorderId = useMemo(
+    () => commonTokenBorderId(selectedTokens.map((item) => item.token)),
+    [selectedTokens],
   );
   const collectionableItems = useMemo(
     () => selectedItems.filter((item) => item.kind !== "border"),
@@ -784,6 +791,102 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
     setResizeOpen(false);
   };
 
+  const applyBulkBorder = async (border: BorderSummary | null) => {
+    if (busyMessage !== null) return;
+    const targets = selectedTokens.map((item) => item.token);
+    setBorderOpen(false);
+    if (targets.length === 0) return;
+
+    if (session.borders.length > 0) {
+      setMruBorderId(border?.id ?? null);
+    }
+    setNotice(null);
+
+    if (!border) {
+      for (const token of targets) {
+        const fit = unborderedTokenFit(token);
+        if (fit) session.sizeToken(token.id, fit);
+      }
+      return;
+    }
+
+    const toUpdate = targets.filter((token) => token.variants.some((v) => v.borderId !== border.id));
+    if (toUpdate.length === 0) return;
+
+    let overlay: Blob;
+    let mask: Blob;
+    setBusyMessage("Loading border…");
+    try {
+      [overlay, mask] = await Promise.all([
+        fetchBorderImage(border.imageId),
+        fetchBorderImage(border.maskImageId),
+      ]);
+    } catch {
+      setBusyMessage(null);
+      setNotice({ text: "Could not load the border image.", alert: true });
+      return;
+    }
+
+    let updated = 0;
+    try {
+      for (let i = 0; i < toUpdate.length; i++) {
+        const token = toUpdate[i];
+        setBusyMessage(`Applying border (${i + 1}/${toUpdate.length})…`);
+        const fits: TokenFit["fits"] = [];
+        for (const variant of token.variants) {
+          if (variant.borderId === border.id) {
+            fits.push({ variantId: variant.id, transform: variant.transform });
+            continue;
+          }
+          const sourceId = variant.sourceImageId ?? variant.imageId;
+          const response = await fetch(tokenImageUrl(sourceId));
+          if (!response.ok) {
+            throw new Error("load-token");
+          }
+          const sourceBlob = await response.blob();
+          const sourceTransform = variant.sourceTransform ?? variant.transform;
+          const baked = await bakeToken(
+            sourceBlob,
+            sourceTransform,
+            overlay,
+            mask,
+            border.transform,
+            token.width,
+          );
+          const uploaded = await uploadToken(baked.image);
+          if (!uploaded.ok) {
+            setNotice({ text: tokenUploadMessages[uploaded.error], alert: true });
+            return;
+          }
+          fits.push({
+            variantId: variant.id,
+            imageId: uploaded.id,
+            transform: baked.transform,
+            sourceTransform,
+            borderId: border.id,
+          });
+        }
+        session.sizeToken(token.id, {
+          width: token.width,
+          height: token.height,
+          fits,
+        });
+        updated += 1;
+      }
+      if (updated > 0) {
+        setNotice({ text: `Applied border to ${times(updated, "token")}.` });
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message === "load-token"
+          ? "Could not load one or more token images."
+          : "Could not apply the border.";
+      setNotice({ text: message, alert: true });
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
   const confirmDelete = () => {
     if (!deleteConfirm) return;
     if (deleteConfirm.kind === "variant") {
@@ -1019,29 +1122,78 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
                   />
                 )}
                 {selectedTokens.length > 0 && (
-                  <Popover open={resizeOpen} onOpenChange={setResizeOpen}>
-                    <PopoverTrigger asChild>
-                      <Button type="button" variant="secondary" size="sm">
-                        <ScalingIcon />
-                        Resize ({selectedTokens.length})
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="end" className="w-44 gap-1 p-1.5">
-                      <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Set token size</p>
-                      {SIZES.map((size) => (
+                  <>
+                    <Popover open={resizeOpen} onOpenChange={setResizeOpen}>
+                      <PopoverTrigger asChild>
+                        <Button type="button" variant="secondary" size="sm">
+                          <ScalingIcon />
+                          Resize ({selectedTokens.length})
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-44 gap-1 p-1.5">
+                        <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Set token size</p>
+                        {SIZES.map((size) => (
+                          <Button
+                            key={size.label}
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="w-full justify-start font-normal"
+                            onClick={() => applyBulkResize(size.squares)}
+                          >
+                            {size.label}
+                          </Button>
+                        ))}
+                      </PopoverContent>
+                    </Popover>
+                    <Popover open={borderOpen} onOpenChange={setBorderOpen}>
+                      <PopoverTrigger asChild>
+                        <Button type="button" variant="secondary" size="sm" disabled={busyMessage !== null}>
+                          <CircleDashedIcon />
+                          Border ({selectedTokens.length})
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-56 gap-1 p-1.5">
+                        <p className="px-2 py-1 text-xs font-medium text-muted-foreground">Set token border</p>
                         <Button
-                          key={size.label}
                           type="button"
                           variant="ghost"
                           size="sm"
                           className="w-full justify-start font-normal"
-                          onClick={() => applyBulkResize(size.squares)}
+                          onClick={() => void applyBulkBorder(null)}
                         >
-                          {size.label}
+                          <span className="truncate">None</span>
+                          {commonBorderId === null && <CheckIcon className="ml-auto size-3.5 text-muted-foreground" />}
                         </Button>
-                      ))}
-                    </PopoverContent>
-                  </Popover>
+                        {session.borders.map((border) => (
+                          <Button
+                            key={border.id}
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="w-full justify-start gap-2 font-normal"
+                            onClick={() => void applyBulkBorder(border)}
+                          >
+                            <Image
+                              src={borderThumbUrl(border.imageId)}
+                              alt=""
+                              width={20}
+                              height={20}
+                              unoptimized
+                              className="size-5 shrink-0 rounded-xs object-contain"
+                            />
+                            <span className="truncate">{border.name || "Untitled border"}</span>
+                            {commonBorderId === border.id && (
+                              <CheckIcon className="ml-auto size-3.5 text-muted-foreground" />
+                            )}
+                          </Button>
+                        ))}
+                        {session.borders.length === 0 && (
+                          <p className="px-2 py-1 text-xs text-muted-foreground">No borders uploaded yet.</p>
+                        )}
+                      </PopoverContent>
+                    </Popover>
+                  </>
                 )}
                 <Button
                   type="button"
