@@ -342,6 +342,17 @@ impl State {
                 variant.transform = fit.transform;
                 changed = true;
             }
+            if variant.source_image_id.is_none()
+                && variant.border_id == 0
+                && fit.image_id.is_some_and(|id| id != variant.image_id)
+                && fit.border_id.is_some_and(|id| id != 0)
+            {
+                variant.source_image_id = Some(variant.image_id);
+                if variant.source_transform.is_none() {
+                    variant.source_transform = Some(variant.transform);
+                }
+                changed = true;
+            }
             if let Some(new_image_id) = fit.image_id
                 && variant.image_id != new_image_id
             {
@@ -863,5 +874,51 @@ mod tests {
         // Deleting the token drops both remaining BAKED_2 and SOURCE.
         state.delete_token(1);
         assert!(state.token_images.is_empty());
+    }
+
+    #[test]
+    fn size_token_preserves_original_image_as_source_when_adding_border() {
+        const PORTRAIT: [u8; 32] = [30; 32];
+        const BAKED: [u8; 32] = [31; 32];
+
+        let mut state = State::default();
+        state.token_images.extend([PORTRAIT, BAKED]);
+
+        state.create_token(&NewToken {
+            image_id: &PORTRAIT,
+            name: "Scout",
+            estimated_name: "",
+            width: 1.0,
+            height: 1.0,
+            transform: &[],
+            collections: &[],
+            source_image_id: &[],
+            source_transform: &[],
+            border_id: 0,
+            framing_edited: false,
+        });
+        let variant_id = state.tokens[0].variants[0].id;
+        assert!(state.tokens[0].variants[0].source_image_id.is_none());
+
+        let events = bodies(state.size_token(&SizeToken {
+            token_id: 1,
+            width: 1.0,
+            height: 1.0,
+            fits: vec![proto::VariantFit {
+                variant_id,
+                transform: Grid::IDENTITY.to_vec(),
+                image_id: BAKED.to_vec(),
+                source_transform: Grid::IDENTITY.to_vec(),
+                border_id: Some(7),
+                framing_edited: None,
+            }],
+        }));
+        assert_eq!(events.len(), 1);
+        let variant = &state.tokens[0].variants[0];
+        assert_eq!(variant.image_id, BAKED);
+        assert_eq!(variant.source_image_id, Some(PORTRAIT));
+        assert_eq!(variant.border_id, 7);
+        assert!(state.token_images.contains(&PORTRAIT));
+        assert!(state.token_images.contains(&BAKED));
     }
 }

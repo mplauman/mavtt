@@ -3,6 +3,7 @@ import { type Size, fit } from "../map/camera";
 import { IDENTITY, type Matrix, multiply } from "../map/grid";
 import { searchAssets } from "../rail/search";
 import { DEFAULT_SQUARES, fittedTransform, footprintRect, sizeLabel } from "../rail/token-size";
+import { fromHex } from "../room/room";
 import type { BorderSummary, MapSummary, SceneSummary, TokenFit, TokenSummary, TokenUsage } from "../room/types";
 
 export type LibraryKindFilter = "all" | "token" | "map" | "scene" | "border";
@@ -274,7 +275,49 @@ export function resizedTokenFit(token: TokenSummary, squares: number): TokenFit 
     fits: token.variants.map((variant) => ({
       variantId: variant.id,
       transform: multiply(variant.transform, scale),
+      ...(variant.sourceTransform !== undefined
+        ? { sourceTransform: multiply(variant.sourceTransform, scale) }
+        : {}),
     })),
+  };
+}
+
+/**
+ * Returns the shared border ID if every variant across `tokens` uses the same
+ * border (`null` when none are bordered), or `undefined` if empty or mixed.
+ */
+export function commonTokenBorderId(tokens: readonly TokenSummary[]): string | null | undefined {
+  if (tokens.length === 0) return undefined;
+  let common: string | null | undefined;
+  for (const token of tokens) {
+    for (const variant of token.variants) {
+      const current = variant.borderId || null;
+      if (common === undefined) common = current;
+      else if (common !== current) return undefined;
+    }
+  }
+  return common;
+}
+
+/** Builds a TokenFit that strips borders from all bordered variants of `token`, or null if none have one. */
+export function unborderedTokenFit(token: TokenSummary): TokenFit | null {
+  if (!token.variants.some((variant) => Boolean(variant.borderId))) return null;
+  return {
+    width: token.width,
+    height: token.height,
+    fits: token.variants.map((variant) => {
+      if (!variant.borderId) {
+        return { variantId: variant.id, transform: variant.transform };
+      }
+      const sourceTransform = variant.sourceTransform ?? variant.transform;
+      return {
+        variantId: variant.id,
+        imageId: fromHex(variant.sourceImageId ?? variant.imageId),
+        transform: sourceTransform,
+        sourceTransform,
+        borderId: null,
+      };
+    }),
   };
 }
 

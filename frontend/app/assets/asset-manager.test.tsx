@@ -240,6 +240,183 @@ test("bulk resizes selected tokens and bulk deletes with summary confirmation", 
   expect(socket.library).toContainEqual({ case: "deleteToken", tokenId: BigInt(2) });
 });
 
+test("bulk applies and removes token borders independently from bulk resize", async () => {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input.toString();
+    if (url === "/api/token" && fetchMock.mock.calls.filter(([u]) => u === "/api/token").length === 1) {
+      return tokenUploadedResponse(0xe1, false);
+    }
+    if (url === "/api/token") {
+      return tokenUploadedResponse(0xe2, false);
+    }
+    return new Response(new Blob(["portrait"], { type: "image/png" }), { status: 200 });
+  });
+  vi.stubGlobal("fetch", fetchMock);
+
+  vi.mocked(borders.fetchBorderImage)
+    .mockResolvedValueOnce(new Blob(["overlay"], { type: "image/png" }))
+    .mockResolvedValueOnce(new Blob(["mask"], { type: "image/png" }));
+  const bakedTransformA: import("../map/grid").Matrix = [200, 0, 4, 0, 200, 4, 0, 0, 1];
+  const bakedTransformB: import("../map/grid").Matrix = [200, 0, 8, 0, 200, 8, 0, 0, 1];
+  vi.mocked(borders.bakeToken)
+    .mockResolvedValueOnce({ image: new Blob(["baked-a"], { type: "image/png" }), transform: bakedTransformA, width: 100, height: 100 })
+    .mockResolvedValueOnce({ image: new Blob(["baked-b"], { type: "image/png" }), transform: bakedTransformB, width: 100, height: 100 });
+
+  render(<AssetManager />);
+  const socket = connectSnapshot({ borders: DEFAULT_BORDERS });
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Goblin" }));
+  fireEvent.click(screen.getByRole("button", { name: /Skeleton/i }));
+
+  // Resize and Border are separate actions
+  expect(screen.getByRole("button", { name: "Resize (2)" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Border (2)" }));
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Gold Ring" }));
+  });
+
+  expect(borders.fetchBorderImage).toHaveBeenCalledTimes(2);
+  expect(borders.bakeToken).toHaveBeenCalledTimes(2);
+  expect(socket.library).toContainEqual({
+    case: "sizeToken",
+    tokenId: BigInt(1),
+    width: 1,
+    height: 1,
+    fits: [
+      expect.objectContaining({
+        variantId: BigInt(10),
+        imageId: new Uint8Array([0xe1]),
+        transform: bakedTransformA,
+        sourceTransform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+        borderId: BigInt(7),
+      }),
+    ],
+  });
+  expect(socket.library).toContainEqual({
+    case: "sizeToken",
+    tokenId: BigInt(2),
+    width: 1,
+    height: 1,
+    fits: [
+      expect.objectContaining({
+        variantId: BigInt(20),
+        imageId: new Uint8Array([0xe2]),
+        transform: bakedTransformB,
+        sourceTransform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+        borderId: BigInt(7),
+      }),
+    ],
+  });
+  expect(screen.getByRole("status")).toHaveTextContent("Applied border to 2 tokens.");
+
+  // Server broadcasts updated bordered tokens; selecting None strips the border back to sourceImageId
+  act(() => {
+    socket.receive(
+      {
+        case: "tokenChanged",
+        value: {
+          token: {
+            id: BigInt(1),
+            name: "Goblin",
+            width: 1,
+            height: 1,
+            variants: [
+              {
+                id: BigInt(10),
+                imageId: new Uint8Array(32).fill(0xe1),
+                transform: [...bakedTransformA],
+                sourceImageId: TOKEN_BYTES_A,
+                sourceTransform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+                borderId: BigInt(7),
+              },
+            ],
+            collections: ["Monsters"],
+          },
+        },
+      },
+      BigInt(2),
+    );
+    socket.receive(
+      {
+        case: "tokenChanged",
+        value: {
+          token: {
+            id: BigInt(2),
+            name: "Skeleton",
+            width: 1,
+            height: 1,
+            variants: [
+              {
+                id: BigInt(20),
+                imageId: new Uint8Array(32).fill(0xe2),
+                transform: [...bakedTransformB],
+                sourceImageId: TOKEN_BYTES_B,
+                sourceTransform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+                borderId: BigInt(7),
+              },
+            ],
+            collections: [],
+          },
+        },
+      },
+      BigInt(3),
+    );
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "Border (2)" }));
+  fireEvent.click(screen.getByRole("button", { name: "None" }));
+
+  expect(socket.library).toContainEqual({
+    case: "sizeToken",
+    tokenId: BigInt(1),
+    width: 1,
+    height: 1,
+    fits: [
+      expect.objectContaining({
+        variantId: BigInt(10),
+        imageId: TOKEN_BYTES_A,
+        transform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+        sourceTransform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+        borderId: BigInt(0),
+      }),
+    ],
+  });
+  expect(socket.library).toContainEqual({
+    case: "sizeToken",
+    tokenId: BigInt(2),
+    width: 1,
+    height: 1,
+    fits: [
+      expect.objectContaining({
+        variantId: BigInt(20),
+        imageId: TOKEN_BYTES_B,
+        transform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+        sourceTransform: [100, 0, 0, 0, 100, 0, 0, 0, 1],
+        borderId: BigInt(0),
+      }),
+    ],
+  });
+});
+
+test("bulk border change reports an alert if loading the border fails", async () => {
+  vi.mocked(borders.fetchBorderImage).mockRejectedValueOnce(new Error("HTTP 500"));
+
+  render(<AssetManager />);
+  const socket = connectSnapshot({ borders: DEFAULT_BORDERS });
+
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Goblin" }));
+  fireEvent.click(screen.getByRole("button", { name: /Skeleton/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Border (2)" }));
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Gold Ring" }));
+  });
+
+  expect(screen.getByRole("alert")).toHaveTextContent("Could not load the border image.");
+  expect(socket.library).toEqual([]);
+});
+
 test("filters by type, untagged, unused, collection, and search", () => {
   render(<AssetManager />);
   connectSnapshot();
