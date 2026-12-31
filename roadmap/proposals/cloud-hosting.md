@@ -59,30 +59,9 @@ UI on `app.<domain>`:
 
 ## Paving work in `mavtt`
 
-Incremental, general-purpose capabilities that can land in `backend/` and
-`frontend/` ahead of `controlplane/`:
-
-1. **Inactive WebSocket timeout** ([inactive-ws-timeout.md](inactive-ws-timeout.md))
-   - Required so open overnight tabs do not keep scale-to-zero containers awake.
-2. **Object storage backend (`DATA_DIR` fs vs. S3/R2)**
-   - [`images.rs`](../../backend/src/images.rs) currently stores SHA-256 files
-     under `maps/`, `tokens/`, `borders/`, plus `thumbs/` and `room.redb`.
-   - Add an optional S3-compatible backend behind `Images` while keeping local
-     disk as the default.
-   - On reads (`GET /api/{map,token,border}/<id>` and `/thumb`), keep the
-     `room.holds_image(...)` check and return a redirect to R2 (or signed URL)
-     in cloud mode so image egress bypasses the room container without changing
-     [`frontend/app/api.ts`](../../frontend/app/api.ts) or protobuf `Snapshot`s.
-   - **Durability for `room.redb`:** Pull `room.redb` from object storage on
-     boot when missing locally, and push on [`Shutdown::save()`](../../backend/src/main.rs)
-     **plus** periodically while dirty (not `SIGTERM`-only, in case of OOM/crash).
-3. **Storage quotas & usage signals**
-   - Optional `MAX_STORAGE_BYTES` cap enforced in `put_map` / `put_token` /
-     `put_border` so one room cannot upload unbounded storage.
-   - Expose room storage footprint (database + asset bytes) in
-     [`metrics.rs`](../../backend/src/metrics.rs) (`/metrics`).
-   - Keep authoritative **compute-minute metering** in the edge proxy /
-     orchestrator (machine wake -> stop), not inside the room container.
+Triaged into [milestones](../README.md#milestones) (idle WebSocket timeout,
+per-room object storage + `room.redb` sync, `MAX_STORAGE_BYTES` + metrics, and
+configurable `MAX_MAP_BYTES`).
 
 ## Control plane sketch, CI scoping & layout options
 
@@ -152,9 +131,9 @@ Incremental, general-purpose capabilities that can land in `backend/` and
   deploying `REGION-docker.pkg.dev/<project>/<repo>/<owner>/mavtt[:controlplane]`.
 - **32 MiB HTTP/1 request cap:** Cloud Run caps HTTP/1 request bodies at 32 MiB
   (and HTTP/2 end-to-end stays off for WebSockets), while `MAX_MAP_BYTES` in
-  [`backend/src/lib.rs`](../../backend/src/lib.rs) is 50 MiB. Either cap cloud
-  map uploads under 32 MiB (e.g. 25–30 MiB) or use presigned R2 `PUT`s (having
-  `mavtt` fetch the blob for grid estimation and thumbnailing).
+  [`backend/src/lib.rs`](../../backend/src/lib.rs) defaults to 50 MiB; hosted
+  deployments lower `MAX_MAP_BYTES` via env var under 32 MiB (direct-to-R2
+  presigned `PUT`s remain an option later if > 32 MiB maps are needed).
 - **Edge routing instead of proxying WS through `controlplane`:** Routing
   `*.rooms.<domain>` WebSockets *through* a Cloud Run `controlplane/backend`
   keeps both services awake for the whole session (2× compute + 60-minute
@@ -211,11 +190,6 @@ migrating live user data:
   `mavtt-shard-N` by DB lookup; choose and implement the edge layer (Cloudflare
   Worker routing vs. Cloud Load Balancing + proxy) without keeping a Cloud Run
   `controlplane` container pinned open for WebSockets.
-- **Large map uploads (> 32 MiB on Cloud Run):** Decide between lowering the
-  hosted `MAX_MAP_BYTES` cap (e.g. 25–30 MiB under Cloud Run's 32 MiB HTTP/1
-  request limit) vs. presigned R2 `PUT` uploads followed by `mavtt` fetching
-  the image for [`grid_estimator.rs`](../../backend/src/grid_estimator.rs) and
-  thumbnails.
 - **Billing & usage metering:** Pick flat monthly tiers vs. monthly-batched
   hourly usage (with free floor and user spend cap), and decide the
   authoritative metering source (edge Worker / shard lifecycle events vs.
@@ -240,12 +214,6 @@ migrating live user data:
     every sign (or risks caching a redirect to an expired signature). Explore
     either time-bucketed signing, a Cloudflare Worker verifying a signed cookie
     on a custom R2 domain, or R2 CORS config for PixiJS texture loads.
-- **Asset deduplication vs. per-room isolation in R2:**
-  - Storing objects at `<room_id>/<kind>/<sha256>` makes deletion and per-room
-    storage accounting trivial at the cost of duplicate copies across rooms.
-  - Sharing a global `<kind>/<sha256>` prefix saves storage across rooms, but
-    forbids immediate `DELETE` from `mavtt` and requires refcounted/mark-and-sweep
-    GC in `controlplane/backend`.
 - **`room.redb` split-brain / start-before-stop race:**
   - If a room wakes on a new container before the previous container finishes
     flushing `room.redb` on `SIGTERM`, state could regress. Needs a lease/etag
@@ -254,9 +222,6 @@ migrating live user data:
   - Booting the container, pulling `room.redb`, and loading the ONNX model takes
     a few seconds. Decide whether the proxy holds the HTTP/WS upgrade until
     `/readyz` returns `200` or serves a lightweight waking interstitial.
-- **Bug reports (`POST /api/report`):**
-  - Currently written to `DATA_DIR/reports/` on local disk, which disappears on
-    ephemeral scale-to-zero containers unless shipped to R2 or `controlplane/backend`.
 - **Hosting provider choice:**
   - Google Cloud Run ($0 base free tier, stateless + R2/GCS; current lean) vs.
     Cloudflare Workers + Containers ($5/mo base, native R2 integration) vs.
