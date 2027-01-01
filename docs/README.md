@@ -51,3 +51,6 @@ for all records, including superseded and narrower feature decisions.
   versioned with migrations
 - [Backend metrics](decisions/2026-12-21-backend-metrics.md): OpenTelemetry SDK
   with Prometheus pull exporter at `/metrics` on port `8080`
+- [Cloud hosting and control plane](decisions/2027-01-01-cloud-hosting-and-controlplane.md):
+  optional SaaS wrapper in `controlplane/` on Cloud Run, Cloudflare Worker/R2,
+  same-region GCS, Neon Postgres, OAuth/invite access, and Stripe flat tiers
