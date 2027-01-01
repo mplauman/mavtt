@@ -18,7 +18,7 @@ free of accounts, billing, or external databases.
   - Authentication (e.g. Discord/Google OAuth or managed auth)
   - Room directory, provisioning, and lifecycle (wake on demand, sleep on idle)
   - Billing & monthly usage aggregation (Stripe Checkout / Billing)
-  - Bucket garbage collection for orphaned assets
+  - Room deletion & archival cleanup (removing `rooms/<room_id>/` prefixes)
   - Abuse controls / room suspension
 
 ### Contract between `mavtt` and `controlplane/`
@@ -85,22 +85,19 @@ configurable `MAX_MAP_BYTES`).
     Separate `release-controlplane.yml` workflow triggered on `controlplane/**`
     using `controlplane/Dockerfile` and `--notes-start-tag` for clean release
     notes.
-- **Internal app layout options inside `controlplane/`:**
-  - *`controlplane/backend/` + `controlplane/frontend/` (mirrors `mavtt`):*
-    Rust `axum` serving a static Next.js export inside one Cloud Run image,
-    matching [`Dockerfile`](../../Dockerfile). Owns user accounts/sessions, room
-    ownership & invites, Cloud Run lifecycle + `<room>.rooms.<domain>` proxy,
-    Stripe billing/usage ledger, and asset GC (leaning on Stripe Customer
-    Portal for billing UI).
-  - *Rust-only + static pages:* Skip a Next.js build pipeline if OAuth + Stripe
-    Checkout / Customer Portal cover most UI.
-  - *Full-stack Next.js:* One TypeScript codebase on Node instead of Rust +
-    Next.js.
-- **Persistent database:** `controlplane/backend` needs external persistence
-  for users, room directory/leases, Stripe state, and abuse flags (Cloud Run
-  `tmpfs` is ephemeral). Prefer a zero-baseline option at launch (Firestore,
-  Neon/Turso, or SQLite + Litestream on GCS) rather than an always-on managed
-  SQL instance with a fixed monthly floor.
+- **App layout (`controlplane/`):**
+  - **Full-stack Next.js on Node (`output: "standalone"`):** One TypeScript
+    codebase directly in `controlplane/` (no `controlplane/{frontend,backend}/`
+    split) inside one Cloud Run image via `controlplane/Dockerfile`. Owns user
+    accounts/sessions, room ownership & invites, Cloud Run lifecycle (e.g.
+    `@google-cloud/run`), Stripe billing/usage ledger (leaning on Stripe
+    Customer Portal for billing UI), streaming room data exports, and
+    scheduled archival/cleanup.
+- **Persistent database:** `controlplane/` needs external persistence for
+  users, room directory/leases, Stripe state, and abuse flags (Cloud Run
+  `tmpfs` is ephemeral). Prefer a zero-baseline, multi-instance-safe option at
+  launch (Firestore or Neon/Turso) rather than single-writer local SQLite or an
+  always-on managed SQL instance with a fixed monthly floor.
 
 ## Google Cloud Run constraints (current target)
 
@@ -135,7 +132,7 @@ configurable `MAX_MAP_BYTES`).
   deployments lower `MAX_MAP_BYTES` via env var under 32 MiB (direct-to-R2
   presigned `PUT`s remain an option later if > 32 MiB maps are needed).
 - **Edge routing instead of proxying WS through `controlplane`:** Routing
-  `*.rooms.<domain>` WebSockets *through* a Cloud Run `controlplane/backend`
+  `*.rooms.<domain>` WebSockets *through* a Cloud Run `controlplane/` service
   keeps both services awake for the whole session (2× compute + 60-minute
   timeout on both). Terminate wildcard TLS and proxy WebSockets at the edge
   (e.g. a Cloudflare Worker checking room access/cookies and forwarding
@@ -144,9 +141,9 @@ configurable `MAX_MAP_BYTES`).
 ## Future scaling path (Stage 1 -> Stage 2 -> Stage 3)
 
 Keeping room URLs (`<slug>.rooms.<domain>`), the control-plane proxy, and
-object storage (`rooms/<room_id>/room.redb` + `<kind>/<sha256>`) behind the
-same interface lets you scale across stages without changing share links or
-migrating live user data:
+object storage (`rooms/<room_id>/room.redb` + `rooms/<room_id>/<kind>/<sha256>`)
+behind the same interface lets you scale across stages without changing share
+links or migrating live user data:
 
 - **Stage 1 (launch):** One Cloud Run service per non-archived room
   (`--min-instances=0 --max-instances=1`). Zero multi-room changes to
