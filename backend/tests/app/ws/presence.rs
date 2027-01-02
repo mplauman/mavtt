@@ -1,6 +1,9 @@
 use std::time::Duration;
 
-use mavtt::proto::{Pull, Ripple, server_message::Body};
+use mavtt::{
+    DEFAULT_LEAVE_GRACE, WsConfig,
+    proto::{Pull, Ripple, server_message::Body},
+};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::harness::{Server, body, scene, snapshot};
@@ -274,4 +277,111 @@ fn pull_broadcasts_to_others_and_targets_single_player() {
     // Carol did not receive Bob's targeted pull; verify with a subsequent ripple.
     sender.ripple(1.0, 2.0);
     assert_eq!(carol.next(), body(Body::Ripple(Ripple { x: 1.0, y: 2.0 })));
+}
+
+#[test]
+fn idle_connection_closes_with_4000_idle_and_records_metric() {
+    let server = Server::with_ws_config(
+        DEFAULT_LEAVE_GRACE,
+        WsConfig {
+            idle_timeout: Duration::from_millis(60),
+            chaos_drop_interval: Duration::from_secs(60),
+        },
+    );
+    let mut client = server.connect();
+    client.next();
+
+    let close = match client.0.read().unwrap() {
+        Message::Close(Some(frame)) => frame,
+        other => panic!("expected close frame, got {other:?}"),
+    };
+    assert_eq!(u16::from(close.code), 4000);
+    assert_eq!(close.reason.as_str(), "idle");
+
+    let metrics = server.metrics();
+    assert!(
+        metrics.contains("mavtt_ws_idle_closes_total{otel_scope_name=\"mavtt\"} 1"),
+        "{metrics}"
+    );
+}
+
+#[test]
+fn keepalive_resets_idle_timeout() {
+    let server = Server::with_ws_config(
+        DEFAULT_LEAVE_GRACE,
+        WsConfig {
+            idle_timeout: Duration::from_millis(80),
+            chaos_drop_interval: Duration::from_secs(60),
+        },
+    );
+    let mut client = server.connect();
+    client.next();
+
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(30));
+        client.keepalive();
+    }
+
+    server.show(PNG);
+    client.expect_new_map(PNG);
+    client.expect_new_current(scene(1, PNG));
+
+    let metrics = server.metrics();
+    assert!(
+        metrics.contains("mavtt_ws_messages_in_total{message_type=\"keepalive\""),
+        "{metrics}"
+    );
+    assert!(metrics.contains("} 4"), "{metrics}");
+    assert!(!metrics.contains("mavtt_ws_idle_closes_total"), "{metrics}");
+}
+
+#[test]
+fn idle_timeout_expires_joined_player_from_room() {
+    let server = Server::with_ws_config(
+        Duration::from_millis(40),
+        WsConfig {
+            idle_timeout: Duration::from_millis(60),
+            chaos_drop_interval: Duration::from_secs(60),
+        },
+    );
+    let mut afk = server.connect_ready();
+    let mut observer = server.connect_ready();
+
+    afk.join("Scanlan");
+    afk.next();
+    let scanlan = observer.next_joined();
+    observer.join("Keyleth");
+    observer.next();
+
+    for _ in 0..5 {
+        std::thread::sleep(Duration::from_millis(25));
+        observer.keepalive();
+    }
+
+    assert_eq!(observer.next_left(), scanlan.id);
+    let close = loop {
+        match afk.0.read().unwrap() {
+            Message::Binary(_) => continue,
+            Message::Close(Some(frame)) => break frame,
+            other => panic!("expected close frame, got {other:?}"),
+        }
+    };
+    assert_eq!(u16::from(close.code), 4000);
+    assert_eq!(close.reason.as_str(), "idle");
+}
+
+#[test]
+fn chaos_drop_closes_connection_without_idle_code() {
+    let server = Server::with_ws_config(
+        DEFAULT_LEAVE_GRACE,
+        WsConfig {
+            idle_timeout: Duration::from_secs(60),
+            chaos_drop_interval: Duration::from_millis(60),
+        },
+    );
+    let mut client = server.connect_ready();
+
+    assert!(matches!(client.0.read().unwrap(), Message::Close(None)));
+    let metrics = server.metrics();
+    assert!(!metrics.contains("mavtt_ws_idle_closes_total"), "{metrics}");
 }

@@ -12,8 +12,16 @@ async fn main() -> io::Result<()> {
     };
     let static_dir = env::var("STATIC_DIR").unwrap_or_else(|_| "static".to_owned());
     let data_dir = env::var("DATA_DIR").unwrap_or_else(|_| "data".to_owned());
-    let (app, shutdown) = mavtt::app(&static_dir, &data_dir)
-        .map_err(|e| io::Error::other(format!("opening {data_dir}: {e}")))?;
+    let ws = mavtt::WsConfig {
+        idle_timeout: mavtt::parse_duration_env("WS_IDLE_TIMEOUT", mavtt::DEFAULT_WS_IDLE_TIMEOUT)?,
+        chaos_drop_interval: mavtt::parse_duration_env(
+            "WS_CHAOS_DROP_INTERVAL",
+            mavtt::DEFAULT_WS_CHAOS_DROP_INTERVAL,
+        )?,
+    };
+    let (app, shutdown) =
+        mavtt::app_with_config(&static_dir, &data_dir, mavtt::DEFAULT_LEAVE_GRACE, ws)
+            .map_err(|e| io::Error::other(format!("opening {data_dir}: {e}")))?;
 
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await?;
     println!(

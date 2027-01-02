@@ -10,6 +10,11 @@ import type { RoomStatus } from "./types";
 
 const FIRST_DELAY_MS = 500;
 const MAX_DELAY_MS = 10_000;
+export const KEEPALIVE_INTERVAL_MS = 60_000;
+export const ACTIVITY_WINDOW_MS = 5 * 60_000;
+export const IDLE_CLOSE_CODE = 4000;
+
+const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
 
 export function reconnectDelay(attempt: number, random: () => number = Math.random): number {
   const ceiling = Math.min(MAX_DELAY_MS, FIRST_DELAY_MS * 2 ** attempt);
@@ -34,19 +39,50 @@ export function createTransport(url: string, handlers: TransportHandlers): RoomT
   let socket: WebSocket | null = null;
   let greeted = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let keepalive: ReturnType<typeof setTimeout> | undefined;
   let attempt = 0;
   let stopped = false;
   let lastSeq = BigInt(0);
+  let lastActivity = Date.now();
+
+  const markActive = () => {
+    lastActivity = Date.now();
+  };
+
+  if (typeof window !== "undefined") {
+    for (const eventName of ACTIVITY_EVENTS) {
+      window.addEventListener(eventName, markActive, { capture: true, passive: true });
+    }
+  }
 
   const stop = () => {
     stopped = true;
     clearTimeout(retry);
+    clearTimeout(keepalive);
+    if (typeof window !== "undefined") {
+      for (const eventName of ACTIVITY_EVENTS) {
+        window.removeEventListener(eventName, markActive, { capture: true });
+      }
+    }
     socket?.close();
   };
 
   const send = (message: ClientMessageInit) => {
     if (!socket || !greeted) return;
     socket.send(toBinary(ClientMessageSchema, create(ClientMessageSchema, message)));
+  };
+
+  const scheduleKeepalive = () => {
+    clearTimeout(keepalive);
+    if (stopped) return;
+    keepalive = setTimeout(() => {
+      if (stopped || !socket || !greeted) return;
+      const visible = typeof document === "undefined" || document.visibilityState === "visible";
+      if (visible && Date.now() - lastActivity <= ACTIVITY_WINDOW_MS) {
+        send({ body: { case: "keepalive", value: {} } });
+      }
+      scheduleKeepalive();
+    }, KEEPALIVE_INTERVAL_MS);
   };
 
   const open = () => {
@@ -68,6 +104,7 @@ export function createTransport(url: string, handlers: TransportHandlers): RoomT
           return;
         }
         greeted = true;
+        scheduleKeepalive();
         handlers.onGreeted();
         return;
       }
@@ -76,9 +113,15 @@ export function createTransport(url: string, handlers: TransportHandlers): RoomT
       }
       handlers.onMessage(message);
     };
-    socket.onclose = () => {
+    socket.onclose = (event?: { code?: number }) => {
       if (stopped) return;
       greeted = false;
+      clearTimeout(keepalive);
+      if (event?.code === IDLE_CLOSE_CODE) {
+        stop();
+        handlers.onStatus("idle");
+        return;
+      }
       handlers.onStatus("reconnecting");
       retry = setTimeout(open, reconnectDelay(attempt));
       attempt += 1;

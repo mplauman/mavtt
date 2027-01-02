@@ -3,14 +3,15 @@ use std::sync::Arc;
 use axum::{
     extract::{
         State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
+        ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade},
     },
     response::Response,
 };
 use prost::Message as _;
-use tokio::sync::broadcast::error::RecvError;
+use tokio::{sync::broadcast::error::RecvError, time::Instant};
 
 use crate::{
+    WsConfig,
     metrics::Metrics,
     proto::{
         ClientMessage, Hello, ProtocolVersion, ServerMessage, client_message, server_message::Body,
@@ -18,12 +19,15 @@ use crate::{
     room::{NewToken, Room, message},
 };
 
+const WS_IDLE_CLOSE_CODE: u16 = 4000;
+
 pub async fn upgrade(
     State(room): State<Arc<Room>>,
     State(metrics): State<Metrics>,
+    State(ws): State<WsConfig>,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    upgrade.on_upgrade(move |socket| serve(socket, room, metrics))
+    upgrade.on_upgrade(move |socket| serve(socket, room, metrics, ws))
 }
 
 struct Connection {
@@ -51,7 +55,7 @@ impl Drop for Connection {
     }
 }
 
-async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
+async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics, ws: WsConfig) {
     metrics.ws_connected();
     let connection = Connection {
         id: room.connection_id(),
@@ -71,6 +75,11 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
     {
         return;
     }
+
+    let idle_timer = tokio::time::sleep(ws.idle_timeout);
+    tokio::pin!(idle_timer);
+    let chaos_timer = tokio::time::sleep(ws.chaos_drop_interval);
+    tokio::pin!(chaos_timer);
 
     loop {
         tokio::select! {
@@ -95,6 +104,9 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                 Some(Ok(Message::Binary(bytes))) => {
                     let body = ClientMessage::decode(bytes).ok().and_then(|m| m.body);
                     connection.metrics.record_ws_in(client_message_type(body.as_ref()));
+                    if body.is_some() {
+                        idle_timer.as_mut().reset(Instant::now() + ws.idle_timeout);
+                    }
                     let reply = match body {
                         Some(client_message::Body::Join(join)) => {
                             connection
@@ -244,7 +256,7 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                             connection.room.delete_border(delete.border_id);
                             None
                         }
-                        None => None,
+                        Some(client_message::Body::Keepalive(_)) | None => None,
                     };
                     if let Some(reply) = reply
                         && send(&mut socket, &connection.metrics, &reply).await.is_err()
@@ -254,6 +266,20 @@ async fn serve(mut socket: WebSocket, room: Arc<Room>, metrics: Metrics) {
                 }
                 Some(Ok(_)) => {}
             },
+            () = &mut idle_timer => {
+                connection.metrics.record_ws_idle_close();
+                let _ = socket
+                    .send(Message::Close(Some(CloseFrame {
+                        code: WS_IDLE_CLOSE_CODE,
+                        reason: Utf8Bytes::from_static("idle"),
+                    })))
+                    .await;
+                return;
+            }
+            () = &mut chaos_timer => {
+                let _ = socket.send(Message::Close(None)).await;
+                return;
+            }
             () = connection.room.closed() => {
                 let _ = socket.send(Message::Close(None)).await;
                 return;
@@ -302,6 +328,7 @@ fn client_message_type(body: Option<&client_message::Body>) -> &'static str {
         Some(client_message::Body::CreateBorder(_)) => "create_border",
         Some(client_message::Body::UpdateBorder(_)) => "update_border",
         Some(client_message::Body::DeleteBorder(_)) => "delete_border",
+        Some(client_message::Body::Keepalive(_)) => "keepalive",
         None => "invalid",
     }
 }

@@ -672,3 +672,18 @@ test("combines upload buttons into a split dropdown with tokens as default", () 
   expect(screen.queryByRole("button", { name: "Upload maps" })).not.toBeInTheDocument();
   clickSpy.mockRestore();
 });
+
+test("shows an idle notice with a reload button when closed for inactivity", () => {
+  const reload = vi.fn();
+  render(<AssetManager reload={reload} />);
+  const socket = connectSnapshot();
+
+  act(() => {
+    socket.closeIdle();
+  });
+
+  expect(screen.getByRole("alert")).toHaveTextContent(/inactivity/i);
+  expect(screen.queryByText("Reconnecting to room…")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+  expect(reload).toHaveBeenCalledTimes(1);
+});

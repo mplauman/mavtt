@@ -1216,6 +1216,17 @@ export function AssetManager({ reload = reloadPage }: { reload?: () => void }) {
             Reconnecting to room…
           </p>
         )}
+        {session.status === "idle" && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-md bg-destructive/15 px-3 py-2 text-sm text-destructive"
+          >
+            <span>Disconnected due to inactivity.</span>
+            <Button type="button" size="xs" variant="outline" onClick={reload}>
+              Reload
+            </Button>
+          </div>
+        )}
         {session.outdated && (
           <p role="alert" className="rounded-md bg-destructive/15 px-3 py-2 text-sm text-destructive">
             This page is out of date. Refresh to update it.

@@ -21,6 +21,7 @@ from Kubernetes.
 | `mavtt_ws_messages_in_total` | Counter | `message_type` | Client actions arriving over WebSockets |
 | `mavtt_ws_messages_out_total` | Counter | `message_type` | Updates broadcast to clients |
 | `mavtt_ws_lagged_total` | Counter | — | Slow clients that fell behind and needed a full snapshot resync |
+| `mavtt_ws_idle_closes_total` | Counter | — | WebSocket connections closed due to inactivity (`4000` / `"idle"`) |
 | `mavtt_room_scenes`, `mavtt_room_maps`, `mavtt_room_tokens`, `mavtt_room_players` | Gauge | — | Current room size and active players |
 | `mavtt_room_save_duration_seconds` | Histogram | — | How long saving room state to disk takes |
 | `mavtt_room_save_errors_total` | Counter | — | Failed room saves |
