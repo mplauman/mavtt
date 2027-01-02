@@ -2,17 +2,9 @@
 
 import { PlusIcon } from "lucide-react";
 import Image from "next/image";
-import { type ChangeEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -20,10 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 import { borderImageUrl, borderThumbUrl } from "../api";
 import { cameraFor } from "../map/align";
+import { AlignmentDialog } from "../map/alignment-dialog";
 import { type Camera, type Point, type Size } from "../map/camera";
 import { IDENTITY, type Matrix, apply, invert } from "../map/grid";
-import { gridOverlay } from "../map/grid-overlay";
-import { MapCanvas } from "../map/map-canvas";
 import type { UploadError } from "../map/upload";
 import { type BorderMaskMode, type BorderSummary, type NewBorder, toHex } from "../room/room";
 import { MAX_ASSET_NAME_CHARS, guessTokenName } from "./assets";
@@ -142,8 +133,6 @@ export function TokenDialog({
   const [borderDialogError, setBorderDialogError] = useState<string | null>(null);
   const [pendingBorderImageId, setPendingBorderImageId] = useState<string | null>(null);
   const borderFileInputRef = useRef<HTMLInputElement>(null);
-  const camera = useRef<Camera | null>(null);
-  const [loaded, setLoaded] = useState(false);
   const item = drop.items[drop.index];
   const startTransform = fits ? item?.transform : undefined;
   const startCamera = useMemo(
@@ -167,11 +156,6 @@ export function TokenDialog({
   const overlayRect = activeBorder
     ? borderOverlayRect(activeBorder.transform, activeBorderSize, rect)
     : rect;
-
-  const onCamera = useCallback((next: Camera) => {
-    camera.current = next;
-    setLoaded(true);
-  }, []);
 
   const handleBorderFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -228,14 +212,12 @@ export function TokenDialog({
     }
   };
 
-  const step = async (skip: boolean) => {
-    if (!item || baking || (!skip && !camera.current)) return;
-    const transform = camera.current ? fittedTransform(camera.current, item.squares) : IDENTITY;
+  const step = async (camera: Camera | null, skip: boolean) => {
+    if (!item || baking || (!skip && !camera)) return;
+    const transform = camera ? fittedTransform(camera, item.squares) : IDENTITY;
     const dropWithPending = pendingMatch ? setBorder(drop, pendingMatch.id) : drop;
     const next = advanceSizing(dropWithPending, transform, skip);
     if (!isSized(next)) {
-      camera.current = null;
-      setLoaded(false);
       setPendingBorderImageId(null);
       setDrop(next);
       return;
@@ -307,233 +289,201 @@ export function TokenDialog({
 
   return (
     <>
-      <Dialog open onOpenChange={(open) => !open && !baking && onCancel()}>
-        <DialogContent className="w-auto max-w-none sm:max-w-none">
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pr-8">
-            <DialogHeader>
-              <DialogTitle>
-                {drop.size === "fixed" ? "Fit variant" : "Size token"}
-                {several && ` ${drop.index + 1} of ${drop.items.length}`}
-              </DialogTitle>
-              <DialogDescription>
-                {drop.size === "fixed"
-                  ? "Pan and zoom until it sits in the token's squares."
-                  : "Pick its size, then pan and zoom until it sits in its squares."}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="flex items-center gap-2">
-              <Select
-                disabled={drop.size === "fixed"}
-                value={String(item.squares)}
-                onValueChange={(value) => setDrop((d) => setSize(d, Number(value)))}
-              >
-                <SelectTrigger size="sm" aria-label="Token size">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SIZES.map((size) => (
-                    <SelectItem key={size.label} value={String(size.squares)}>
-                      {size.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {(borders.length > 0 || onCreateBorder) && (
-                <Popover open={borderPopoverOpen} onOpenChange={setBorderPopoverOpen}>
-                  <PopoverTrigger asChild>
+      <AlignmentDialog
+        title={
+          <>
+            {drop.size === "fixed" ? "Fit variant" : "Size token"}
+            {several && ` ${drop.index + 1} of ${drop.items.length}`}
+          </>
+        }
+        description={
+          drop.size === "fixed"
+            ? "Pan and zoom until it sits in the token's squares."
+            : "Pick its size, then pan and zoom until it sits in its squares."
+        }
+        image={item.image}
+        canvasKey={drop.index}
+        fitInside={rect}
+        startCamera={startCamera}
+        previewSize={PREVIEW_PX}
+        footprint={{ rect, testId: "footprint" }}
+        grid={{ corner: rect, squarePx: PREVIEW_SQUARE_PX, testId: "sizing-grid" }}
+        error={error}
+        busy={baking}
+        confirmLabel={isLastToken(drop) ? (fits ? "Save" : "Import") : "Next"}
+        onSkip={canSkip(drop) ? () => void step(null, true) : undefined}
+        onConfirm={(camera) => void step(camera, false)}
+        onCancel={onCancel}
+        headerControls={
+          <div className="flex items-center gap-2">
+            <Select
+              disabled={drop.size === "fixed"}
+              value={String(item.squares)}
+              onValueChange={(value) => setDrop((d) => setSize(d, Number(value)))}
+            >
+              <SelectTrigger size="sm" aria-label="Token size">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SIZES.map((size) => (
+                  <SelectItem key={size.label} value={String(size.squares)}>
+                    {size.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {(borders.length > 0 || onCreateBorder) && (
+              <Popover open={borderPopoverOpen} onOpenChange={setBorderPopoverOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label="Token border"
+                    className="gap-1.5"
+                  >
+                    {activeBorder ? (
+                      <>
+                        <Image
+                          src={borderThumbUrl(activeBorder.imageId)}
+                          alt=""
+                          width={16}
+                          height={16}
+                          unoptimized
+                          className="size-4 shrink-0 rounded-xs object-contain"
+                        />
+                        <span className="max-w-28 truncate">{activeBorder.name || "Untitled border"}</span>
+                      </>
+                    ) : (
+                      <span>No border</span>
+                    )}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-56 p-1.5">
+                  <div className="flex flex-col gap-0.5">
                     <Button
                       type="button"
-                      variant="outline"
+                      variant={activeBorderId === null ? "secondary" : "ghost"}
                       size="sm"
-                      aria-label="Token border"
-                      className="gap-1.5"
+                      className="w-full justify-start"
+                      onClick={() => {
+                        setPendingBorderImageId(null);
+                        setDrop((d) => setBorder(d, null));
+                        if (borders.length > 0) setMruBorderId(null);
+                        setBorderPopoverOpen(false);
+                      }}
                     >
-                      {activeBorder ? (
-                        <>
-                          <Image
-                            src={borderThumbUrl(activeBorder.imageId)}
-                            alt=""
-                            width={16}
-                            height={16}
-                            unoptimized
-                            className="size-4 shrink-0 rounded-xs object-contain"
-                          />
-                          <span className="max-w-28 truncate">{activeBorder.name || "Untitled border"}</span>
-                        </>
-                      ) : (
-                        <span>No border</span>
-                      )}
+                      None
                     </Button>
-                  </PopoverTrigger>
-                  <PopoverContent align="end" className="w-56 p-1.5">
-                    <div className="flex flex-col gap-0.5">
+                    {borders.map((border) => (
                       <Button
+                        key={border.id}
                         type="button"
-                        variant={activeBorderId === null ? "secondary" : "ghost"}
+                        variant={activeBorderId === border.id ? "secondary" : "ghost"}
                         size="sm"
-                        className="w-full justify-start"
+                        className="w-full justify-start gap-2"
                         onClick={() => {
                           setPendingBorderImageId(null);
-                          setDrop((d) => setBorder(d, null));
-                          if (borders.length > 0) setMruBorderId(null);
+                          setDrop((d) => setBorder(d, border.id));
+                          setMruBorderId(border.id);
                           setBorderPopoverOpen(false);
                         }}
                       >
-                        None
+                        <Image
+                          src={borderThumbUrl(border.imageId)}
+                          alt=""
+                          width={20}
+                          height={20}
+                          unoptimized
+                          className="size-5 shrink-0 rounded-xs object-contain"
+                        />
+                        <span className="truncate">{border.name || "Untitled border"}</span>
                       </Button>
-                      {borders.map((border) => (
-                        <Button
-                          key={border.id}
-                          type="button"
-                          variant={activeBorderId === border.id ? "secondary" : "ghost"}
-                          size="sm"
-                          className="w-full justify-start gap-2"
-                          onClick={() => {
-                            setPendingBorderImageId(null);
-                            setDrop((d) => setBorder(d, border.id));
-                            setMruBorderId(border.id);
-                            setBorderPopoverOpen(false);
-                          }}
-                        >
-                          <Image
-                            src={borderThumbUrl(border.imageId)}
-                            alt=""
-                            width={20}
-                            height={20}
-                            unoptimized
-                            className="size-5 shrink-0 rounded-xs object-contain"
-                          />
-                          <span className="truncate">{border.name || "Untitled border"}</span>
-                        </Button>
-                      ))}
-                      {onCreateBorder && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={uploadingBorder}
-                          className="mt-1 w-full justify-start gap-1.5 border-t border-border pt-1.5"
-                          onClick={() => {
-                            setBorderPopoverOpen(false);
-                            borderFileInputRef.current?.click();
-                          }}
-                        >
-                          <PlusIcon className="size-3.5" />
-                          Add border
-                        </Button>
-                      )}
-                    </div>
-                  </PopoverContent>
-                </Popover>
-              )}
-              {onCreateBorder && (
-                <input
-                  ref={borderFileInputRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  aria-label="Upload border image"
-                  className="hidden"
-                  onChange={(event) => void handleBorderFileChange(event)}
-                />
-              )}
-            </div>
-          </div>
-          <div className="relative mx-auto overflow-hidden rounded-md" style={{ width: PREVIEW_PX, height: PREVIEW_PX }}>
-            <MapCanvas
-              key={drop.index}
-              image={item.image}
-              fitInside={rect}
-              startCamera={startCamera}
-              zoomControls
-              onCameraChange={onCamera}
-            />
-            {activeBorder && (
-              <Image
-                src={borderImageUrl(activeBorder.imageId)}
-                alt=""
-                width={Math.max(1, Math.round(overlayRect.width))}
-                height={Math.max(1, Math.round(overlayRect.height))}
-                unoptimized
-                data-testid="border-preview"
-                className="pointer-events-none absolute max-w-none"
-                style={{
-                  left: overlayRect.x,
-                  top: overlayRect.y,
-                  width: overlayRect.width,
-                  height: overlayRect.height,
-                }}
-                onLoad={(event) => {
-                  const { naturalWidth, naturalHeight } = event.currentTarget;
-                  if (naturalWidth > 0 && naturalHeight > 0) {
-                    setBorderSizes((prev) => ({
-                      ...prev,
-                      [activeBorder.imageId]: { width: naturalWidth, height: naturalHeight },
-                    }));
-                  }
-                }}
+                    ))}
+                    {onCreateBorder && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={uploadingBorder}
+                        className="mt-1 w-full justify-start gap-1.5 border-t border-border pt-1.5"
+                        onClick={() => {
+                          setBorderPopoverOpen(false);
+                          borderFileInputRef.current?.click();
+                        }}
+                      >
+                        <PlusIcon className="size-3.5" />
+                        Add border
+                      </Button>
+                    )}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+            {onCreateBorder && (
+              <input
+                ref={borderFileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                aria-label="Upload border image"
+                className="hidden"
+                onChange={(event) => void handleBorderFileChange(event)}
               />
             )}
-            <div
-              aria-hidden
-              data-testid="footprint"
-              className="pointer-events-none absolute outline-2 -outline-offset-1 outline-primary outline-solid"
+          </div>
+        }
+        previewOverlay={
+          activeBorder ? (
+            <Image
+              src={borderImageUrl(activeBorder.imageId)}
+              alt=""
+              width={Math.max(1, Math.round(overlayRect.width))}
+              height={Math.max(1, Math.round(overlayRect.height))}
+              unoptimized
+              data-testid="border-preview"
+              className="pointer-events-none absolute max-w-none"
               style={{
-                left: rect.x,
-                top: rect.y,
-                width: rect.width,
-                height: rect.height,
-                boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.3)",
+                left: overlayRect.x,
+                top: overlayRect.y,
+                width: overlayRect.width,
+                height: overlayRect.height,
+              }}
+              onLoad={(event) => {
+                const { naturalWidth, naturalHeight } = event.currentTarget;
+                if (naturalWidth > 0 && naturalHeight > 0) {
+                  setBorderSizes((prev) => ({
+                    ...prev,
+                    [activeBorder.imageId]: { width: naturalWidth, height: naturalHeight },
+                  }));
+                }
               }}
             />
-            <div
-              aria-hidden
-              data-testid="sizing-grid"
-              className="pointer-events-none absolute inset-0"
-              style={gridOverlay(rect, PREVIEW_SQUARE_PX)}
-            />
-          </div>
-          {drop.size !== "fixed" && (
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="token-name">Name</Label>
-                <Input
-                  id="token-name"
-                  aria-label="Token name"
-                  value={currentName}
-                  maxLength={MAX_ASSET_NAME_CHARS}
-                  placeholder="Untitled token"
-                  onChange={(event) =>
-                    setNames((prev) => {
-                      const next = [...prev];
-                      next[nameIndex] = event.target.value;
-                      return next;
-                    })
-                  }
-                />
-              </div>
-              <CollectionPicker value={collections} suggestions={suggestions} onChange={setCollections} />
+          ) : null
+        }
+      >
+        {drop.size !== "fixed" && (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="token-name">Name</Label>
+              <Input
+                id="token-name"
+                aria-label="Token name"
+                value={currentName}
+                maxLength={MAX_ASSET_NAME_CHARS}
+                placeholder="Untitled token"
+                onChange={(event) =>
+                  setNames((prev) => {
+                    const next = [...prev];
+                    next[nameIndex] = event.target.value;
+                    return next;
+                  })
+                }
+              />
             </div>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <DialogFooter>
-            <Button variant="outline" disabled={baking} onClick={onCancel}>
-              Cancel
-            </Button>
-            {canSkip(drop) && (
-              <Button variant="outline" disabled={baking} onClick={() => void step(true)}>
-                Skip
-              </Button>
-            )}
-            <Button disabled={!loaded || baking} onClick={() => void step(false)}>
-              {isLastToken(drop) ? (fits ? "Save" : "Import") : "Next"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <CollectionPicker value={collections} suggestions={suggestions} onChange={setCollections} />
+          </div>
+        )}
+      </AlignmentDialog>
       {pendingBorderUpload && (
         <BorderDialog
           image={pendingBorderUpload.image}

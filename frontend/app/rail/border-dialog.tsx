@@ -2,24 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 import { alignedTransform, cameraFor } from "../map/align";
+import { AlignmentDialog } from "../map/alignment-dialog";
 import { type Camera } from "../map/camera";
 import { type Matrix } from "../map/grid";
-import { gridOverlay } from "../map/grid-overlay";
-import { MapCanvas } from "../map/map-canvas";
 import { type BorderMaskMode } from "../room/types";
 import { MAX_ASSET_NAME_CHARS } from "./assets";
 import { DEFAULT_BAKE_MAX_DIM, bakeBorder, deriveFloodFillMask } from "./borders";
@@ -121,7 +111,6 @@ export function BorderDialog({
 }: Props) {
   const [name, setName] = useState(initialName);
   const [maskMode, setMaskMode] = useState<BorderMaskMode>(initialMaskMode);
-  const [loaded, setLoaded] = useState(false);
   const [baking, setBaking] = useState(false);
   const [bakeError, setBakeError] = useState<string | null>(null);
 
@@ -194,15 +183,14 @@ export function BorderDialog({
   const onCameraChange = useCallback(
     (next: Camera) => {
       camera.current = next;
-      setLoaded(true);
       drawMaskPreview();
     },
     [drawMaskPreview],
   );
 
-  const handleConfirm = async () => {
-    if (!camera.current || baking || busy) return;
-    const sourceTransform = alignedTransform(camera.current, BORDER_PREVIEW_SQUARE_PX, BORDER_FOOTPRINT_RECT);
+  const handleConfirm = async (cam: Camera) => {
+    if (baking || busy) return;
+    const sourceTransform = alignedTransform(cam, BORDER_PREVIEW_SQUARE_PX, BORDER_FOOTPRINT_RECT);
     setBaking(true);
     setBakeError(null);
     try {
@@ -225,88 +213,53 @@ export function BorderDialog({
   const displayError = error ?? bakeError;
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onCancel()}>
-      <DialogContent className="w-auto max-w-none sm:max-w-none">
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pr-8">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit border" : "Align border"}</DialogTitle>
-            <DialogDescription>
-              Pan and zoom until the border sits on its square, then choose how to mask the portrait.
-            </DialogDescription>
-          </DialogHeader>
-          <Select value={maskMode} onValueChange={(value) => setMaskMode(value as BorderMaskMode)}>
-            <SelectTrigger size="sm" aria-label="Mask mode">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="flood">Auto mask</SelectItem>
-              <SelectItem value="circle">Circle mask</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="relative mx-auto overflow-hidden rounded-md" style={{ width: PREVIEW_PX, height: PREVIEW_PX }}>
-          <MapCanvas
-            image={image}
-            fitInside={BORDER_FOOTPRINT_RECT}
-            startCamera={startCamera}
-            zoomControls
-            onCameraChange={onCameraChange}
-          />
-          <canvas
-            ref={previewCanvasRef}
-            data-testid="mask-preview"
-            width={PREVIEW_PX}
-            height={PREVIEW_PX}
-            className="pointer-events-none absolute inset-0"
-          />
-          <div
-            aria-hidden
-            data-testid="border-footprint"
-            className="pointer-events-none absolute outline-2 -outline-offset-1 outline-primary outline-solid"
-            style={{
-              left: BORDER_FOOTPRINT_RECT.x,
-              top: BORDER_FOOTPRINT_RECT.y,
-              width: BORDER_FOOTPRINT_RECT.width,
-              height: BORDER_FOOTPRINT_RECT.height,
-              boxShadow: "0 0 0 9999px rgb(0 0 0 / 0.3)",
-            }}
-          />
-          <div
-            aria-hidden
-            data-testid="border-sizing-grid"
-            className="pointer-events-none absolute inset-0"
-            style={gridOverlay(BORDER_FOOTPRINT_RECT, BORDER_PREVIEW_SQUARE_PX)}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="border-name">Name</Label>
-          <Input
-            id="border-name"
-            aria-label="Border name"
-            value={name}
-            maxLength={MAX_ASSET_NAME_CHARS}
-            placeholder="Untitled border"
-            onChange={(event) => setName(event.target.value)}
-          />
-        </div>
-
-        {displayError && (
-          <p role="alert" className="rounded-md bg-destructive/15 px-3 py-2 text-sm text-destructive">
-            {displayError}
-          </p>
-        )}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button disabled={!loaded || baking || busy} onClick={handleConfirm}>
-            {editing ? "Save" : "Import"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <AlignmentDialog
+      title={editing ? "Edit border" : "Align border"}
+      description="Pan and zoom until the border sits on its square, then choose how to mask the portrait."
+      image={image}
+      fitInside={BORDER_FOOTPRINT_RECT}
+      startCamera={startCamera}
+      previewSize={PREVIEW_PX}
+      footprint={{ rect: BORDER_FOOTPRINT_RECT, testId: "border-footprint" }}
+      grid={{ corner: BORDER_FOOTPRINT_RECT, squarePx: BORDER_PREVIEW_SQUARE_PX, testId: "border-sizing-grid" }}
+      error={displayError}
+      busy={baking || busy}
+      confirmLabel={editing ? "Save" : "Import"}
+      onCameraChange={onCameraChange}
+      onConfirm={(cam) => void handleConfirm(cam)}
+      onCancel={onCancel}
+      headerControls={
+        <Select value={maskMode} onValueChange={(value) => setMaskMode(value as BorderMaskMode)}>
+          <SelectTrigger size="sm" aria-label="Mask mode">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="flood">Auto mask</SelectItem>
+            <SelectItem value="circle">Circle mask</SelectItem>
+          </SelectContent>
+        </Select>
+      }
+      previewOverlay={
+        <canvas
+          ref={previewCanvasRef}
+          data-testid="mask-preview"
+          width={PREVIEW_PX}
+          height={PREVIEW_PX}
+          className="pointer-events-none absolute inset-0"
+        />
+      }
+    >
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="border-name">Name</Label>
+        <Input
+          id="border-name"
+          aria-label="Border name"
+          value={name}
+          maxLength={MAX_ASSET_NAME_CHARS}
+          placeholder="Untitled border"
+          onChange={(event) => setName(event.target.value)}
+        />
+      </div>
+    </AlignmentDialog>
   );
 }
