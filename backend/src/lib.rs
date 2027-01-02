@@ -1,5 +1,5 @@
 use std::{
-    env, fs,
+    env, fs, io,
     path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
@@ -32,7 +32,7 @@ use images::Kind;
 use metrics::Metrics;
 use room::Room;
 
-pub use room::OpenError;
+pub use room::{DEFAULT_LEAVE_GRACE, OpenError};
 
 pub mod proto {
     include!(concat!(env!("OUT_DIR"), "/mavtt.v1.rs"));
@@ -42,12 +42,54 @@ pub const MAX_MAP_BYTES: usize = 50 * 1024 * 1024;
 
 pub const MAX_TOKEN_BYTES: usize = 10 * 1024 * 1024;
 
+pub const DEFAULT_WS_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+pub const DEFAULT_WS_CHAOS_DROP_INTERVAL: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Clone, Copy, Debug)]
+pub struct WsConfig {
+    pub idle_timeout: Duration,
+    pub chaos_drop_interval: Duration,
+}
+
+impl Default for WsConfig {
+    fn default() -> Self {
+        Self {
+            idle_timeout: DEFAULT_WS_IDLE_TIMEOUT,
+            chaos_drop_interval: DEFAULT_WS_CHAOS_DROP_INTERVAL,
+        }
+    }
+}
+
+/// Parses a duration environment variable, falling back to `default` when unset.
+pub fn parse_duration_env(name: &str, default: Duration) -> io::Result<Duration> {
+    match env::var(name) {
+        Ok(raw) => parse_duration(&raw)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("{name}: {e}"))),
+        Err(env::VarError::NotPresent) => Ok(default),
+        Err(e) => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{name}: {e}"),
+        )),
+    }
+}
+
+pub fn parse_duration(raw: &str) -> Result<Duration, String> {
+    let duration = humantime::parse_duration(raw.trim()).map_err(|e| e.to_string())?;
+    if duration.is_zero() {
+        Err("must be greater than zero".to_owned())
+    } else {
+        Ok(duration)
+    }
+}
+
 #[derive(Clone)]
 struct AppState {
     room: Arc<Room>,
     estimator: Option<Arc<GridEstimator>>,
     metrics: Metrics,
     data_dir: PathBuf,
+    ws: WsConfig,
 }
 
 impl axum::extract::FromRef<AppState> for Arc<Room> {
@@ -59,6 +101,12 @@ impl axum::extract::FromRef<AppState> for Arc<Room> {
 impl axum::extract::FromRef<AppState> for Metrics {
     fn from_ref(state: &AppState) -> Self {
         state.metrics.clone()
+    }
+}
+
+impl axum::extract::FromRef<AppState> for WsConfig {
+    fn from_ref(state: &AppState) -> Self {
+        state.ws
     }
 }
 
@@ -80,13 +128,27 @@ pub fn app(
     static_dir: impl AsRef<Path>,
     data_dir: impl AsRef<Path>,
 ) -> Result<(Router, Shutdown), OpenError> {
-    app_with_leave_grace(static_dir, data_dir, room::DEFAULT_LEAVE_GRACE)
+    app_with_config(
+        static_dir,
+        data_dir,
+        room::DEFAULT_LEAVE_GRACE,
+        WsConfig::default(),
+    )
 }
 
 pub fn app_with_leave_grace(
     static_dir: impl AsRef<Path>,
     data_dir: impl AsRef<Path>,
     leave_grace: Duration,
+) -> Result<(Router, Shutdown), OpenError> {
+    app_with_config(static_dir, data_dir, leave_grace, WsConfig::default())
+}
+
+pub fn app_with_config(
+    static_dir: impl AsRef<Path>,
+    data_dir: impl AsRef<Path>,
+    leave_grace: Duration,
+    ws: WsConfig,
 ) -> Result<(Router, Shutdown), OpenError> {
     let metrics = Metrics::new().map_err(OpenError::Metrics)?;
     let (room, saver) = Room::open(data_dir.as_ref(), leave_grace, metrics.clone())?;
@@ -100,6 +162,7 @@ pub fn app_with_leave_grace(
         estimator,
         metrics: metrics.clone(),
         data_dir: data_dir.as_ref().to_path_buf(),
+        ws,
     };
     let router = Router::new()
         .route("/healthz", get(healthz))
@@ -430,4 +493,39 @@ pub(crate) fn parse_hex(text: &str) -> Option<[u8; 32]> {
         *byte = nibble(pair[0])? << 4 | nibble(pair[1])?;
     }
     Some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_duration_accepts_positive_humantime_durations() {
+        assert_eq!(parse_duration("15m").unwrap(), Duration::from_secs(15 * 60));
+        assert_eq!(parse_duration(" 60s ").unwrap(), Duration::from_secs(60));
+        assert_eq!(parse_duration("500ms").unwrap(), Duration::from_millis(500));
+        assert_eq!(
+            parse_duration("1h 30m").unwrap(),
+            Duration::from_secs(90 * 60)
+        );
+    }
+
+    #[test]
+    fn parse_duration_rejects_empty_zero_and_invalid_inputs() {
+        for invalid in [
+            "",
+            "   ",
+            "0",
+            "0s",
+            "0m",
+            "off",
+            "abc",
+            "-5s",
+            "900",
+            "m",
+            "999999999999999999h",
+        ] {
+            assert!(parse_duration(invalid).is_err(), "{invalid}");
+        }
+    }
 }

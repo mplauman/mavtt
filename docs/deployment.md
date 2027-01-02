@@ -6,16 +6,23 @@
 
 ## Container contract
 
-| Setting      | Default                   |
-| ------------ | ------------------------- |
-| `PORT`       | `8080`                    |
-| `STATIC_DIR` | `/app/static`             |
-| `DATA_DIR`   | `/data`                   |
-| `MODELS_DIR` | `/models`                 |
-| User         | `root` (`0:0`)            |
+| Setting                  | Default       |
+| ------------------------ | ------------- |
+| `PORT`                   | `8080`        |
+| `STATIC_DIR`             | `/app/static` |
+| `DATA_DIR`               | `/data`       |
+| `MODELS_DIR`             | `/models`     |
+| `WS_IDLE_TIMEOUT`        | `15m`         |
+| `WS_CHAOS_DROP_INTERVAL` | `30m`         |
+| User                     | `root` (`0:0`) |
 
 No database, external services, or secrets are required. `MODELS_DIR` is
 optional; see [Models](#models) for the bundle layout.
+
+`WS_IDLE_TIMEOUT` closes inactive `/api/ws` connections with close code `4000`
+(`"idle"`), and `WS_CHAOS_DROP_INTERVAL` periodically drops connections with a
+normal close so client reconnects stay exercised. When set, both require a
+positive human-readable duration (`15m`, `60s`, `500ms`, `1h 30m`).
 
 ## Models
 

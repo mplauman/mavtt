@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "matched-path", "tokio", "ws"] }
+humantime = { version = "2.4.0", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 opentelemetry = { version = "0.33.1", default-features = false, features = ["metrics"] }
 opentelemetry-prometheus = { version = "0.33.1", default-features = false }

@@ -9,28 +9,6 @@ A triaged list of planned and recently finished features, listed in the order
 they will be shipped. Each entry states its outcome, the involved work, and the
 decisions it needs before the work starts.
 
-- [x] **Hidden placed tokens**
-  - Outcome: placed tokens on a scene can be toggled `hidden` from an
-    overlay hide/show icon (`Eye`/`EyeOff`) over the token in `"gm"` view (like
-    the hover/focus actions on tiles in `AssetRail`); `"player"` view omits
-    hidden tokens and ignores them for hit-testing, while `"gm"` view renders
-    them faded
-  - Work: add `bool hidden` to `PlacedToken` and `SetTokensHidden` /
-    `TokensHiddenChanged` (bumping `PROTOCOL_VERSION_CURRENT`) in
-    `proto/mavtt/v1/room.proto` (reused by `StoredScene` in `store.proto`);
-    validate, persist, and broadcast in `backend/src/room.rs` and `ws.rs`;
-    update `MapView`, `MapCanvas`, and `room.ts` so `"player"` view omits
-    `hidden` tokens from `DrawnToken[]` and hit-testing/marquee selection,
-    while `"gm"` view draws them faded and shows a screen-space `Eye`/`EyeOff`
-    overlay `Button` on hover/selection (anchored via `mapToScreen` so it stays
-    crisp at any zoom); add Rust + frontend tests and update
-    `docs/architecture.md` and `docs/design-language.md`
-  - Decisions: local honour-system hiding (scene state still sent to everyone);
-    placed tokens drop visible by default (toggle hidden afterward or place
-    under fog); show the `Eye`/`EyeOff` action on hover and/or selection
-    (keeping a crisp HTML overlay button vs. PixiJS graphics, and handling
-    small zoomed-out tokens); whether multi-selection or a hotkey (`H`) toggles
-    all selected tokens, and whether `hidden` toggles belong in `undo.ts`
 - [x] **Brush-based fog of war (strokes without baking)**
   - Outcome: in `"gm"` view, a `Fog` paintbrush tool in `ToolDock` lets you
     scribble and erase freehand fog around fine map details with live,
@@ -74,27 +52,28 @@ decisions it needs before the work starts.
   - Decisions: separate `/assets/` URL keeping `AssetRail` intact on `/`;
     photo-library gallery with Google Photos click-to-edit vs. selection mode;
     non-blocking bulk uploads (`1×1` auto-fit tokens, ML-estimated maps)
-- [ ] **Inactive WebSocket timeout (`WS_IDLE_TIMEOUT`)**
+- [x] **Inactive WebSocket timeout (`WS_IDLE_TIMEOUT`)**
   - Outcome: idle `/api/ws` connections close after `WS_IDLE_TIMEOUT`, while
     active foreground tabs stay open via an activity-gated keepalive; timed-out
     tabs stop reconnecting and display a reload message, dropping AFK and
     overnight tabs from `PartyPill` so scale-to-zero hosts can sleep
   - Work: add a `Keepalive` `ClientMessage` in `proto/mavtt/v1/room.proto`
-    (bumping `PROTOCOL_VERSION_CURRENT`); parse optional `WS_IDLE_TIMEOUT`
-    (disabled by default) and optional `WS_CHAOS_DROP_INTERVAL` (disabled by
-    default, for exercising client reconnects) in `backend/src/main.rs` and
-    `lib.rs`; reset a per-connection timer on incoming `ClientMessage` frames
-    in `ws.rs`, closing with `4000` / `"idle"` on expiry and recording idle
-    closes in `metrics.rs`; in `frontend/app/room/transport.ts` and `types.ts`,
-    send periodic keepalives only when `document.visibilityState === "visible"`
-    and recent local input occurred, add an `"idle"` `RoomStatus` that calls
-    `stop()` without reconnecting, and show a reload prompt in `RoomView` and
-    `AssetManager`; add backend/frontend tests and update `docs/`
+    (bumping `PROTOCOL_VERSION_CURRENT`); parse `WS_IDLE_TIMEOUT` (`15m`
+    default) and `WS_CHAOS_DROP_INTERVAL` (`30m` default, for exercising client
+    reconnects) with `humantime` in `backend/src/main.rs` and `lib.rs`; reset
+    a per-connection timer on incoming `ClientMessage` frames in `ws.rs`,
+    closing with `4000` / `"idle"` on expiry and recording idle closes in
+    `metrics.rs`; in `frontend/app/room/transport.ts` and `types.ts`, send
+    periodic keepalives (`60s`) only when `document.visibilityState ===
+    "visible"` and recent local input occurred (`5m` window), add an `"idle"`
+    `RoomStatus` that calls `stop()` without reconnecting, and show a reload
+    prompt in `RoomView` and `AssetManager`; add backend/frontend tests and
+    update `docs/`
   - Decisions: settled in
     [cloud hosting and control plane](../docs/decisions/2027-01-01-cloud-hosting-and-controlplane.md)
-    (`WS_IDLE_TIMEOUT` disabled by default for self-hosted, `4000` / `"idle"`
-    close code, optional chaos WS drops); use sensible documented defaults when
-    enabled (e.g. `15m` idle timeout, `60s` keepalive, `5m` activity window)
+    (`4000` / `"idle"` close code, chaos WS drops, default-enabled `15m` idle
+    timeout and `30m` chaos drop interval with `60s` keepalive / `5m` activity
+    window)
 - [ ] **Per-room object storage for images & `room.redb` sync**
   - Outcome: hosted `mavtt` writes zero image bytes to container `tmpfs`,
     redirects image and thumbnail reads to R2 after `room.holds_image(...)`

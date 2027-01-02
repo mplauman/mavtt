@@ -4,7 +4,7 @@ package mavtt.v1;
 
 enum ProtocolVersion {
   PROTOCOL_VERSION_UNSPECIFIED = 0;
-  PROTOCOL_VERSION_CURRENT = 20;
+  PROTOCOL_VERSION_CURRENT = 21;
 }
 
 message ServerMessage {
@@ -260,8 +260,11 @@ message ClientMessage {
     CreateBorder create_border = 26;
     UpdateBorder update_border = 27;
     DeleteBorder delete_border = 28;
+    Keepalive keepalive = 29;
   }
 }
+
+message Keepalive {}
 
 message MapUploaded {
   MapRef map = 1;

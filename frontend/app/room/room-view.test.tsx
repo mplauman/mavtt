@@ -230,6 +230,16 @@ test("shows when it is reconnecting", () => {
   expect(screen.queryByText("Reconnecting…")).not.toBeInTheDocument();
 });
 
+test("shows an idle notice with a clickable reload button even before joining", () => {
+  const reload = vi.fn();
+  render(<RoomView reload={reload} />);
+  roomSays((r) => r.onStatus("idle"));
+
+  expect(screen.getByRole("alert")).toHaveTextContent(/inactivity/i);
+  fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
 test("disconnects when unmounted", () => {
   const { unmount } = render(<RoomView />);
   unmount();

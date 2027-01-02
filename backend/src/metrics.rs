@@ -28,6 +28,7 @@ struct MetricsInner {
     ws_messages_in: Counter<u64>,
     ws_messages_out: Counter<u64>,
     ws_lagged: Counter<u64>,
+    ws_idle_closes: Counter<u64>,
     room_save_duration: Histogram<f64>,
     room_save_errors: Counter<u64>,
     image_upload_bytes: Histogram<u64>,
@@ -75,6 +76,10 @@ impl Metrics {
             .u64_counter("mavtt.ws.lagged")
             .with_description("WebSocket broadcast lag resyncs")
             .build();
+        let ws_idle_closes = meter
+            .u64_counter("mavtt.ws.idle.closes")
+            .with_description("WebSocket connections closed due to inactivity")
+            .build();
         let room_save_duration = meter
             .f64_histogram("mavtt.room.save.duration")
             .with_description("Room persistence save duration")
@@ -115,6 +120,7 @@ impl Metrics {
                 ws_messages_in,
                 ws_messages_out,
                 ws_lagged,
+                ws_idle_closes,
                 room_save_duration,
                 room_save_errors,
                 image_upload_bytes,
@@ -227,6 +233,10 @@ impl Metrics {
 
     pub fn record_ws_lagged(&self) {
         self.inner.ws_lagged.add(1, &[]);
+    }
+
+    pub fn record_ws_idle_close(&self) {
+        self.inner.ws_idle_closes.add(1, &[]);
     }
 
     pub fn record_room_save(&self, elapsed: Duration, ok: bool) {

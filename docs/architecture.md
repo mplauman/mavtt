@@ -319,7 +319,11 @@ includes, and `Hello` and `Ripple` have 0
 numbered changes at or below the last it applied or got in a `Snapshot`, so
 changes queued before a `Join`'s `Snapshot` aren't applied twice.
 
-A client that falls behind gets a new `Snapshot`. On shutdown the server
+A client that falls behind gets a new `Snapshot`. The server resets a
+per-connection idle timer (`WS_IDLE_TIMEOUT`, `15m` by default) on each valid
+`ClientMessage` (including `Keepalive`), closing inactive connections with
+`4000` / `"idle"`, and also applies `WS_CHAOS_DROP_INTERVAL` (`30m` by default)
+with a normal close to exercise reconnect handling. On shutdown the server
 closes every connection.
 
 ## Frontend
@@ -333,8 +337,12 @@ browser only. UI is built from shadcn/ui components in
 [`components/ui/`](../frontend/components/ui), styled with Tailwind
 ([decision](decisions/2026-12-12-ui-components.md)).
 
-- [`room.ts`](../frontend/app/room/room.ts) keeps a WebSocket open to the
-  room, reconnecting with backoff, joins with the player's name, sends
+- [`room.ts`](../frontend/app/room/room.ts) (via
+  [`transport.ts`](../frontend/app/room/transport.ts)) keeps a WebSocket open to the
+  room, reconnecting with backoff (stopping without reconnecting on close code
+  `4000` / `"idle"`, and sending `Keepalive` every `60s` only while
+  `document.visibilityState === "visible"` and local input occurred within the
+  last `5m`), joins with the player's name, sends
   ripples, grid changes, new scenes (from a map by its name, too), scene
   switches, new tokens, token, scene and map collection updates,
   placements of random variants and moves, removes tokens, hides or shows placed tokens, resizes and
@@ -354,7 +362,8 @@ browser only. UI is built from shadcn/ui components in
   ([decision](decisions/2026-12-18-local-grid-toggle.md)). `Ctrl`/`Cmd`+`Z` undoes this page's last token
   placement, move or delete and `Shift`+`Ctrl`/`Cmd`+`Z` redoes it, as the Tool Dock's buttons do
   ([decision](decisions/2026-12-17-undo.md)). It shows
-  "Reconnecting…" while disconnected; if the server speaks a different
+  "Reconnecting…" while disconnected, a reload prompt when closed for
+  inactivity, and if the server speaks a different
   protocol version it reloads the page once, then asks for a manual refresh
 - [`undo.ts`](../frontend/app/room/undo.ts) holds the undo and redo stacks,
   one step per placement, drag or delete, each stopping at a token someone else has
@@ -407,7 +416,8 @@ browser only. UI is built from shadcn/ui components in
   click-to-inspect vs. checkbox/Shift-click multi-selection, bulk collection
   updates, bulk token resizing, bulk deletion, and per-item editing in
   [`AssetDetailDialog`](../frontend/app/assets/asset-detail-dialog.tsx),
-  `AlignDialog`, `TokenDialog`, and `BorderDialog`
+  `AlignDialog`, `TokenDialog`, and `BorderDialog`, and shows reconnecting,
+  inactivity reload, and protocol-mismatch banners
 - [`TokenDialog`](../frontend/app/rail/token-dialog.tsx) steps through new
   token images (Next, Skip, Confirm on the last, Cancel aborts all; Next and
   Confirm wait for the preview to load): edit each token's guessed name, pick a

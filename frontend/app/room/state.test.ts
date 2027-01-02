@@ -14,7 +14,12 @@ import {
   VariantSchema,
 } from "../../gen/mavtt/v1/room_pb";
 import { applyServerMessage, createInitialState, replayOutcome } from "./state";
-import { createTransport } from "./transport";
+import {
+  ACTIVITY_WINDOW_MS,
+  IDLE_CLOSE_CODE,
+  KEEPALIVE_INTERVAL_MS,
+  createTransport,
+} from "./transport";
 import { EMPTY, record, recordFogStroke, undo } from "./undo";
 
 const sceneWithPlaced = (id = BigInt(1)) =>
@@ -342,4 +347,65 @@ test("applyServerMessage populates variant border and source fields when present
       collections: [],
     },
   ]);
+});
+
+test("transport sends keepalives only while visible and recently active", () => {
+  let visibility: DocumentVisibilityState = "visible";
+  const visibilitySpy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+
+  const transport = createTransport("ws://example/ws", {
+    onGreeted: vi.fn(),
+    onMessage: vi.fn(),
+    onStatus: vi.fn(),
+    onIncompatible: vi.fn(),
+  });
+  const socket = FakeSocket.latest();
+  socket.receive({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT } });
+
+  // Visible + freshly opened: sends periodic keepalives within the activity window.
+  vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS);
+  expect(socket.keepalives).toBe(1);
+
+  // Hidden tab suppresses keepalives even with recent local input.
+  visibility = "hidden";
+  window.dispatchEvent(new Event("pointerdown"));
+  vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS);
+  expect(socket.keepalives).toBe(1);
+
+  // Becoming visible again within the activity window resumes keepalives.
+  visibility = "visible";
+  vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS);
+  expect(socket.keepalives).toBe(2);
+
+  // Going past the activity window stops keepalives until new input arrives.
+  vi.advanceTimersByTime(ACTIVITY_WINDOW_MS);
+  const countAtIdle = socket.keepalives;
+  vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS * 2);
+  expect(socket.keepalives).toBe(countAtIdle);
+
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+  vi.advanceTimersByTime(KEEPALIVE_INTERVAL_MS);
+  expect(socket.keepalives).toBe(countAtIdle + 1);
+
+  transport.stop();
+  visibilitySpy.mockRestore();
+});
+
+test("transport stops reconnecting and reports idle on close code 4000", () => {
+  const onStatus = vi.fn();
+  createTransport("ws://example/ws", {
+    onGreeted: vi.fn(),
+    onMessage: vi.fn(),
+    onStatus,
+    onIncompatible: vi.fn(),
+  });
+
+  const socket = FakeSocket.latest();
+  socket.receive({ case: "hello", value: { protocolVersion: ProtocolVersion.CURRENT } });
+  socket.drop(IDLE_CLOSE_CODE, "idle");
+
+  expect(onStatus).toHaveBeenLastCalledWith("idle");
+  expect(socket.closed).toBe(true);
+  vi.runAllTimers();
+  expect(FakeSocket.all).toHaveLength(1);
 });

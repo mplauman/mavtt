@@ -194,7 +194,19 @@ export function RoomView({ reload = reloadPage }: Props) {
           )}
         </div>
       </div>
-      <NamePrompt onName={session.join} />
+      {session.status !== "idle" && <NamePrompt onName={session.join} />}
+      {session.status === "idle" && (
+        <div className="pointer-events-none fixed inset-0">
+          <Notice alert interactive>
+            <span className="flex flex-wrap items-center gap-3">
+              <span>Disconnected due to inactivity.</span>
+              <Button size="xs" variant="outline" onClick={reload}>
+                Reload
+              </Button>
+            </span>
+          </Notice>
+        </div>
+      )}
     </>
   );
 }

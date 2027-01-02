@@ -4,8 +4,8 @@ use axum::{Router, http::StatusCode};
 use mavtt::proto::{
     AddFogStroke, AddVariants, BorderAsset, BorderUploaded, ClientMessage, CreateBorder,
     CreateScene, CreateToken, DeleteBorder, DeleteMap, DeleteScene, DeleteToken, Grid, GridChanged,
-    Hello, Join, MapAdded, MapAsset, MapRef, MapUploaded, Move, MoveTokens, NewVariant, PlaceToken,
-    PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Pull, RemoveToken,
+    Hello, Join, Keepalive, MapAdded, MapAsset, MapRef, MapUploaded, Move, MoveTokens, NewVariant,
+    PlaceToken, PlacedToken, Player, PlayerJoined, PlayerLeft, ProtocolVersion, Pull, RemoveToken,
     RemoveVariant, RenameToken, ResetFog, Ripple, Scene, SceneAdded, SceneChanged, ServerMessage,
     SetCurrentScene, SetGrid, SetMapCollections, SetSceneCollections, SetTokenCollections,
     SetTokensHidden, SizeToken, Snapshot, Token, TokenAdded, TokenChanged, TokenPlaced,
@@ -28,11 +28,15 @@ pub(super) struct Server {
 
 impl Server {
     pub(super) fn start() -> Self {
-        Self::start_in(TempDir::new(), None)
+        Self::start_in(TempDir::new(), None, None)
     }
 
     pub(super) fn with_leave_grace(grace: Duration) -> Self {
-        Self::start_in(TempDir::new(), Some(grace))
+        Self::start_in(TempDir::new(), Some(grace), None)
+    }
+
+    pub(super) fn with_ws_config(leave_grace: Duration, ws: mavtt::WsConfig) -> Self {
+        Self::start_in(TempDir::new(), Some(leave_grace), Some(ws))
     }
 
     pub(super) fn restart(self) -> Self {
@@ -46,14 +50,16 @@ impl Server {
         } = self;
         drop((router, shutdown));
         drop(runtime);
-        Self::start_in(data, None)
+        Self::start_in(data, None, None)
     }
 
-    fn start_in(data: TempDir, leave_grace: Option<Duration>) -> Self {
-        let (router, shutdown) = match leave_grace {
-            Some(grace) => mavtt::app_with_leave_grace(STATIC_DIR, data.path(), grace),
-            None => mavtt::app(STATIC_DIR, data.path()),
-        }
+    fn start_in(data: TempDir, leave_grace: Option<Duration>, ws: Option<mavtt::WsConfig>) -> Self {
+        let (router, shutdown) = mavtt::app_with_config(
+            STATIC_DIR,
+            data.path(),
+            leave_grace.unwrap_or(mavtt::DEFAULT_LEAVE_GRACE),
+            ws.unwrap_or_default(),
+        )
         .unwrap();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -142,6 +148,12 @@ impl Server {
         self.runtime.block_on(send(&self.router, get(path))).status
     }
 
+    pub(super) fn metrics(&self) -> String {
+        let reply = self.runtime.block_on(send(&self.router, get("/metrics")));
+        assert_eq!(reply.status, StatusCode::OK);
+        String::from_utf8(reply.body).unwrap()
+    }
+
     pub(super) fn show(&self, bytes: &[u8]) {
         self.drop_map(bytes, &IDENTITY, false, true);
     }
@@ -166,6 +178,10 @@ impl Client {
 
     pub(super) fn join(&mut self, name: &str) {
         self.join_session(name, &[]);
+    }
+
+    pub(super) fn keepalive(&mut self) {
+        self.ask(client_message::Body::Keepalive(Keepalive {}));
     }
 
     pub(super) fn join_session(&mut self, name: &str, session_id: &[u8]) {

@@ -2,7 +2,7 @@ import type { Camera, Point } from "../map/camera";
 import type { FogPoint, FogState } from "../map/fog";
 import type { Grid, Matrix } from "../map/grid";
 
-export type RoomStatus = "connecting" | "connected" | "reconnecting";
+export type RoomStatus = "connecting" | "connected" | "reconnecting" | "idle";
 
 export type Player = { id: string; name: string };
 

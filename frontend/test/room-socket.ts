@@ -38,8 +38,9 @@ export class FakeSocket {
   static all: FakeSocket[] = [];
   binaryType = "blob";
   onmessage: ((event: { data: ArrayBuffer }) => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event?: { code?: number; reason?: string }) => void) | null = null;
   closed = false;
+  keepalives = 0;
   joins: string[] = [];
   sessions: Uint8Array[] = [];
   ripples: { x: number; y: number }[] = [];
@@ -157,6 +158,8 @@ export class FakeSocket {
       this.library.push({ case: message.body.case, ...value });
     } else if (message.body.case === "setCurrentScene") {
       this.shown.push(message.body.value.sceneId);
+    } else if (message.body.case === "keepalive") {
+      this.keepalives += 1;
     }
   }
 
@@ -165,7 +168,11 @@ export class FakeSocket {
     this.onmessage?.({ data: bytes.slice().buffer });
   }
 
-  drop() {
-    this.onclose?.();
+  drop(code = 1006, reason = "") {
+    this.onclose?.({ code, reason });
+  }
+
+  closeIdle() {
+    this.drop(4000, "idle");
   }
 }
