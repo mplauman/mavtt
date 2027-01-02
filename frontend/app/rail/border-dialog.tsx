@@ -250,6 +250,7 @@ export function BorderDialog({
             image={image}
             fitInside={BORDER_FOOTPRINT_RECT}
             startCamera={startCamera}
+            zoomControls
             onCameraChange={onCameraChange}
           />
           <canvas

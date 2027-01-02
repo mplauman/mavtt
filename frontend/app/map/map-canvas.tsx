@@ -2,6 +2,7 @@
 
 import { Application, extend } from "@pixi/react";
 import { cn } from "cn";
+import { MinusIcon, PlusIcon } from "lucide-react";
 import {
   Container,
   Graphics,
@@ -11,9 +12,13 @@ import {
 } from "pixi.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import {
   type Camera,
   FLIGHT_DURATION_MS,
+  MAX_SCALE,
+  MIN_SCALE,
   type Point,
   type Size,
   centerVoid,
@@ -25,6 +30,7 @@ import {
   screenToMap,
   wheelFactor,
   zoomAt,
+  zoomByPixel,
 } from "./camera";
 import { EMPTY_FOG, type FogState, outerFogRects } from "./fog";
 import { useFogMistFilter } from "./fog-mist";
@@ -85,6 +91,7 @@ type Props = {
   fogAlpha?: number;
   fogBrush?: { radius: number; reveal: boolean; at: Point | null } | null;
   locked?: boolean;
+  zoomControls?: boolean;
 };
 
 export function MapCanvas({
@@ -112,6 +119,7 @@ export function MapCanvas({
   fogAlpha = 1,
   fogBrush = null,
   locked = false,
+  zoomControls = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const appRef = useRef<PixiApplication | null>(null);
@@ -535,6 +543,17 @@ export function MapCanvas({
     onHover?.(null);
   };
 
+  const stepPixelZoom = (deltaPx: number) => {
+    if (!texture || locked) return;
+    flightRef.current = null;
+    const el = containerRef.current;
+    const view =
+      viewSize.width > 0 && viewSize.height > 0
+        ? viewSize
+        : { width: el?.clientWidth ?? 0, height: el?.clientHeight ?? 0 };
+    setCamera((c) => zoomByPixel(c, texture, view, deltaPx));
+  };
+
   return (
     <div
       ref={containerRef}
@@ -598,6 +617,40 @@ export function MapCanvas({
           style={{ left: rulerEnds.to.x + 12, top: rulerEnds.to.y - 12 }}
         >
           {ruler.label}
+        </div>
+      )}
+      {zoomControls && (
+        <div
+          role="group"
+          aria-label="Zoom controls"
+          className="absolute right-2 bottom-2 z-10 flex items-center gap-0.5 rounded-lg bg-popover/90 p-0.5 shadow-md ring-1 ring-foreground/10"
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerMove={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Zoom out 1px"
+            title="Zoom out 1px"
+            disabled={!texture || locked || camera.scale <= MIN_SCALE}
+            onClick={() => stepPixelZoom(-1)}
+          >
+            <MinusIcon />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Zoom in 1px"
+            title="Zoom in 1px"
+            disabled={!texture || locked || camera.scale >= MAX_SCALE}
+            onClick={() => stepPixelZoom(1)}
+          >
+            <PlusIcon />
+          </Button>
         </div>
       )}
     </div>

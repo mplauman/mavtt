@@ -40,6 +40,7 @@ vi.mock("./map-canvas", () => ({
     marquee,
     fog,
     fogBrush,
+    zoomControls,
   }: {
     image: Blob | null;
     grid?: Grid | null;
@@ -56,6 +57,7 @@ vi.mock("./map-canvas", () => ({
     crosshair?: boolean;
     fog?: FogState;
     fogBrush?: { radius: number; reveal: boolean; at: Point | null } | null;
+    zoomControls?: boolean;
   }) => {
     const main = tokens !== undefined;
     if (main)
@@ -82,6 +84,7 @@ vi.mock("./map-canvas", () => ({
         data-marquee={JSON.stringify(marquee ?? null)}
         data-fog={JSON.stringify(fog ?? null)}
         data-fog-brush={JSON.stringify(fogBrush ?? null)}
+        data-zoom-controls={zoomControls ? "true" : undefined}
       />
     );
   },
@@ -187,6 +190,8 @@ test("uploads a drop and opens the alignment dialog without sharing a scene", as
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Align map")).toBeInTheDocument();
   expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-size", "7");
+  expect(within(dialog).getByTestId("preview")).toHaveAttribute("data-zoom-controls", "true");
+  expect(screen.getByTestId("canvas")).not.toHaveAttribute("data-zoom-controls");
   expect(within(dialog).getByLabelText("Make current")).toBeChecked();
   expect(within(dialog).getByLabelText("Show grid in play")).not.toBeChecked();
   expect(within(dialog).queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();

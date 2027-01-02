@@ -693,3 +693,53 @@ test("records WebGL context loss on the Pixi canvas", async () => {
   unmount();
   vi.restoreAllMocks();
 });
+
+test("shows per-pixel zoom controls only when enabled and adjusts zoom by 1px per click", async () => {
+  const onCameraChange = vi.fn();
+  const onRipple = vi.fn();
+  const { container, rerender } = await act(async () =>
+    render(<MapCanvas image={null} onCameraChange={onCameraChange} onRipple={onRipple} />),
+  );
+  expect(screen.queryByRole("group", { name: "Zoom controls" })).not.toBeInTheDocument();
+
+  await act(async () =>
+    rerender(<MapCanvas image={null} zoomControls onCameraChange={onCameraChange} onRipple={onRipple} />),
+  );
+  const zoomIn = screen.getByRole("button", { name: "Zoom in 1px" });
+  const zoomOut = screen.getByRole("button", { name: "Zoom out 1px" });
+  expect(zoomIn).toBeDisabled();
+  expect(zoomOut).toBeDisabled();
+
+  const surface = container.firstElementChild as HTMLElement;
+  vi.spyOn(surface, "clientWidth", "get").mockReturnValue(400);
+  vi.spyOn(surface, "clientHeight", "get").mockReturnValue(400);
+  surface.setPointerCapture = vi.fn();
+
+  await act(async () => latest().onInit?.());
+  await act(async () =>
+    rerender(<MapCanvas image={new Blob(["a"])} zoomControls onCameraChange={onCameraChange} onRipple={onRipple} />),
+  );
+
+  expect(zoomIn).toBeEnabled();
+  expect(zoomOut).toBeEnabled();
+  const initial = onCameraChange.mock.calls.at(-1)?.[0];
+  expect(initial).toEqual({ x: 150, y: 150, scale: 1 });
+
+  // FakeTexture is 100x100, so +1px adds 0.01 to scale around view center (200, 200).
+  fireEvent.pointerDown(zoomIn, { pointerId: 1 });
+  fireEvent.click(zoomIn);
+  fireEvent.doubleClick(zoomIn);
+  expect(onRipple).not.toHaveBeenCalled();
+  expect(surface.setPointerCapture).not.toHaveBeenCalled();
+
+  const afterIn = onCameraChange.mock.calls.at(-1)?.[0];
+  expect(afterIn.scale).toBeCloseTo(1.01);
+  expect(afterIn.x).toBeCloseTo(149.5);
+  expect(afterIn.y).toBeCloseTo(149.5);
+
+  fireEvent.click(zoomOut);
+  const afterOut = onCameraChange.mock.calls.at(-1)?.[0];
+  expect(afterOut.scale).toBeCloseTo(1);
+  expect(afterOut.x).toBeCloseTo(150);
+  expect(afterOut.y).toBeCloseTo(150);
+});

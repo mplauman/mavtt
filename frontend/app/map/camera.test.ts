@@ -16,6 +16,7 @@ import {
   screenToMap,
   wheelFactor,
   zoomAt,
+  zoomByPixel,
 } from "./camera";
 
 const toScreen = (c: Camera, p: Point): Point => ({ x: p.x * c.scale + c.x, y: p.y * c.scale + c.y });
@@ -127,4 +128,38 @@ test("flyCamera starts at from, dips scale mid-flight on long pans, and lands at
 
   const end = flyCamera(from, target, view, 1);
   expect(end).toEqual(centerOn(target, view));
+});
+
+test("zoomByPixel changes the longest rendered dimension by deltaPx around the viewport center", () => {
+  const image = { width: 1000, height: 500 };
+  const view = { width: 400, height: 400 };
+  const camera = { x: 100, y: 100, scale: 0.5 };
+  const centerBefore = screenToMap(camera, { x: 200, y: 200 });
+
+  const zoomedIn = zoomByPixel(camera, image, view, 1);
+  expect(image.width * zoomedIn.scale).toBeCloseTo(501);
+  expect(screenToMap(zoomedIn, { x: 200, y: 200 }).x).toBeCloseTo(centerBefore.x);
+  expect(screenToMap(zoomedIn, { x: 200, y: 200 }).y).toBeCloseTo(centerBefore.y);
+
+  const zoomedOut = zoomByPixel(zoomedIn, image, view, -1);
+  expect(zoomedOut.scale).toBeCloseTo(camera.scale);
+  expect(zoomedOut.x).toBeCloseTo(camera.x);
+  expect(zoomedOut.y).toBeCloseTo(camera.y);
+});
+
+test("zoomByPixel uses the taller dimension for portrait images, clamps scale, and ignores zero inputs", () => {
+  const portrait = { width: 400, height: 1000 };
+  const view = { width: 400, height: 400 };
+
+  const grown = zoomByPixel({ x: 0, y: 0, scale: 0.5 }, portrait, view, 1);
+  expect(portrait.height * grown.scale).toBeCloseTo(501);
+
+  const atMin = { x: 12, y: -8, scale: MIN_SCALE };
+  expect(zoomByPixel(atMin, portrait, view, -1)).toEqual(atMin);
+
+  const atMax = { x: 12, y: -8, scale: MAX_SCALE };
+  expect(zoomByPixel(atMax, portrait, view, 1)).toEqual(atMax);
+
+  expect(zoomByPixel(atMin, { width: 0, height: 0 }, view, 1)).toEqual(atMin);
+  expect(zoomByPixel(atMin, portrait, view, 0)).toEqual(atMin);
 });

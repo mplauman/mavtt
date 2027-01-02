@@ -444,6 +444,7 @@ export function TokenDialog({
               image={item.image}
               fitInside={rect}
               startCamera={startCamera}
+              zoomControls
               onCameraChange={onCamera}
             />
             {activeBorder && (

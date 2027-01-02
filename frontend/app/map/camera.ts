@@ -53,6 +53,15 @@ export function wheelFactor(deltaY: number): number {
   return Math.exp(-deltaY * 0.002);
 }
 
+/** Adjusts camera scale so the image's longest rendered side changes by `deltaPx` screen pixels around the viewport center. */
+export function zoomByPixel(camera: Camera, image: Size, view: Size, deltaPx: number): Camera {
+  const maxDim = Math.max(image.width, image.height);
+  if (maxDim <= 0 || camera.scale <= 0 || deltaPx === 0) return camera;
+  const targetScale = clampScale(camera.scale + deltaPx / maxDim);
+  if (targetScale === camera.scale) return camera;
+  return zoomAt(camera, { x: view.width / 2, y: view.height / 2 }, targetScale / camera.scale);
+}
+
 export function pinch(camera: Camera, from: [Point, Point], to: [Point, Point]): Camera {
   const before = midpoint(from);
   const after = midpoint(to);

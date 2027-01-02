@@ -90,9 +90,10 @@ test("hides collection and name inputs when adding fixed-size variants", () => {
   expect(screen.queryByRole("textbox", { name: "Token name" })).not.toBeInTheDocument();
 });
 
-test("uses preview square size for the sizing grid and fills the view for the biggest size", () => {
+test("uses preview square size for the sizing grid, enables zoom controls, and fills the view for the biggest size", () => {
   render(<TokenDialog images={[img("a.png")]} squares={4} onConfirm={vi.fn()} onCancel={vi.fn()} />);
 
+  expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom-controls", "true");
   expect(screen.getByTestId("sizing-grid")).toHaveStyle({
     backgroundSize: `${PREVIEW_SQUARE_PX}px ${PREVIEW_SQUARE_PX}px`,
   });

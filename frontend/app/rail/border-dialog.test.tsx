@@ -35,6 +35,7 @@ test("renders footprint, sizing grid, and mask preview canvas", () => {
 
   expect(screen.getByRole("heading", { name: "Align border" })).toBeInTheDocument();
   expect(screen.getByTestId("preview")).toHaveAttribute("data-fit", String(BORDER_FOOTPRINT_RECT.width));
+  expect(screen.getByTestId("preview")).toHaveAttribute("data-zoom-controls", "true");
   expect(screen.getByTestId("border-footprint")).toHaveStyle({
     left: `${BORDER_FOOTPRINT_RECT.x}px`,
     top: `${BORDER_FOOTPRINT_RECT.y}px`,

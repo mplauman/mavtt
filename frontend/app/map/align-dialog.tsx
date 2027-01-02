@@ -164,7 +164,7 @@ export function AlignDialog({ images, grid, onConfirm, onCancel, onReset }: Prop
           </div>
         </div>
         <div className="relative h-[min(70vh,40rem)] overflow-hidden rounded-md">
-          <MapCanvas key={drop.index} image={item.image} startCamera={startCamera} onCameraChange={onCamera} />
+          <MapCanvas key={drop.index} image={item.image} startCamera={startCamera} zoomControls onCameraChange={onCamera} />
           <div aria-hidden data-testid="alignment-grid" className="pointer-events-none absolute inset-0" style={gridOverlay()} />
         </div>
         <DialogFooter className="sm:justify-between">
