@@ -1,3 +1,11 @@
+import {
+  type Batch,
+  advanceBatch,
+  isBatchDone,
+  isLastBatchItem,
+  keptBatchItems,
+  updateCurrent,
+} from "./batch";
 import { type Camera, type Point } from "./camera";
 import { DEFAULT_GRID, type Grid, type Matrix } from "./grid";
 
@@ -42,10 +50,7 @@ export type Alignment<T> = {
   skipped: boolean;
 };
 
-export type Drop<T> = {
-  items: Alignment<T>[];
-  index: number;
-};
+export type Drop<T> = Batch<Alignment<T>>;
 
 export const MAX_UNIT_CHARS = 16;
 
@@ -81,35 +86,28 @@ export function startEdit<T>(image: T, grid: Grid): Drop<T> {
   return { items: [{ image, grid, current: false, skipped: false }], index: 0 };
 }
 
-const update = <T>(drop: Drop<T>, change: (item: Alignment<T>, i: number) => Alignment<T>): Drop<T> => ({
-  ...drop,
-  items: drop.items.map(change),
-});
-
 export function setShow<T>(drop: Drop<T>, show: boolean): Drop<T> {
-  return update(drop, (item, i) => (i === drop.index ? { ...item, grid: { ...item.grid, show } } : item));
+  return updateCurrent(drop, (item) => ({ ...item, grid: { ...item.grid, show } }));
 }
 
 export function setScale<T>(drop: Drop<T>, scale: Pick<Scale, "distance" | "unit">): Drop<T> {
-  return update(drop, (item, i) =>
-    i === drop.index ? { ...item, grid: { ...item.grid, distance: scale.distance, unit: scale.unit } } : item,
-  );
+  return updateCurrent(drop, (item) => ({
+    ...item,
+    grid: { ...item.grid, distance: scale.distance, unit: scale.unit },
+  }));
 }
 
 export function setCurrent<T>(drop: Drop<T>, current: boolean): Drop<T> {
-  return update(drop, (item, i) => ({ ...item, current: i === drop.index ? current : current ? false : item.current }));
+  return {
+    ...drop,
+    items: drop.items.map((item, i) => ({ ...item, current: i === drop.index ? current : current ? false : item.current })),
+  };
 }
 
 export function advance<T>(drop: Drop<T>, transform: Matrix, skip = false): Drop<T> {
-  const next = update(drop, (item, i) =>
-    i === drop.index ? { ...item, grid: { ...item.grid, transform }, skipped: skip } : item,
-  );
-  return { ...next, index: drop.index + 1 };
+  return advanceBatch(drop, (item) => ({ ...item, grid: { ...item.grid, transform }, skipped: skip }));
 }
 
-export const isLast = <T>(drop: Drop<T>) => drop.index === drop.items.length - 1;
-export const isDone = <T>(drop: Drop<T>) => drop.index >= drop.items.length;
-
-export function kept<T>(drop: Drop<T>): Alignment<T>[] {
-  return drop.items.filter((item) => !item.skipped);
-}
+export const isLast = isLastBatchItem;
+export const isDone = isBatchDone;
+export const kept = keptBatchItems;

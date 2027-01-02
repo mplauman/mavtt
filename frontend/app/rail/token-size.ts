@@ -1,4 +1,12 @@
 import { alignedTransform } from "../map/align";
+import {
+  type Batch,
+  advanceBatch,
+  isBatchDone,
+  isLastBatchItem,
+  keptBatchItems,
+  updateCurrent,
+} from "../map/batch";
 import { type Camera, type Point, type Size } from "../map/camera";
 import { IDENTITY, type Matrix } from "../map/grid";
 
@@ -42,9 +50,7 @@ export type Sizing<T> = {
 
 export type SizeRule = "each" | "fixed" | "shared";
 
-export type TokenDrop<T> = {
-  items: Sizing<T>[];
-  index: number;
+export type TokenDrop<T> = Batch<Sizing<T>> & {
   size: SizeRule;
   startSquares: number;
 };
@@ -84,31 +90,21 @@ export function startResizing<T>(
 }
 
 export function setBorder<T>(drop: TokenDrop<T>, borderId: string | null): TokenDrop<T> {
-  return {
-    ...drop,
-    items: drop.items.map((item, i) => (i === drop.index ? { ...item, borderId } : item)),
-  };
+  return updateCurrent(drop, (item) => ({ ...item, borderId }));
 }
 
 export function setSize<T>(drop: TokenDrop<T>, squares: number): TokenDrop<T> {
   if (drop.size === "fixed") return drop;
-  const changes = (i: number) => drop.size === "shared" || i === drop.index;
-  return { ...drop, items: drop.items.map((item, i) => (changes(i) ? { ...item, squares } : item)) };
+  if (drop.size !== "shared") return updateCurrent(drop, (item) => ({ ...item, squares }));
+  return { ...drop, items: drop.items.map((item) => ({ ...item, squares })) };
 }
 
 export const canSkip = <T>(drop: TokenDrop<T>) => drop.size !== "shared" && drop.items.length > 1;
 
 export function advanceSizing<T>(drop: TokenDrop<T>, transform: Matrix, skip = false): TokenDrop<T> {
-  return {
-    ...drop,
-    items: drop.items.map((item, i) => (i === drop.index ? { ...item, transform, skipped: skip } : item)),
-    index: drop.index + 1,
-  };
+  return advanceBatch(drop, (item) => ({ ...item, transform, skipped: skip }));
 }
 
-export const isLastToken = <T>(drop: TokenDrop<T>) => drop.index === drop.items.length - 1;
-export const isSized = <T>(drop: TokenDrop<T>) => drop.index >= drop.items.length;
-
-export function keptTokens<T>(drop: TokenDrop<T>): Sizing<T>[] {
-  return drop.items.filter((item) => !item.skipped);
-}
+export const isLastToken = isLastBatchItem;
+export const isSized = isBatchDone;
+export const keptTokens = keptBatchItems;
